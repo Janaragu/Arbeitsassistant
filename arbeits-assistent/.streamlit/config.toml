@@ -8,5 +8,37 @@ maxUploadSize = 200
 [browser]
 gatherUsageStats = false
 
+# Aussehen: ruhig, Grautöne, Rot nur als Akzent. Schrift ist in Streamlit enthalten (keine Google Fonts).
+# Hell/Dunkel umschalten: Menü oben rechts (⋮) → Settings → Theme.
 [theme]
 primaryColor = "#C8102E"
+baseRadius = "small"
+buttonRadius = "small"
+showWidgetBorder = true
+showSidebarBorder = true
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+
+[theme.light]
+primaryColor = "#C8102E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F5F7"
+textColor = "#1F2328"
+borderColor = "#E1E4E8"
+dataframeHeaderBackgroundColor = "#F4F5F7"
+
+[theme.light.sidebar]
+backgroundColor = "#F7F8FA"
+borderColor = "#E1E4E8"
+
+[theme.dark]
+# etwas helleres Rot, damit es auf dunklem Grund gut lesbar bleibt
+primaryColor = "#E5484D"
+backgroundColor = "#17191C"
+secondaryBackgroundColor = "#202328"
+textColor = "#E6E8EB"
+borderColor = "#30343A"
+dataframeHeaderBackgroundColor = "#202328"
+
+[theme.dark.sidebar]
+backgroundColor = "#1B1D21"
+borderColor = "#30343A"

@@ -1,9 +1,12 @@
 # Arbeits-Assistent (lokal)
 
-Zwei Werkzeuge in einer App, links in der Seitenleiste umschalten:
+Die App startet mit der **Übersicht**: Status der lokalen KI und der Muster-Präsentation sowie
+Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
 
-- **Preislisten → Excel:** Lieferanten-Preislisten (PDF) in eine saubere Excel umwandeln.
+- **Preislisten → Excel:** Lieferanten-Preislisten und Angebote (PDF) in eine saubere Excel umwandeln.
 - **Jahresgespräch-Präsentation:** ausgefüllte Eingabe-Excel hochladen, fertige PowerPoint herunterladen.
+
+Hell- oder Dunkelmodus: Menü oben rechts (⋮) → Settings → Theme.
 
 Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 

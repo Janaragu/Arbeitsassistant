@@ -1,15 +1,23 @@
 """
-Arbeits-Assistent (lokal) – Startseite mit Navigation
+Arbeits-Assistent (lokal) – Einstieg mit Navigation
 Start: Doppelklick auf start.bat  (oder: python -m streamlit run app.py)
 Läuft nur auf diesem Laptop (localhost). Daten verlassen den Rechner nicht.
 """
 
 import streamlit as st
 
-st.set_page_config(page_title="Arbeits-Assistent", page_icon="🧰", layout="wide")
+from seiten import stil
 
-navigation = st.navigation([
-    st.Page("seiten/preislisten.py", title="Preislisten → Excel", icon="📄", default=True),
-    st.Page("seiten/jahresgespraech.py", title="Jahresgespräch-Präsentation", icon="📊"),
-])
+st.set_page_config(page_title="Arbeits-Assistent", page_icon=":material/handyman:", layout="wide")
+
+I = stil.ICONS
+navigation = st.navigation({
+    "Start": [
+        st.Page("seiten/uebersicht.py", title="Übersicht", icon=I["uebersicht"], default=True),
+    ],
+    "Werkzeuge": [
+        st.Page("seiten/preislisten.py", title="Preislisten → Excel", icon=I["preislisten"]),
+        st.Page("seiten/jahresgespraech.py", title="Jahresgespräch", icon=I["jahresgespraech"]),
+    ],
+})
 navigation.run()
