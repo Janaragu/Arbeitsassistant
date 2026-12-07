@@ -28,6 +28,10 @@ class Mail:
     text: str = field(repr=False)
     quelle: str = "datei"          # "outlook" oder "datei"
     ordner: str = ""
+    postfach: str = ""
+    gelesen: bool = True
+    beantwortet: bool = False
+    wichtig: bool = False          # Outlook-Wichtigkeit «hoch»
 
 
 def _text_kuerzen(text):
@@ -105,6 +109,98 @@ class OutlookQuelle:
             ergebnis.append(Mail(id=item.EntryID, betreff=item.Subject or "", absender=item.SenderName or "",
                                  datum=datum, text=_text_kuerzen(item.Body), quelle="outlook", ordner=ordner_pfad))
         return ergebnis
+
+    # ---------- alle Postfächer (eigenes, Gruppen, freigegebene) ----------
+
+    AUSLASSEN = re.compile(r"(?i)gelöscht|deleted|junk|spam|entwürfe|drafts|gesendet|sent items|postausgang|outbox|"
+                           r"rss|conversation history|unterhaltungsverlauf|synchroni|sync issues|archiv.*suche")
+    BEANTWORTET_TAG = "http://schemas.microsoft.com/mapi/proptag/0x10810003"   # PR_LAST_VERB_EXECUTED
+
+    def postfaecher(self):
+        """Namen aller eingebundenen Postfächer (eigenes Geschäftspostfach, Gruppen, freigegebene)."""
+        return [self.ns.Stores.Item(i).DisplayName for i in range(1, self.ns.Stores.Count + 1)]
+
+    def _alle_ordner(self, postfaecher=None):
+        """(Postfach, Ordnerpfad, Ordner) für alle Mail-Ordner; Gelöschte, Junk, Entwürfe, Gesendete,
+        Postausgang werden übersprungen."""
+        for i in range(1, self.ns.Stores.Count + 1):
+            store = self.ns.Stores.Item(i)
+            if postfaecher and store.DisplayName not in postfaecher:
+                continue
+            auslassen = set()
+            for nr in (3, 4, 5, 16, 23):            # Gelöscht, Postausgang, Gesendet, Entwürfe, Junk
+                try:
+                    auslassen.add(store.GetDefaultFolder(nr).EntryID)
+                except Exception:  # noqa: BLE001 – Gruppen-Postfächer haben nicht alle Standardordner
+                    pass
+            try:
+                stapel = [(store.GetRootFolder(), "")]
+            except Exception:  # noqa: BLE001
+                continue
+            while stapel:
+                ordner, pfad = stapel.pop()
+                for j in range(1, ordner.Folders.Count + 1):
+                    unter = ordner.Folders.Item(j)
+                    try:
+                        if (unter.EntryID in auslassen or unter.DefaultItemType != 0
+                                or self.AUSLASSEN.search(unter.Name)):
+                            continue
+                    except Exception:  # noqa: BLE001
+                        continue
+                    unterpfad = f"{pfad}/{unter.Name}" if pfad else unter.Name
+                    stapel.append((unter, unterpfad))
+                    yield store.DisplayName, unterpfad, unter
+
+    def _mail(self, item, postfach, pfad, mit_text):
+        empfangen = item.ReceivedTime
+        try:
+            verb = item.PropertyAccessor.GetProperty(self.BEANTWORTET_TAG)
+        except Exception:  # noqa: BLE001 – Eigenschaft fehlt, wenn nie beantwortet
+            verb = 0
+        return Mail(id=item.EntryID, betreff=item.Subject or "", absender=item.SenderName or "",
+                    datum=dt.datetime(empfangen.year, empfangen.month, empfangen.day, empfangen.hour,
+                                      empfangen.minute),
+                    text=_text_kuerzen(item.Body) if mit_text else "", quelle="outlook", ordner=pfad,
+                    postfach=postfach, gelesen=not item.UnRead, beantwortet=verb in (102, 103),
+                    wichtig=item.Importance == 2)
+
+    def mails_ueberall(self, tage=14, postfaecher=None, stichwort=None, max_anzahl=300, mit_text=True):
+        """Mails der letzten `tage` Tage aus allen Mail-Ordnern der gewählten Postfächer, neueste zuerst.
+        Mit `stichwort`: nur Mails mit dem Wort in Betreff, Text oder Absender (Outlook-Suche)."""
+        grenze = dt.datetime.now() - dt.timedelta(days=tage)
+        ergebnis = []
+        for postfach, pfad, ordner in self._alle_ordner(postfaecher):
+            items = ordner.Items
+            if stichwort:
+                w = stichwort.replace("'", "''")
+                felder = ("subject", "textdescription", "fromname")
+                filter_ = "@SQL=(" + " OR ".join(f'"urn:schemas:httpmail:{f}" LIKE \'%{w}%\'' for f in felder) + ")"
+                try:
+                    items = items.Restrict(filter_)
+                except Exception:  # noqa: BLE001 – dann ohne Filter, unten wird nochmals geprüft
+                    pass
+            try:
+                items.Sort("[ReceivedTime]", True)
+            except Exception:  # noqa: BLE001
+                pass
+            for item in items:
+                try:
+                    if getattr(item, "Class", None) != self.OL_MAIL:
+                        continue
+                    empfangen = item.ReceivedTime
+                    if dt.datetime(empfangen.year, empfangen.month, empfangen.day) < grenze.replace(
+                            hour=0, minute=0, second=0, microsecond=0):
+                        break                        # sortiert: ab hier nur noch ältere
+                    m = self._mail(item, postfach, pfad, mit_text)
+                except Exception:  # noqa: BLE001 – einzelne defekte Elemente überspringen
+                    continue
+                if stichwort and stichwort.lower() not in f"{m.betreff} {m.absender} {m.text}".lower():
+                    continue
+                ergebnis.append(m)
+                if len(ergebnis) >= max_anzahl * 3:
+                    break
+        ergebnis.sort(key=lambda m: m.datum, reverse=True)
+        return ergebnis[:max_anzahl]
 
     def entwurf_anlegen(self, mail_id, text):
         """Legt eine Antwort als ENTWURF an (im Ordner Entwürfe). Es wird nichts gesendet."""

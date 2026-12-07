@@ -8,7 +8,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from seiten import ki_leiste, stil
+from seiten import chat_fenster, ki_leiste, stil
 
 ORDNER = Path(__file__).resolve().parent
 st.set_page_config(page_title="Arbeits-Assistent", page_icon=str(ORDNER / "assets" / "logo_icon.svg"),
@@ -29,4 +29,5 @@ navigation = st.navigation([
     st.Page("seiten/gelerntes.py", title="Gelerntes", icon=I["gelerntes"]),
 ], position="top")
 ki_leiste.seitenleiste()      # Lokale KI: Zustand, zuletzt verwendetes Modell, Einstellungen
+chat_fenster.anzeigen()       # Chatbot-Knopf unten rechts + schwebendes Chatfenster (vor der Seite, wegen st.stop)
 navigation.run()

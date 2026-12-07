@@ -31,6 +31,8 @@ MODELLE = {"klein": "qwen2.5:3b", "gross": "qwen2.5:7b"}
 AUFGABEN = {
     "spalten_zuordnen": ("Spalten zuordnen", "klein"),
     "mail_einordnen": ("Mail einordnen", "klein"),
+    "chat_verstehen": ("Chat: Frage verstehen", "klein"),
+    "mail_zusammenfassen": ("Chat: Mail zusammenfassen", "klein"),
     "antwort_entwurf": ("Antwortentwurf", "gross"),
     "text_aus_pdf": ("Artikel aus PDF-Text lesen", "gross"),
     "datenblatt": ("Datenblatt auswerten", "gross"),

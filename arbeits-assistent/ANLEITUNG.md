@@ -97,6 +97,24 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –
 nie der Mailtext.
 
+## Chat-Assistent (Knopf unten rechts)
+
+Der runde Chatbot-Knopf öffnet auf jeder Seite ein Chatfenster (vergrössern ⤢, leeren, minimieren –).
+Beispiele:
+
+- «Welche Aufgaben habe ich heute?», «Welche Aufgaben habe ich von Petra?»
+- «Bei welchen Mails wird eine Antwort erwartet?», «Muss ich bei Marco noch antworten?»
+- «Welche Mails habe ich übersehen?» – seit mindestens 3 Tagen ungelesen, oder es wird eine Antwort
+  erwartet und seit 3 Tagen kam keine
+- «Suche Mails zu Lumina», «Hat sich Lumina diese Woche gemeldet?», «Mails von Petra der letzten 2 Wochen»
+- «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen» (Nummer aus der letzten Liste; Entwurf nur speichern,
+  nie senden)
+
+Durchsucht werden alle in Outlook eingebundenen Postfächer (eigenes, Gruppen, freigegebene) mit allen
+Ordnern ausser Gelöschte, Junk, Entwürfe, Gesendete, Postausgang. Welche Postfächer: ⚙ im Chatfenster.
+Antworten zeigen immer die Mails, aus denen sie stammen. Der Verlauf und die Mailtexte bleiben nur im
+Arbeitsspeicher und werden nicht gespeichert.
+
 ## Ablauf Artikeleröffnung
 
 1. Datenblätter (PDF) und/oder Preisliste hochladen. Datenblätter werden über Artikelnummer/EAN der
