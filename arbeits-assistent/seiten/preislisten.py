@@ -10,7 +10,7 @@ import streamlit as st
 
 import ki
 import kern
-from seiten import ki_leiste, stil
+from seiten import stil, zuordnung_ui
 
 
 @st.cache_data(show_spinner=False)
@@ -20,6 +20,15 @@ def pdf_lesen(pdf_bytes):
 
 # Spalten, die in der Ergebnistabelle zuerst stehen (der Rest ist einblendbar)
 WICHTIG = ["Pos", "Artikelnummer", "E-Nr", "EAN", "Bezeichnung", "Einkaufspreis", "Hinweis"]
+
+
+def spalten_format():
+    f = {p: st.column_config.NumberColumn(p, format="%.2f") for p in kern.PREISSPALTEN}
+    f.update({p: st.column_config.NumberColumn(p, format="%g") for p in kern.ZAHLSPALTEN})
+    f.update({p: st.column_config.NumberColumn(p, format="percent") for p in kern.PROZENTSPALTEN})
+    f["Hinweis"] = st.column_config.TextColumn("Hinweis", width="medium")
+    return f
+
 
 # KI nutzbar? (Modellwahl, RAM-Prüfung und Rückfall macht ki.py; Einstellungen in der Seitenleiste)
 ki_status = ki.status()
@@ -49,6 +58,7 @@ with schritt_platz.container():
 
 with st.spinner("PDF wird gelesen …"):
     roh, info = pdf_lesen(pdf_bytes)
+info = dict(info)
 
 # -----------------------------------------------------------------------------
 #  Keine Tabelle gefunden -> KI liest den Text
@@ -77,74 +87,17 @@ if roh.empty:
             st.stop()
         balken.empty()
     roh = st.session_state["erg_text"]
+    info["ki"] = st.session_state.get("erg_text_info")
     textmodus = True
 
 with st.expander(f"Gelesene Rohdaten · {len(roh)} Zeilen aus {info['seiten']} Seite(n)", icon=":material/table:"):
     st.dataframe(roh, width="stretch", height=300, hide_index=True)
 
 # -----------------------------------------------------------------------------
-#  Spaltenzuordnung (Vorschlag von Regeln/KI, von Hand korrigierbar)
+#  Spaltenzuordnung (Profil, Regeln, KI – von Hand korrigierbar, Korrektur wird gelernt)
 # -----------------------------------------------------------------------------
-spalten = list(roh.columns)
-if "zuo_vorschlag" not in st.session_state:
-    if textmodus:
-        vorschlag, waehrung = {z: z for z in kern.ZIELSPALTEN}, kern.waehrung_erkennen(info["text"])
-        quelle = "KI (Textmodus) · " + ki_leiste.info_text(st.session_state.get("erg_text_info"))
-    else:
-        with st.spinner("Spalten werden zugeordnet (Regeln, bei Bedarf lokale KI) …"):
-            vorschlag, waehrung, ki_info = kern.zuordnung_ki(roh, info["text"])
-        if ki_info is None:
-            quelle = "Stichwort-Regeln (alle Spalten eindeutig, KI nicht nötig)"
-        elif "fehler" in ki_info:
-            quelle = "Stichwort-Regeln"
-            st.warning(f"KI nicht genutzt ({ki_info['fehler']}). Vorschlag stammt aus den Stichwort-Regeln.",
-                       icon=":material/smart_toy:")
-        else:
-            quelle = f"Stichwort-Regeln + KI für unklare Spalten · {ki_leiste.info_text(ki_info)}"
-    st.session_state["zuo_vorschlag"] = vorschlag
-    st.session_state["zuo_waehrung"] = waehrung
-    st.session_state["zuo_quelle"] = quelle
-
-vorschlag = st.session_state["zuo_vorschlag"]
-optionen = ["— keine —"] + spalten
-zuordnung = {}
-
-
-def auswahl(ziel):
-    standard = vorschlag.get(ziel)
-    wahl = st.selectbox(ziel, optionen, index=optionen.index(standard) if standard in spalten else 0,
-                        help=kern.ZIELSPALTEN[ziel], key=f"zuo_{ziel}_{schluessel}")
-    zuordnung[ziel] = None if wahl == "— keine —" else wahl
-
-
-# zugeordnete und Grundspalten sichtbar, übrige Zielspalten eingeklappt
-sichtbar = [z for z in kern.ZIELSPALTEN if vorschlag.get(z) or z in kern.GRUNDSPALTEN]
-weitere = [z for z in kern.ZIELSPALTEN if z not in sichtbar]
-
-with st.container(border=True):
-    st.markdown("**Spaltenzuordnung prüfen**")
-    st.caption(f"Vorschlag von: {st.session_state['zuo_quelle']}. Falls etwas falsch ist, hier korrigieren. "
-               "Einkaufspreis auf «— keine —» lassen, wenn die PDF nur Bruttopreis + Rabatt oder einen "
-               "Nettobetrag hat: Er wird dann pro Stück berechnet.")
-    cols = st.columns(4)
-    for i, ziel in enumerate(sichtbar):
-        with cols[i % 4]:
-            auswahl(ziel)
-    with cols[len(sichtbar) % 4]:
-        w = st.session_state["zuo_waehrung"]
-        waehrung = st.selectbox("Währung", kern.WAEHRUNGEN,
-                                index=kern.WAEHRUNGEN.index(w) if w in kern.WAEHRUNGEN else 0,
-                                key=f"zuo_waehrung_wahl_{schluessel}")
-    if weitere:
-        with st.expander(f"Weitere Zielspalten ({len(weitere)}, zurzeit nicht zugeordnet)"):
-            cols = st.columns(4)
-            for i, ziel in enumerate(weitere):
-                with cols[i % 4]:
-                    auswahl(ziel)
-
-doppelt = [s for s in set(zuordnung.values()) if s and list(zuordnung.values()).count(s) > 1]
-if doppelt:
-    st.warning("Diese Spalte ist mehrfach zugeordnet: " + ", ".join(doppelt), icon=":material/content_copy:")
+auswahl = zuordnung_ui.zuordnung_pruefen(roh, info, schluessel, textmodus)
+zuordnung, waehrung = auswahl["zuordnung"], auswahl["waehrung"]
 
 # -----------------------------------------------------------------------------
 #  Ergebnis
@@ -167,19 +120,20 @@ if len(arten):
     stil.badges([(f"{art} · {n}", "warnung", None) for art, n in arten.items()])
 
 nur_hinweise = st.toggle("Nur Zeilen mit Hinweis", disabled=mit_hinweis.empty, key=f"filter_{schluessel}")
-spalten_format = {p: st.column_config.NumberColumn(p, format="%.2f") for p in kern.PREISSPALTEN}
-spalten_format.update({p: st.column_config.NumberColumn(p, format="%g") for p in kern.ZAHLSPALTEN})
-spalten_format.update({p: st.column_config.NumberColumn(p, format="percent") for p in kern.PROZENTSPALTEN})
-spalten_format["Hinweis"] = st.column_config.TextColumn("Hinweis", width="medium")
-stil.tabelle(mit_hinweis if nur_hinweise else artikel, WICHTIG, spalten_format, key=f"alle_{schluessel}")
+stil.tabelle(mit_hinweis if nur_hinweise else artikel, WICHTIG, spalten_format(), key=f"alle_{schluessel}")
 
 if not ausgelassen.empty:
     with st.expander(f"Ausgelassene Zeilen ({len(ausgelassen)}) – kurz prüfen, ob kein Artikel dabei ist",
                      icon=":material/visibility_off:"):
         st.dataframe(ausgelassen, width="stretch", hide_index=True)
 
+
+def heruntergeladen_merken():
+    st.session_state[f"dl_{schluessel}"] = True
+    zuordnung_ui.merken_wenn_korrigiert(auswahl)       # Korrektur als Lieferanten-Profil lernen
+
+
 excel = kern.excel_erstellen(artikel, ausgelassen, roh)
 st.download_button("Excel herunterladen", excel, file_name=f"{Path(datei.name).stem}_bereinigt.xlsx",
                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary",
-                   icon=":material/download:",
-                   on_click=lambda: st.session_state.update({f"dl_{schluessel}": True}))
+                   icon=":material/download:", on_click=heruntergeladen_merken)

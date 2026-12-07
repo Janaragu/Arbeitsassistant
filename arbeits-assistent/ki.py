@@ -22,7 +22,7 @@ from collections import deque
 from pathlib import Path
 
 OLLAMA_URL = "http://localhost:11434"
-DATEN = Path(__file__).resolve().parent / "daten"
+DATEN = Path(os.environ.get("ARBEITS_ASSISTENT_DATEN") or Path(__file__).resolve().parent / "daten")
 EINSTELLUNGEN_DATEI = DATEN / "einstellungen.json"
 
 MODELLE = {"klein": "qwen2.5:3b", "gross": "qwen2.5:7b"}

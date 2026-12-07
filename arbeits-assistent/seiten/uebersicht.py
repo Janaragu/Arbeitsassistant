@@ -9,6 +9,7 @@ import streamlit as st
 
 import jahresgespraech_generator as jg
 import ki
+import lernen
 from seiten import stil
 
 ORDNER = Path(__file__).resolve().parent.parent
@@ -83,9 +84,12 @@ with reihe2[1]:
                 "Technische Daten aus Datenblättern lesen, Titel und Kurzbeschreibung vorschlagen.",
                 geplant=True)
 with reihe2[2]:
+    n = lernen.anzahl()
     stil.kachel("Gelerntes", "gelerntes",
                 "Was das Tool aus deinen Korrekturen gelernt hat, ansehen und löschen.",
-                geplant=True)
+                seite="seiten/gelerntes.py",
+                status=[(f"{n['profile']} Lieferanten-Profile", "neutral", "school"),
+                        (f"{n['mail'] + n['antwort']} Mail-Beispiele", "neutral", "mail")])
 
 st.space("small")
 

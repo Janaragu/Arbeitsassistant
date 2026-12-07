@@ -19,6 +19,9 @@ navigation = st.navigation({
         st.Page("seiten/preislisten.py", title="Preislisten → Excel", icon=I["preislisten"]),
         st.Page("seiten/jahresgespraech.py", title="Jahresgespräch", icon=I["jahresgespraech"]),
     ],
+    "System": [
+        st.Page("seiten/gelerntes.py", title="Gelerntes", icon=I["gelerntes"]),
+    ],
 })
 ki_leiste.seitenleiste()      # Lokale KI: Zustand, zuletzt verwendetes Modell, Einstellungen
 navigation.run()
