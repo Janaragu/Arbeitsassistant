@@ -27,7 +27,7 @@ zustand = st.session_state.setdefault("mail", {"mails": [], "einordnung": {}, "e
 #  Quelle wählen
 # -----------------------------------------------------------------------------
 outlook_da = mail_quelle.outlook_vorhanden()
-with st.container(border=True):
+with stil.karte():
     quelle = st.segmented_control("Quelle", ["Outlook", "Dateien"], default="Outlook" if outlook_da else "Dateien",
                                   disabled=not outlook_da,
                                   help=None if outlook_da else "Outlook ist auf diesem Rechner nicht installiert.") \
@@ -102,7 +102,7 @@ if fehler:
 
 for m in sorted(mails, key=lambda m: (PRIO_RANG.get(einordnung[m.id]["prio"], 1), -m.datum.timestamp())):
     e = einordnung[m.id]
-    with st.container(border=True):
+    with stil.karte():
         stil.badges([(e["prio"], PRIO_ART.get(e["prio"], "neutral"), "flag"), (e["kategorie"], "neutral", "label")]
                     + ([(f"{len(e['aufgaben'])} Aufgabe(n)", "akzent", "task_alt")] if e["aufgaben"] else []))
         st.markdown(f"**{m.betreff or '(ohne Betreff)'}**")

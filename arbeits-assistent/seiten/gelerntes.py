@@ -73,6 +73,10 @@ with reiter[3]:
     if firma != lernen.wert("eigene_firma"):
         lernen.wert_setzen("eigene_firma", firma.strip())
         st.toast("Gespeichert", icon=":material/save:")
+    name = st.text_input("Dein Name (für die Begrüssung auf der Übersicht)", value=lernen.wert("name"))
+    if name != lernen.wert("name"):
+        lernen.wert_setzen("name", name.strip())
+        st.toast("Gespeichert", icon=":material/save:")
 
 st.divider()
 with st.expander("Alles zurücksetzen", icon=":material/restart_alt:"):

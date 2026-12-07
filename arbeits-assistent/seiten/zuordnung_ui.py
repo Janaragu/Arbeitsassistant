@@ -62,7 +62,7 @@ def zuordnung_pruefen(roh, info, schluessel, textmodus=False, titel="Spaltenzuor
     sichtbar = [z for z in kern.ZIELSPALTEN if vorschlag.get(z) or z in kern.GRUNDSPALTEN]
     weitere = [z for z in kern.ZIELSPALTEN if z not in sichtbar]
 
-    with st.container(border=True):
+    with stil.karte():
         kopf_links, kopf_rechts = st.columns([3, 2])
         kopf_links.markdown(f"**{titel}**")
         if zustand["profil"]:

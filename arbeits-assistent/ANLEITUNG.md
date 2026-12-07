@@ -11,7 +11,9 @@ Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
 - **Jahresgespräch-Präsentation:** ausgefüllte Eingabe-Excel hochladen, fertige PowerPoint herunterladen.
 - **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat (ansehen, löschen).
 
-Hell- oder Dunkelmodus: Menü oben rechts (⋮) → Settings → Theme.
+Design «Glas dunkel»: Navigation oben, Glaskarten auf dunklem Grund. Die Seitenleiste mit den
+KI-Einstellungen ist eingeklappt (Pfeil » oben links). Deinen Namen für die Begrüssung trägst du unter
+Gelerntes → Einstellungen ein.
 
 Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 

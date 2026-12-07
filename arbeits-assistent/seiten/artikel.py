@@ -170,7 +170,7 @@ stil.kennzahlen([("Artikel", len(artikel_liste)),
 
 for nr, a in enumerate(artikel_liste):
     m = a["merkmale"]
-    with st.container(border=True):
+    with stil.karte():
         unsicher = [f for f, x in m.items() if x["sicherheit"] == artikel.UNSICHER]
         stil.badges([(a["name"], "neutral", "description"),
                      (f"{len(m) - len(unsicher)} sicher", "ok", "check")]

@@ -58,7 +58,7 @@ for titel, liste in gruppen:
         continue
     st.subheader(f"{titel} · {len(liste)}", anchor=False)
     for a in liste:
-        with st.container(border=True):
+        with stil.karte():
             zeile(a)
 
 st.divider()

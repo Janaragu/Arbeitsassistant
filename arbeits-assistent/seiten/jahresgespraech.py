@@ -36,7 +36,7 @@ if MUSTER.exists():
     stil.badges([(f"Muster: vorlagen/{MUSTER.name}", "ok", "check")])
     muster_bytes = MUSTER.read_bytes()
 else:
-    with st.container(border=True):
+    with stil.karte():
         st.markdown("**Muster-Präsentation hinterlegen** (nur beim ersten Mal)")
         st.caption("Lade einmal die Steffen-Präsentation hoch. Sie wird dann für alle weiteren Lieferanten verwendet.")
         muster_datei = st.file_uploader("Muster-Präsentation (17 Folien)", type=["pptx"], key="jg_muster")
