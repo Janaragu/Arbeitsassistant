@@ -1,0 +1,12 @@
+# Nur auf diesem Laptop erreichbar, keine Nutzungsstatistik an Streamlit senden
+[server]
+address = "localhost"
+port = 8501
+headless = false
+maxUploadSize = 200
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#C8102E"

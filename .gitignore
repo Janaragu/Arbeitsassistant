@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Muster-Präsentation und erzeugte Dateien (können Firmendaten enthalten)
+arbeits-assistent/vorlagen/*
+!arbeits-assistent/vorlagen/.gitkeep
+*.pptx
+*.xlsx
+*.xlsm
+
+# Editor / System
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
