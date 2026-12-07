@@ -15,8 +15,6 @@ import io
 import json
 import re
 import unicodedata
-import urllib.error
-import urllib.request
 
 import pandas as pd
 import pdfplumber
@@ -24,12 +22,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-# -----------------------------------------------------------------------------
-#  Einstellungen – hier Zielspalten und Modell anpassen
-# -----------------------------------------------------------------------------
+import ki
 
-OLLAMA_URL = "http://localhost:11434"
-STANDARD_MODELL = "qwen2.5:7b"
+# -----------------------------------------------------------------------------
+#  Einstellungen – hier Zielspalten anpassen (Modelle und KI-Einstellungen: ki.py)
+# -----------------------------------------------------------------------------
 
 # Zielspalte -> Beschreibung für das LLM (Reihenfolge = Spalten in der Excel)
 ZIELSPALTEN = {
@@ -408,30 +405,7 @@ def waehrung_erkennen(texte):
 #  2b. Zuordnung mit lokalem LLM (Ollama)
 # -----------------------------------------------------------------------------
 
-def ollama_status(modell=STANDARD_MODELL):
-    """Gibt (läuft, modell_vorhanden, liste_der_modelle) zurück."""
-    try:
-        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=3) as r:
-            modelle = [m["name"] for m in json.load(r).get("models", [])]
-    except (urllib.error.URLError, OSError, ValueError):
-        return False, False, []
-    vorhanden = any(m == modell or m.split(":")[0] == modell for m in modelle)
-    return True, vorhanden, modelle
-
-
-def _ollama_json(modell, system, prompt, schema, timeout=300):
-    daten = {
-        "model": modell,
-        "stream": False,
-        "format": schema,
-        "options": {"temperature": 0},
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-    }
-    anfrage = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=json.dumps(daten).encode(),
-                                     headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(anfrage, timeout=timeout) as r:
-        antwort = json.load(r)
-    return json.loads(antwort["message"]["content"])
+# Alle KI-Aufrufe laufen über ki.py (Modellwahl, RAM-Prüfung, Rückfall). Hier nur die Aufgaben.
 
 
 SYSTEM_PM = ("Du bist ein sorgfältiger Assistent im Produktmanagement eines Schweizer "
@@ -440,6 +414,9 @@ SYSTEM_PM = ("Du bist ein sorgfältiger Assistent im Produktmanagement eines Sch
 
 
 E_NR_MUSTER = re.compile(r"\d{3} ?\d{3} ?\d{3}")
+EINHEITEN = {"stk", "st", "stuck", "stueck", "m", "lfm", "m2", "m3", "pack", "pck", "pak", "ve", "vpe", "kg", "g",
+             "l", "rolle", "rol", "karton", "ktn", "krt", "set", "paar", "satz", "pce", "pcs", "ea", "box", "beutel",
+             "ring", "trommel", "pal", "palette", "eimer", "dose", "flasche", "tube"}
 PROZENT_MUSTER = re.compile(r"-?\d+(?:[.,]\d+)? ?%")
 
 
@@ -448,42 +425,136 @@ def _passt(ziel, werte):
     werte = [w for w in werte if w][:200]
     if not werte:
         return False
+    verschieden = len(set(werte)) / len(werte)
+    laenge = sum(len(w) for w in werte) / len(werte)
+    if ziel == "Artikelnummer":          # kurzer Code mit Ziffern, fast immer eindeutig, kein Preis
+        preisartig = sum(1 for w in werte if re.fullmatch(r"-?[\d'’.,]*\d[.,]\d{2}( ?[A-Z€]{1,3})?", w))
+        return (verschieden >= 0.8 and laenge <= 25 and preisartig < 0.3 * len(werte)
+                and sum(1 for w in werte if re.search(r"\d", w) and w.count(" ") <= 2) >= 0.7 * len(werte))
+    if ziel == "Bezeichnung":            # längerer Text, meist mehrere Wörter
+        return laenge >= 10 and sum(1 for w in werte if " " in w and re.search(r"[A-Za-zÄÖÜäöü]{2}", w)) \
+            >= 0.6 * len(werte)
+    if ziel == "Hersteller":             # wenige verschiedene Namen, Buchstaben
+        return verschieden <= 0.5 and laenge >= 2 and \
+            sum(1 for w in werte if re.fullmatch(r"[A-Za-zÄÖÜäöü&.\- ]+", w)) >= 0.8 * len(werte)
+    if ziel == "Einheit":                # übliche Kürzel (Stk, Stück, m, Pack …)
+        return sum(1 for w in werte if _norm(w) in EINHEITEN) >= 0.7 * len(werte)
+    if ziel == "Pos":                    # fortlaufende kleine Ganzzahlen 1, 2, 3 …
+        zahlen = [int(w) for w in werte if w.isdigit() and len(w) <= 4]
+        steigend = sum(1 for a, b in zip(zahlen, zahlen[1:]) if b > a)
+        return len(zahlen) >= 0.9 * len(werte) and len(zahlen) > 2 and steigend >= 0.8 * (len(zahlen) - 1)
+    if ziel == "Warengruppe":            # wiederkehrende Codes
+        return verschieden <= 0.5
     if ziel == "EAN":
         pruefung = lambda w: len(re.sub(r"\D", "", w)) in (8, 13) and ean_pruefen(w)[1]
     elif ziel == "E-Nr":
         pruefung = lambda w: bool(E_NR_MUSTER.fullmatch(w))
-    elif ziel == "Rabatt":
-        pruefung = lambda w: bool(PROZENT_MUSTER.fullmatch(w)) or preis_lesen(w) is not None
-    elif ziel in PREISSPALTEN or ziel in ZAHLSPALTEN:
+    elif ziel == "Rabatt":               # «36%» oder Zahl zwischen 0 und 100
+        pruefung = lambda w: bool(PROZENT_MUSTER.fullmatch(w)) or (preis_lesen(w) is not None
+                                                                   and 0 <= preis_lesen(w) <= 100)
+    elif ziel in ZAHLSPALTEN:            # Menge, Preiseinheit: ganze Zahlen (1, 10, 100), keine Preise
+        pruefung = lambda w: bool(re.fullmatch(r"\d{1,6}", w.replace("'", "").replace("’", "")))
+    elif ziel in PREISSPALTEN:
         pruefung = lambda w: preis_lesen(w) is not None
-    elif ziel == "Pos":
-        pruefung = lambda w: w.isdigit()
     else:
         return True
     return sum(1 for w in werte if pruefung(w)) >= 0.7 * len(werte)
 
 
 def _zuordnung_inhalt(df, zuordnung):
-    """Erkennt EAN, E-Nr und Rabatt am Inhalt (Prüfziffer, Muster «000 000 000», «36%»)."""
-    for ziel, muster in (("EAN", None), ("E-Nr", None), ("Rabatt", PROZENT_MUSTER)):
+    """Erkennt Spalten am Inhalt, wenn der Name nichts sagt: EAN (Prüfziffer), E-Nr («000 000 000»),
+    Rabatt («36%»), Artikelnummer (eindeutiger Code), Bezeichnung (längster Text), Einheit, Hersteller.
+    Preise bleiben der KI überlassen (EK und UVP sehen gleich aus)."""
+    # nur die vollständigen Zeilen ansehen (nicht Zwischentitel, Summen, Hinweistexte)
+    voll = df.apply(lambda z: sum(1 for v in z if _zelle(v)), axis=1)
+    daten = df[voll >= max(2, voll.max() - 2)] if len(df) else df
+    for ziel, muster in (("EAN", None), ("E-Nr", None), ("Rabatt", PROZENT_MUSTER), ("Pos", None),
+                         ("Artikelnummer", None),
+                         ("Bezeichnung", None), ("Einheit", None), ("Hersteller", None)):
         if zuordnung[ziel]:
             continue
+        kandidaten = []
         for s in df.columns:
             if s in zuordnung.values():
                 continue
-            werte = [_zelle(v) for v in df[s]]
+            werte = [_zelle(v) for v in daten[s]]
             if muster is not None and not any(muster.fullmatch(w) for w in werte if w):
                 continue                    # Rabatt nur, wenn wirklich «%» vorkommt
             if _passt(ziel, werte):
-                zuordnung[ziel] = s
-                break
+                kandidaten.append((sum(len(w) for w in werte), s))
+        if kandidaten:
+            # Bezeichnung: die Spalte mit dem meisten Text; sonst die erste passende (links)
+            zuordnung[ziel] = max(kandidaten)[1] if ziel == "Bezeichnung" else kandidaten[0][1]
+    _preise_inhalt(daten, zuordnung)
 
 
-def zuordnung_ki(df, texte, modell=STANDARD_MODELL):
-    """Spaltenzuordnung: zuerst Stichwort-Regeln, das lokale LLM nur für die Spalten, die danach
-    noch unklar sind. So bekommt das LLM wenige Optionen (genauer) und einen kurzen Prompt (schneller).
+def _preise_inhalt(daten, zuordnung):
+    """Preisrollen über Rechenbeziehungen erkennen statt raten:
+      mit Rabatt:  Bruttopreis ÷ Preiseinheit × (1 − Rabatt) × Menge ≈ Nettobetrag
+      ohne Rabatt: genau zwei Preisspalten -> die durchgehend kleinere ist EK, die grössere UVP"""
+    frei = [s for s in daten.columns if s not in zuordnung.values()]
+    zahlen = {}
+    for s in frei:
+        werte = [preis_lesen(_zelle(v)) for v in daten[s]]
+        if sum(1 for w in werte if w is not None) >= 0.7 * max(1, len(werte)):
+            zahlen[s] = werte
+    if not zahlen:
+        return
 
-    Rückgabe: (zuordnung, waehrung, ki_gefragt). Wirft eine Exception bei Problemen mit Ollama."""
+    def anteil(bedingung):
+        n = len(daten)
+        return sum(1 for i in range(n) if bedingung(i)) / max(1, n)
+
+    if zuordnung.get("Rabatt") and not (zuordnung["Bruttopreis"] or zuordnung["Nettobetrag"]):
+        rabatt = []
+        for v in daten[zuordnung["Rabatt"]]:
+            r = preis_lesen(_zelle(v).replace("%", ""))
+            rabatt.append(None if r is None else (r / 100 if r > 1 or "%" in _zelle(v) else r))
+        ganz = [s for s, w in zahlen.items() if all(x is None or float(x).is_integer() for x in w)]
+        beste = (0.8, -1, None)      # (Trefferquote, Anzahl Spalten, Kombination) – mind. 80 %
+        for brutto in zahlen:
+            for netto in zahlen:
+                for pe in [None] + ganz:
+                    for menge in [None] + ganz:
+                        if len({brutto, netto, pe, menge} - {None}) < 2 + (pe is not None) + (menge is not None):
+                            continue
+
+                        def stimmt(i):
+                            b, n, r = zahlen[brutto][i], zahlen[netto][i], rabatt[i]
+                            p = zahlen[pe][i] if pe else 1
+                            m = zahlen[menge][i] if menge else 1
+                            if None in (b, n, r, p, m) or not p:
+                                return False
+                            return abs(b / p * (1 - r) * m - n) <= max(0.02, 0.005 * n)
+
+                        wert = (anteil(stimmt), (pe is not None) + (menge is not None))
+                        if wert >= beste[:2]:
+                            beste = (*wert, (brutto, netto, pe, menge))
+        if beste[2]:
+            brutto, netto, pe, menge = beste[2]
+            zuordnung.update(Bruttopreis=brutto, Nettobetrag=netto)
+            if pe:
+                zuordnung["Preiseinheit"] = pe
+            if menge:
+                zuordnung["Menge"] = menge
+            return
+    if not zuordnung.get("Rabatt") and not (zuordnung["Einkaufspreis"] or zuordnung["UVP"]):
+        preise = [s for s, w in zahlen.items() if any(x is not None and not float(x).is_integer() for x in w)]
+        if len(preise) == 2:
+            a, b = preise
+            if anteil(lambda i: None not in (zahlen[a][i], zahlen[b][i]) and zahlen[a][i] < zahlen[b][i]) >= 0.9:
+                zuordnung.update(Einkaufspreis=a, UVP=b)
+            elif anteil(lambda i: None not in (zahlen[a][i], zahlen[b][i]) and zahlen[b][i] < zahlen[a][i]) >= 0.9:
+                zuordnung.update(Einkaufspreis=b, UVP=a)
+
+
+def zuordnung_ki(df, texte):
+    """Spaltenzuordnung: zuerst Stichwort-Regeln und Inhalte, die lokale KI nur für die Spalten,
+    die danach noch unklar sind. So bekommt die KI wenige Optionen (genauer) und einen kurzen
+    Prompt (schneller). Ist keine KI nutzbar, bleibt es bei den Regeln.
+
+    Rückgabe: (zuordnung, waehrung, info)
+      info = None (KI nicht nötig) · Aufruf-Info aus ki.py · {"fehler": text} (Regeln statt KI)"""
     spalten = list(df.columns)
     waehrung = waehrung_erkennen(texte)
     # sichere Regel-Treffer behalten; Treffer über unklare Namen («Nr», «Total» …) prüft die KI
@@ -493,7 +564,7 @@ def zuordnung_ki(df, texte, modell=STANDARD_MODELL):
     offene_spalten = [s for s in spalten if s not in zuordnung.values()]
     offene_ziele = [z for z in ZIELSPALTEN if not zuordnung[z]]
     if not offene_spalten or not offene_ziele:
-        return zuordnung, waehrung, False
+        return zuordnung, waehrung, None
 
     # die 5 vollständigsten Zeilen als Beispiel (nicht Hinweistexte am Anfang), lange Texte gekürzt
     voll = df.apply(lambda z: sum(1 for v in z if _zelle(v)), axis=1)
@@ -516,7 +587,10 @@ def zuordnung_ki(df, texte, modell=STANDARD_MODELL):
         "Achte auf die Werte, nicht nur auf die Namen (13-stellige Zahlen sind EAN, "
         "9-stellige wie «646 030 740» sind E-Nr)."
     )
-    erg = _ollama_json(modell, SYSTEM_PM, prompt, schema)
+    try:
+        erg, info = ki.json_anfrage("spalten_zuordnen", SYSTEM_PM, prompt, schema)
+    except ki.KiNichtVerfuegbar as fehler:
+        erg, info = {}, {"fehler": str(fehler)}
     for z in offene_ziele:
         s = erg.get(z)
         # nichts doppelt vergeben, und die Werte müssen zur Zielspalte passen (Preis wie ein Preis …)
@@ -528,11 +602,13 @@ def zuordnung_ki(df, texte, modell=STANDARD_MODELL):
     if zuordnung.get("Bruttopreis") and not zuordnung.get("Rabatt") and not zuordnung.get("Einkaufspreis"):
         zuordnung["Einkaufspreis"], zuordnung["Bruttopreis"] = zuordnung["Bruttopreis"], None
     _brutto_korrigieren(zuordnung)
-    return zuordnung, waehrung, True
+    return zuordnung, waehrung, info
 
 
-def artikel_aus_text_ki(texte, modell=STANDARD_MODELL, fortschritt=None):
-    """Für PDFs ohne erkennbare Tabelle: das LLM liest die Artikel direkt aus dem Seitentext."""
+def artikel_aus_text_ki(texte, fortschritt=None):
+    """Für PDFs ohne erkennbare Tabelle: die KI liest die Artikel direkt aus dem Seitentext.
+
+    Rückgabe: (DataFrame, info des letzten Aufrufs). Wirft ki.KiNichtVerfuegbar."""
     schema = {
         "type": "object",
         "properties": {
@@ -548,7 +624,7 @@ def artikel_aus_text_ki(texte, modell=STANDARD_MODELL, fortschritt=None):
         "required": ["artikel"],
     }
     ziele = "\n".join(f"- {z}: {b}" for z, b in ZIELSPALTEN.items())
-    alle = []
+    alle, info = [], None
     for i, text in enumerate(texte):
         if fortschritt:
             fortschritt(i, len(texte))
@@ -558,10 +634,10 @@ def artikel_aus_text_ki(texte, modell=STANDARD_MODELL, fortschritt=None):
                   "Übernimm Werte genau so, wie sie im Text stehen (Preise als Text, z.B. \"1'249.00\"). "
                   "Leerer Text \"\", wenn ein Feld fehlt. Überschriften, Fusszeilen und Hinweise sind keine Artikel.\n\n"
                   f"Seitentext:\n{text[:6000]}")
-        erg = _ollama_json(modell, SYSTEM_PM, prompt, schema)
+        erg, info = ki.json_anfrage("text_aus_pdf", SYSTEM_PM, prompt, schema)
         alle += erg.get("artikel", [])
     df = pd.DataFrame(alle, columns=list(ZIELSPALTEN)).fillna("")
-    return df
+    return df, info
 
 
 # -----------------------------------------------------------------------------

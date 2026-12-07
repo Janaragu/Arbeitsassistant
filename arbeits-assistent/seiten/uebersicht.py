@@ -8,12 +8,12 @@ from pathlib import Path
 import streamlit as st
 
 import jahresgespraech_generator as jg
-import kern
+import ki
 from seiten import stil
 
 ORDNER = Path(__file__).resolve().parent.parent
 MUSTER = ORDNER / "vorlagen" / jg.MUSTER_STANDARD
-MODELLE = ("qwen2.5:3b", "qwen2.5:7b")
+MODELLE = tuple(ki.MODELLE.values())
 
 WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
@@ -23,8 +23,8 @@ MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August"
 @st.cache_data(ttl=30, show_spinner=False)
 def ollama_lage():
     """(läuft, {modell: vorhanden}) – kurz zwischengespeichert, damit die Seite schnell bleibt."""
-    laeuft, _, installiert = kern.ollama_status()
-    return laeuft, {m: m in installiert for m in MODELLE}
+    s = ki.status()
+    return s["laeuft"], {m: m in s["installiert"] for m in MODELLE}
 
 
 heute = dt.date.today()

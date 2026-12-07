@@ -4,6 +4,9 @@ __pycache__/
 .venv/
 venv/
 
+# Gelernte Daten und Einstellungen (bleiben nur auf diesem Laptop)
+arbeits-assistent/daten/
+
 # Muster-Präsentation und erzeugte Dateien (können Firmendaten enthalten)
 arbeits-assistent/vorlagen/*
 !arbeits-assistent/vorlagen/.gitkeep

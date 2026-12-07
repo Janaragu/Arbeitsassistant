@@ -6,7 +6,7 @@ Läuft nur auf diesem Laptop (localhost). Daten verlassen den Rechner nicht.
 
 import streamlit as st
 
-from seiten import stil
+from seiten import ki_leiste, stil
 
 st.set_page_config(page_title="Arbeits-Assistent", page_icon=":material/handyman:", layout="wide")
 
@@ -20,4 +20,5 @@ navigation = st.navigation({
         st.Page("seiten/jahresgespraech.py", title="Jahresgespräch", icon=I["jahresgespraech"]),
     ],
 })
+ki_leiste.seitenleiste()      # Lokale KI: Zustand, zuletzt verwendetes Modell, Einstellungen
 navigation.run()

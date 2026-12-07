@@ -8,8 +8,9 @@ from pathlib import Path
 
 import streamlit as st
 
+import ki
 import kern
-from seiten import stil
+from seiten import ki_leiste, stil
 
 
 @st.cache_data(show_spinner=False)
@@ -20,25 +21,9 @@ def pdf_lesen(pdf_bytes):
 # Spalten, die in der Ergebnistabelle zuerst stehen (der Rest ist einblendbar)
 WICHTIG = ["Pos", "Artikelnummer", "E-Nr", "EAN", "Bezeichnung", "Einkaufspreis", "Hinweis"]
 
-# -----------------------------------------------------------------------------
-#  Seitenleiste: lokales Modell
-# -----------------------------------------------------------------------------
-with st.sidebar:
-    st.markdown("**Lokale KI**")
-    modell = kern.STANDARD_MODELL
-    with st.expander("Einstellungen", icon=":material/tune:"):
-        modell = st.text_input("Modell", kern.STANDARD_MODELL)
-    laeuft, vorhanden, modelle = kern.ollama_status(modell)
-    if not laeuft:
-        stil.badges([("Ollama aus – Regeln statt KI", "warnung", "warning")])
-    elif not vorhanden:
-        stil.badges([(f"{modell} fehlt", "warnung", "download")])
-        st.caption(f"Im Terminal: `ollama pull {modell}`")
-    else:
-        stil.badges([(f"Bereit: {modell}", "ok", "check_circle")])
-    ki_bereit = laeuft and vorhanden
-    ki_nutzen = st.toggle("KI für unklare Spalten nutzen", value=ki_bereit, disabled=not ki_bereit)
-    st.caption(":material/lock: Alles läuft lokal. Es werden keine Daten ins Internet gesendet.")
+# KI nutzbar? (Modellwahl, RAM-Prüfung und Rückfall macht ki.py; Einstellungen in der Seitenleiste)
+ki_status = ki.status()
+ki_bereit = ki_status["laeuft"] and any(m in ki_status["installiert"] for m in ki.MODELLE.values())
 
 stil.kopf("Preislisten → Excel", "preislisten",
           "Preisliste oder Angebot als PDF hochladen, Spalten prüfen, saubere Excel herunterladen.")
@@ -83,8 +68,13 @@ if roh.empty:
                          icon=":material/smart_toy:"):
             st.stop()
         balken = st.progress(0.0, "KI liest …")
-        st.session_state["erg_text"] = kern.artikel_aus_text_ki(
-            info["text"], modell, lambda i, n: balken.progress(i / n, f"Seite {i + 1} von {n} …"))
+        try:
+            st.session_state["erg_text"], st.session_state["erg_text_info"] = kern.artikel_aus_text_ki(
+                info["text"], lambda i, n: balken.progress(i / n, f"Seite {i + 1} von {n} …"))
+        except ki.KiNichtVerfuegbar as fehler:
+            balken.empty()
+            st.error(f"Die KI konnte den Text nicht lesen: {fehler}", icon=":material/error:")
+            st.stop()
         balken.empty()
     roh = st.session_state["erg_text"]
     textmodus = True
@@ -97,20 +87,20 @@ with st.expander(f"Gelesene Rohdaten · {len(roh)} Zeilen aus {info['seiten']} S
 # -----------------------------------------------------------------------------
 spalten = list(roh.columns)
 if "zuo_vorschlag" not in st.session_state:
-    quelle = "Stichwort-Regeln"
     if textmodus:
         vorschlag, waehrung = {z: z for z in kern.ZIELSPALTEN}, kern.waehrung_erkennen(info["text"])
-        quelle = "KI (Textmodus)"
+        quelle = "KI (Textmodus) · " + ki_leiste.info_text(st.session_state.get("erg_text_info"))
     else:
-        vorschlag, waehrung = kern.zuordnung_regeln(spalten), kern.waehrung_erkennen(info["text"])
-        if ki_nutzen:
-            try:
-                with st.spinner("Lokale KI ordnet die unklaren Spalten zu …"):
-                    vorschlag, waehrung, ki_gefragt = kern.zuordnung_ki(roh, info["text"], modell)
-                quelle = (f"Stichwort-Regeln + KI ({modell}) für unklare Spalten" if ki_gefragt
-                          else "Stichwort-Regeln (alle Spalten eindeutig, KI nicht nötig)")
-            except Exception as fehler:  # KI-Fehler -> Regeln bleiben als Vorschlag
-                st.warning(f"KI-Zuordnung fehlgeschlagen ({fehler}). Vorschlag stammt aus den Stichwort-Regeln.")
+        with st.spinner("Spalten werden zugeordnet (Regeln, bei Bedarf lokale KI) …"):
+            vorschlag, waehrung, ki_info = kern.zuordnung_ki(roh, info["text"])
+        if ki_info is None:
+            quelle = "Stichwort-Regeln (alle Spalten eindeutig, KI nicht nötig)"
+        elif "fehler" in ki_info:
+            quelle = "Stichwort-Regeln"
+            st.warning(f"KI nicht genutzt ({ki_info['fehler']}). Vorschlag stammt aus den Stichwort-Regeln.",
+                       icon=":material/smart_toy:")
+        else:
+            quelle = f"Stichwort-Regeln + KI für unklare Spalten · {ki_leiste.info_text(ki_info)}"
     st.session_state["zuo_vorschlag"] = vorschlag
     st.session_state["zuo_waehrung"] = waehrung
     st.session_state["zuo_quelle"] = quelle

@@ -18,10 +18,11 @@ Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 
    ```
    pip install -r requirements.txt
+   ollama pull qwen2.5:3b
    ollama pull qwen2.5:7b
    ```
 
-   Das Modell ist ca. 4.7 GB gross, der Download dauert eine Weile.
+   Die Modelle sind ca. 1.9 GB und 4.7 GB gross, der Download dauert eine Weile.
 
 ## Starten
 
@@ -47,7 +48,21 @@ Beenden: das schwarze Fenster schliessen.
   sonst Bruttopreis ÷ Preiseinheit × (1 − Rabatt). Übertrag, Total, MwSt usw. landen in «Ausgelassen».
 - PDFs ohne erkennbare Tabelle: Die KI liest die Artikel direkt aus dem Text (langsamer, Ergebnis genau prüfen).
 - Eingescannte PDFs (nur Bilder) gehen nicht. Beim Lieferanten eine digitale Version anfordern.
-- Zielspalten oder Modell ändern: oben in `kern.py` bei `ZIELSPALTEN` bzw. `STANDARD_MODELL`.
+- Zielspalten ändern: oben in `kern.py` bei `ZIELSPALTEN`.
+
+## Lokale KI (Modellwahl)
+
+Alle KI-Aufrufe laufen über `ki.py`. Es wählt automatisch:
+
+- **qwen2.5:3b** (klein, schnell) für einfache Aufgaben: Spalten zuordnen, Mails einordnen.
+- **qwen2.5:7b** (gross, genauer) für anspruchsvolle: Antwortentwürfe, Artikel aus PDF-Text, Datenblätter.
+- Ist zu wenig Arbeitsspeicher frei, wird das kleine Modell genommen. Fehlt ein Modell oder gibt es
+  einen Fehler, wird das andere versucht, sonst arbeitet das Tool mit Regeln weiter.
+
+In der Seitenleiste unter **KI-Einstellungen**: Modell manuell wählen, «Entladen nach X Minuten»
+(Standard 1, gibt den Arbeitsspeicher wieder frei), maximale CPU-Kerne, Zuordnung Aufgabe → Modell.
+Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `daten/einstellungen.json`
+(nur lokal, nicht im Git).
 
 ## Ablauf Jahresgespräch
 
