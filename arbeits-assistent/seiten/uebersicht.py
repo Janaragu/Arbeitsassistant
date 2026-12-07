@@ -72,7 +72,7 @@ with reihe1[1]:
 with reihe1[2]:
     stil.kachel("Preislisten-Vergleich", "vergleich",
                 "Alte und neue Preisliste abgleichen: Preisänderungen, neue und weggefallene Artikel.",
-                geplant=True)
+                seite="seiten/vergleich.py", status=[("PDF", "neutral", None), ("Excel", "neutral", None)])
 
 reihe2 = st.columns(3)
 with reihe2[0]:

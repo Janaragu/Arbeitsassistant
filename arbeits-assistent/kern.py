@@ -346,6 +346,52 @@ def tabellen_lesen(pdf_bytes):
     return df, info
 
 
+def _excel_wert(v):
+    """Excel-Zelle als Text, ohne «.0» bei ganzen Zahlen (EAN 7619190748338.0 -> 7619190748338)."""
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return _zelle(v)
+
+
+def tabelle_aus_excel(xlsx_bytes):
+    """Liest eine Excel-Preisliste (Blatt mit den meisten gefüllten Zeilen) wie tabellen_lesen().
+
+    Rückgabe: (DataFrame, info-dict) – gleiche Form wie bei PDFs, damit Zuordnung/Umwandeln gleich laufen."""
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(xlsx_bytes), read_only=True, data_only=True)
+    beste = []
+    for ws in wb.worksheets:
+        zeilen = [[_excel_wert(v) for v in z] for z in ws.iter_rows(values_only=True)]
+        zeilen = [z for z in zeilen if any(z)]
+        if len(zeilen) > len(beste):
+            beste = zeilen
+    wb.close()
+    info = {"seiten": 1, "methode": "Excel", "text": ["\n".join(" ".join(z) for z in beste[:40])]}
+    if not beste:
+        return pd.DataFrame(), info
+    breite = max(len(z) for z in beste)
+    beste = [z + [""] * (breite - len(z)) for z in beste]
+    behalten = [i for i in range(breite) if any(z[i] for z in beste)]
+    beste = [[z[i] for i in behalten] for z in beste]
+    kopf_index = _kopfzeile_finden(beste[:15])
+    if kopf_index is None:
+        kopf, daten = [f"Spalte {i + 1}" for i in range(len(beste[0]))], beste
+    else:
+        kopf, daten = beste[kopf_index], beste[kopf_index + 1:]
+    df = pd.DataFrame(daten, columns=_eindeutige_namen(kopf))
+    info["zeilen"] = len(df)
+    return df, info
+
+
+def datei_lesen(name, inhalt):
+    """PDF oder Excel lesen, je nach Dateiendung."""
+    if name.lower().endswith((".xlsx", ".xlsm")):
+        return tabelle_aus_excel(inhalt)
+    return tabellen_lesen(inhalt)
+
+
 # -----------------------------------------------------------------------------
 #  2a. Zuordnung ohne KI (Stichwörter)
 # -----------------------------------------------------------------------------
@@ -360,6 +406,12 @@ def zuordnung_regeln(spalten):
     zuordnung = {z: None for z in ZIELSPALTEN}
     frei = list(spalten)
     norm = {s: _norm(s) for s in spalten}
+    # Spalten, die genau wie eine Zielspalte heissen (z.B. eine Excel aus diesem Tool), immer direkt
+    for ziel in ZIELSPALTEN:
+        treffer = next((s for s in frei if norm[s] == _norm(ziel)), None)
+        if treffer:
+            zuordnung[ziel] = treffer
+            frei.remove(treffer)
     for durchgang in ("exakt", "enthalten"):
         for ziel, woerter in STICHWOERTER.items():
             if zuordnung[ziel]:

@@ -13,6 +13,8 @@ arbeits-assistent/vorlagen/*
 *.pptx
 *.xlsx
 *.xlsm
+# Ausnahme: Beispieldateien mit Fantasiedaten
+!arbeits-assistent/beispiele/*.xlsx
 
 # Editor / System
 .vscode/

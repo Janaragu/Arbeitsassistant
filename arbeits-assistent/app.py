@@ -17,6 +17,7 @@ navigation = st.navigation({
     ],
     "Werkzeuge": [
         st.Page("seiten/preislisten.py", title="Preislisten → Excel", icon=I["preislisten"]),
+        st.Page("seiten/vergleich.py", title="Preislisten-Vergleich", icon=I["vergleich"]),
         st.Page("seiten/jahresgespraech.py", title="Jahresgespräch", icon=I["jahresgespraech"]),
     ],
     "System": [
