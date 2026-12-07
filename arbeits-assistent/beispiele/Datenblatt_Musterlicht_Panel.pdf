@@ -1,0 +1,49 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1004 >>
+stream
+BT /F1 18 Tf 50 800 Td (Musterlicht AG) Tj ET
+BT /F1 14 Tf 50 774 Td (Datenblatt LED-Panel PL-6060 \(Fantasiedaten\)) Tj ET
+BT /F1 10 Tf 50 734 Td (Art.-Nr.: PL-6060-40) Tj ET
+BT /F1 10 Tf 50 716 Td (EAN: 7610000123451) Tj ET
+BT /F1 10 Tf 50 698 Td (Hersteller: Musterlicht) Tj ET
+BT /F1 12 Tf 50 662 Td (Technische Daten) Tj ET
+BT /F1 10 Tf 50 642 Td (Leistung: 36 W) Tj ET
+BT /F1 10 Tf 50 624 Td (Lichtstrom: 4'300 lm) Tj ET
+BT /F1 10 Tf 50 606 Td (Lichtausbeute: 119 lm/W) Tj ET
+BT /F1 10 Tf 50 588 Td (Farbtemperatur: 4000 K) Tj ET
+BT /F1 10 Tf 50 570 Td (Farbwiedergabe: CRI > 80) Tj ET
+BT /F1 10 Tf 50 552 Td (Schutzart: IP20) Tj ET
+BT /F1 10 Tf 50 534 Td (Dimmbar: ja, DALI) Tj ET
+BT /F1 10 Tf 50 516 Td (Lebensdauer: L80 50'000 h) Tj ET
+BT /F1 10 Tf 50 498 Td (Abmessungen: 595 x 595 x 10 mm) Tj ET
+BT /F1 10 Tf 50 480 Td (Gewicht: 2,9 kg) Tj ET
+BT /F1 10 Tf 50 462 Td (Energieeffizienzklasse: D) Tj ET
+BT /F1 9 Tf 50 426 Td (Einbau in Rasterdecken 600 x 600 mm. Betriebsgeraet integriert.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000001297 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1394
+%%EOF

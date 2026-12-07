@@ -3,8 +3,13 @@
 Die App startet mit der **Übersicht**: Status der lokalen KI und der Muster-Präsentation sowie
 Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
 
+- **Was steht an:** offene Aufgaben aus deinen Mails, nach Dringlichkeit und Auftraggeber.
+- **Mail-Assistent:** Outlook-Mails einordnen, Aufgaben erkennen, Antwortentwürfe als Outlook-Entwurf.
 - **Preislisten → Excel:** Lieferanten-Preislisten und Angebote (PDF) in eine saubere Excel umwandeln.
+- **Preislisten-Vergleich:** alte und neue Preisliste (PDF oder Excel) abgleichen.
+- **Artikeleröffnung:** technische Daten aus Datenblättern, Titel und Kurzbeschreibung im Zielformat.
 - **Jahresgespräch-Präsentation:** ausgefüllte Eingabe-Excel hochladen, fertige PowerPoint herunterladen.
+- **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat (ansehen, löschen).
 
 Hell- oder Dunkelmodus: Menü oben rechts (⋮) → Settings → Theme.
 
@@ -32,8 +37,10 @@ Beenden: das schwarze Fenster schliessen.
 ## Ablauf Preislisten
 
 1. PDF hochladen.
-2. **Spaltenzuordnung prüfen.** Die KI schlägt vor, welche PDF-Spalte zu Artikelnummer, EAN, Preis usw. gehört.
-   Ist etwas falsch, korrigierst du es direkt im Auswahlfeld.
+2. **Spaltenzuordnung prüfen.** Das Tool schlägt vor, welche PDF-Spalte zu Artikelnummer, EAN, Preis usw. gehört.
+   Ist etwas falsch, korrigierst du es direkt im Auswahlfeld. Mit dem Lieferantennamen wird die Korrektur
+   beim Herunterladen (oder mit «Zuordnung merken») als **Lieferanten-Profil** gespeichert und beim nächsten
+   PDF dieses Lieferanten automatisch angewendet.
 3. **Ergebnis prüfen.** Gelbe Zeilen haben einen Hinweis (z.B. ungültige EAN, Preis «auf Anfrage», doppelte Artikelnummer).
 4. **Excel herunterladen.** Blätter: «Artikel» (bereinigt), «Ausgelassen» (Zwischentitel usw.), «Rohdaten» (wie im PDF).
 
@@ -63,6 +70,53 @@ In der Seitenleiste unter **KI-Einstellungen**: Modell manuell wählen, «Entlad
 (Standard 1, gibt den Arbeitsspeicher wieder frei), maximale CPU-Kerne, Zuordnung Aufgabe → Modell.
 Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `daten/einstellungen.json`
 (nur lokal, nicht im Git).
+
+## Ablauf Preislisten-Vergleich
+
+1. Alte und neue Preisliste hochladen (je PDF oder Excel). Die Spaltenzuordnung jeder Liste ist einklappbar.
+2. Abgleich über Artikelnummer, sonst EAN, sonst E-Nr.
+3. Kennzahlen, grösste Erhöhung/Senkung, Filter (ab X %, Erhöhungen/Senkungen, Preisfeld).
+4. Excel mit den Blättern Übersicht, Preisänderungen, Neu, Weggefallen und «Zu ändern» (was im System
+   angepasst werden muss).
+
+## Mail-Assistent und «Was steht an»
+
+1. Quelle **Outlook** (klassisches Outlook, über COM, nichts geht ins Internet) oder **Dateien** (.eml, .msg, .txt).
+2. Ordner und Zeitraum wählen, «Mails laden und einordnen». Pro Mail: Kategorie, Priorität, kurze
+   Zusammenfassung und Aufgaben mit Frist. Ohne Grafikkarte dauert das ca. 20–60 s pro Mail; bereits
+   eingeordnete Mails werden nicht nochmals an die KI geschickt.
+3. Korrigierst du Kategorie/Priorität oder löschst eine Aufgabe, merkt sich das Tool das als Beispiel.
+4. **Antwortentwurf:** optional Hinweis eingeben, «Entwurf erstellen», bearbeiten, «Als Entwurf in Outlook
+   speichern». Er liegt dann im Ordner Entwürfe; **gesendet wird nie automatisch**. Deine Änderungen
+   werden als Stilvorlage für spätere Entwürfe gemerkt.
+5. Auf **Was steht an** stehen alle offenen Aufgaben (überfällig / heute / morgen / diese Woche / später /
+   ohne Frist), abhaken mit ✓, Export als JSON oder CSV für die Pendenzen-App.
+
+Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –
+nie der Mailtext.
+
+## Ablauf Artikeleröffnung
+
+1. Datenblätter (PDF) und/oder Preisliste hochladen. Datenblätter werden über Artikelnummer/EAN der
+   passenden Preislistenzeile zugeordnet.
+2. Jeder Wert zeigt Herkunft und Sicherheit: **sicher** (beschriftet im Datenblatt oder aus der Preisliste),
+   **⚠ unsicher** (ohne Beschriftung, mehrere Werte oder von der KI), **✎ manuell** (von dir korrigiert).
+   Optional «Fehlende Felder mit KI suchen»: übernommen wird nur, was wörtlich im Datenblatt steht.
+3. Titel und Kurzbeschreibung entstehen nach Regeln (änderbar unter «Regeln für Titel und Kurzbeschreibung»).
+4. **Zielformat:** Vorlagen-Excel hochladen, die Spalten werden übernommen und zugeordnet; mit «Als Zielformat
+   speichern» bleibt es für das nächste Mal. In Spalten mit Einheit («Leistung [W]») kommt nur die Zahl.
+5. Excel herunterladen: Blatt «Artikel» (unsichere Werte gelb) und «Quellen» (Textstelle pro Wert).
+
+## Gelerntes
+
+Lieferanten-Profile, Mail-Korrekturen und Antwort-Stil liegen in `daten/gelernt.sqlite` (nur lokal, nicht
+im Git). Auf der Seite **Gelerntes** einzeln löschen oder alles zurücksetzen. Unter Einstellungen die
+**eigene Firma** eintragen, damit sie nie als Lieferant vorgeschlagen wird.
+
+## Beispieldateien (Fantasiedaten)
+
+`beispiele/` enthält Preislisten (PDF/Excel), Datenblätter, eine Vorlage für die Artikeleröffnung und
+Beispielmails zum Ausprobieren. Alle Namen und Zahlen sind erfunden.
 
 ## Ablauf Jahresgespräch
 

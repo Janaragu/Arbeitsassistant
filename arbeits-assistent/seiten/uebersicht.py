@@ -83,7 +83,7 @@ with reihe2[0]:
 with reihe2[1]:
     stil.kachel("Artikeleröffnung", "artikel",
                 "Technische Daten aus Datenblättern lesen, Titel und Kurzbeschreibung vorschlagen.",
-                geplant=True)
+                seite="seiten/artikel.py", status=[("Unsichere Werte markiert", "neutral", "warning")])
 with reihe2[2]:
     n = lernen.anzahl()
     stil.kachel("Gelerntes", "gelerntes",
