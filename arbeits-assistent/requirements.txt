@@ -1,7 +1,12 @@
-streamlit>=1.46
+# Oberfläche (Hell-/Dunkelmodus, Badges, gruppierte Navigation brauchen eine neue Version)
+streamlit>=1.67
+# PDF lesen, Tabellen, Excel
 pdfplumber>=0.11
 pandas>=2.0
 openpyxl>=3.1
 jinja2>=3.1
+# Jahresgespräch-Präsentation
 python-pptx>=1.0
 lxml>=5.0
+# Mail-Assistent: Zugriff auf das lokal installierte klassische Outlook über COM (nur Windows, keine Cloud)
+pywin32>=306; sys_platform == "win32"

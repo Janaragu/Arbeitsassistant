@@ -15,6 +15,7 @@ ICONS = {
     "jahresgespraech": ":material/co_present:",
     "vergleich": ":material/compare_arrows:",
     "mail": ":material/mail:",
+    "aufgaben": ":material/checklist:",
     "artikel": ":material/inventory_2:",
     "gelerntes": ":material/school:",
     "benachrichtigung": ":material/notifications:",

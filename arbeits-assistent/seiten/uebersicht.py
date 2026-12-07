@@ -10,6 +10,7 @@ import streamlit as st
 import jahresgespraech_generator as jg
 import ki
 import lernen
+import pendenzen
 from seiten import stil
 
 ORDNER = Path(__file__).resolve().parent.parent
@@ -78,7 +79,7 @@ reihe2 = st.columns(3)
 with reihe2[0]:
     stil.kachel("Mail-Assistent", "mail",
                 "Outlook-Mails einordnen, Aufgaben mit Fristen erkennen, Antwortentwürfe anlegen.",
-                geplant=True)
+                seite="seiten/mail.py", status=[("Nur Entwürfe, nie senden", "neutral", "drafts")])
 with reihe2[1]:
     stil.kachel("Artikeleröffnung", "artikel",
                 "Technische Daten aus Datenblättern lesen, Titel und Kurzbeschreibung vorschlagen.",
@@ -99,7 +100,18 @@ st.space("small")
 links, rechts = st.columns(2)
 with links:
     st.subheader(":material/checklist: Was steht an", anchor=False)
-    stil.hinweis_leer("Offene Aufgaben aus deinen Mails erscheinen hier, sobald der Mail-Assistent da ist.")
+    offen = pendenzen.offene_aufgaben()
+    if not offen:
+        stil.hinweis_leer("Keine offenen Aufgaben. Im Mail-Assistenten Mails einordnen, dann erscheinen sie hier.")
+    else:
+        with st.container(border=True):
+            for a in offen[:5]:
+                art = "fehler" if a["gruppe"] in ("Überfällig", "Heute") else \
+                    "warnung" if a["gruppe"] in ("Morgen", "Diese Woche") else "neutral"
+                st.markdown(f"{stil.badge_md(a['gruppe'], art)} {a['text']}  \n"
+                            f":gray[{a['auftraggeber'] or '–'}]")
+            st.page_link("seiten/aufgaben.py", label=f"Alle {len(offen)} offenen Aufgaben",
+                         icon=":material/arrow_forward:")
 with rechts:
     st.subheader(f"{stil.ICONS['benachrichtigung']} Benachrichtigungen", anchor=False)
     stil.hinweis_leer("Keine Benachrichtigungen.", icon="notifications_off")

@@ -14,6 +14,10 @@ I = stil.ICONS
 navigation = st.navigation({
     "Start": [
         st.Page("seiten/uebersicht.py", title="Übersicht", icon=I["uebersicht"], default=True),
+        st.Page("seiten/aufgaben.py", title="Was steht an", icon=I["aufgaben"]),
+    ],
+    "Mail": [
+        st.Page("seiten/mail.py", title="Mail-Assistent", icon=I["mail"]),
     ],
     "Werkzeuge": [
         st.Page("seiten/preislisten.py", title="Preislisten → Excel", icon=I["preislisten"]),
