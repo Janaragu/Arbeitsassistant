@@ -228,10 +228,11 @@ def mail_karte(m, e, auftrag):
 
         if m.quelle == "outlook":
             if st.button(m.betreff or "(ohne Betreff)", key=f"oeffnen_{k}", type="tertiary",
-                         icon=":material/open_in_new:", help="In Outlook öffnen"):
+                         icon=":material/open_in_new:", help="In Outlook anzeigen"):
                 try:
-                    mail_quelle.outlook().oeffnen(m.id, m.store_id)
-                    st.toast("In Outlook geöffnet", icon=":material/open_in_new:")
+                    wie = mail_quelle.outlook().oeffnen(m.id, m.store_id, m.betreff, m.datum)
+                    st.toast("In Outlook markiert" if wie == "markiert" else "In Outlook geöffnet",
+                             icon=":material/open_in_new:")
                 except Exception as fehler:  # noqa: BLE001
                     st.error(f"Konnte die Mail nicht öffnen: {fehler}", icon=":material/error:")
         else:

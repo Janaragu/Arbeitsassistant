@@ -31,6 +31,9 @@ PR_LAST_VERB_EXECUTION_TIME = "http://schemas.microsoft.com/mapi/proptag/0x10820
 PR_CONVERSATION_TOPIC = "http://schemas.microsoft.com/mapi/proptag/0x0070001F"
 PR_MESSAGE_CLASS = "http://schemas.microsoft.com/mapi/proptag/0x001A001F"
 PR_DISPLAY_TO = "http://schemas.microsoft.com/mapi/proptag/0x0E04001F"
+# Tabellen liefern bei Exchange nur kurzlebige EntryIDs (gültig, solange die Tabelle lebt).
+# Die dauerhafte ID kommt aus dieser Spalte (binär) – nur damit findet GetItemFromID später die richtige Mail.
+PR_LONGTERM_ENTRYID_FROM_TABLE = "http://schemas.microsoft.com/mapi/proptag/0x66700102"
 
 NUR_MAILS = f'@SQL="{PR_MESSAGE_CLASS}" LIKE \'IPM.Note%\''
 
@@ -105,6 +108,19 @@ def _text_kuerzen(text):
     text = re.sub(r"\r\n?", "\n", text or "")
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()[:TEXT_MAX]
+
+
+def _dauerhafte_id(zeile):
+    """Dauerhafte EntryID als Hex-Text; sonst die EntryID der Tabelle (bei PST-Dateien ist die schon dauerhaft)."""
+    wert = zeile.get(PR_LONGTERM_ENTRYID_FROM_TABLE)
+    if wert:
+        if isinstance(wert, str):
+            return wert.upper()
+        try:
+            return bytes(wert).hex().upper()
+        except (TypeError, ValueError):
+            pass
+    return zeile["EntryID"]
 
 
 def _zeit(wert, utc=False):
@@ -253,18 +269,19 @@ class OutlookQuelle:
                 continue
             yield zeile
 
-    EINGANG_SPALTEN = ("EntryID", "Subject", "SenderName", "ReceivedTime", "UnRead", "Importance",
-                       PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME)
+    EINGANG_SPALTEN = ("EntryID", PR_LONGTERM_ENTRYID_FROM_TABLE, "Subject", "SenderName", "ReceivedTime", "UnRead",
+                       "Importance", PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME)
 
     def _mail_aus_zeile(self, z, store_id, postfach, pfad, bereich=""):
         verb = z.get(PR_LAST_VERB_EXECUTED) or 0
-        return Mail(id=z["EntryID"], betreff=z.get("Subject") or "", absender=z.get("SenderName") or "",
+        eid = _dauerhafte_id(z)
+        return Mail(id=eid, betreff=z.get("Subject") or "", absender=z.get("SenderName") or "",
                     datum=_zeit(z.get("ReceivedTime")) or dt.datetime.now(), quelle="outlook", ordner=pfad,
                     postfach=postfach, store_id=store_id, bereich=bereich,
                     gelesen=not z.get("UnRead"), wichtig=z.get("Importance") == 2,
                     beantwortet=verb in VERB_ANTWORT, weitergeleitet=verb == VERB_WEITERGELEITET,
                     beantwortet_am=_zeit(z.get(PR_LAST_VERB_EXECUTION_TIME), utc=True),
-                    lader=functools.partial(_text_lesen, z["EntryID"], store_id))
+                    lader=functools.partial(_text_lesen, eid, store_id))
 
     def mails(self, ordner_pfad=None, tage=7, max_anzahl=30, postfach=None, adresse=None, unterordner=False,
               bereich="", verlauf=True):
@@ -297,7 +314,8 @@ class OutlookQuelle:
 
     # ---------- Verlauf: wurde schon geantwortet? ----------
 
-    GESENDET_SPALTEN = ("EntryID", "Subject", "SentOn", PR_CONVERSATION_TOPIC, PR_DISPLAY_TO)
+    GESENDET_SPALTEN = ("EntryID", PR_LONGTERM_ENTRYID_FROM_TABLE, "Subject", "SentOn", PR_CONVERSATION_TOPIC,
+                        PR_DISPLAY_TO)
 
     def gesendete(self, tage, postfach=None, adresse=None):
         """Gesendete Mails der letzten `tage` Tage (nur Kopfdaten)."""
@@ -317,8 +335,8 @@ class OutlookQuelle:
                 liste.append({"zeit": zeit, "an": z.get(PR_DISPLAY_TO) or "", "betreff": z.get("Subject") or "",
                               "thema": thema(z.get(PR_CONVERSATION_TOPIC) or z.get("Subject")),
                               "weiterleitung": bool(WEITERLEITUNG.match(z.get("Subject") or "")),
-                              "postfach": name, "id": z["EntryID"], "store_id": store_id,
-                              "lader": functools.partial(_text_lesen, z["EntryID"], store_id)})
+                              "postfach": name, "id": _dauerhafte_id(z), "store_id": store_id,
+                              "lader": functools.partial(_text_lesen, _dauerhafte_id(z), store_id)})
         except Exception:  # noqa: BLE001
             return liste
         return liste
@@ -363,18 +381,78 @@ class OutlookQuelle:
                 m.antwort_von = "dir" if eigene_mail and m.bereich != "team" else "Team"
         return mails
 
-    def text_lesen(self, entry_id, store_id=""):
-        item = self.ns.GetItemFromID(entry_id, store_id) if store_id else self.ns.GetItemFromID(entry_id)
-        return item.Body
+    def _item(self, entry_id, store_id=""):
+        return self.ns.GetItemFromID(entry_id, store_id) if store_id else self.ns.GetItemFromID(entry_id)
 
-    def oeffnen(self, entry_id, store_id=""):
-        """Öffnet die Mail in einem Outlook-Fenster."""
-        item = self.ns.GetItemFromID(entry_id, store_id) if store_id else self.ns.GetItemFromID(entry_id)
-        item.Display(False)
+    def text_lesen(self, entry_id, store_id=""):
+        return self._item(entry_id, store_id).Body
+
+    def _suchen(self, betreff, datum, store_id=""):
+        """Ersatzweg, falls die ID nicht mehr passt: Mail im Posteingang über Betreff und Eingangszeit finden."""
+        store = next((self.ns.Stores.Item(i) for i in range(1, self.ns.Stores.Count + 1)
+                      if self.ns.Stores.Item(i).StoreID == store_id), None) if store_id else None
+        posteingang = (store or self.ns.DefaultStore).GetDefaultFolder(self.POSTEINGANG)
+        ordner = [o for o, _ in self._unterordner(posteingang, posteingang.Name, 2)]
+        w = (betreff or "").replace("'", "''")
+        for o in ordner:
+            try:
+                treffer = o.Items.Restrict(f"[Subject] = '{w}'")
+            except Exception:  # noqa: BLE001
+                continue
+            for item in treffer:
+                zeit = _zeit(getattr(item, "ReceivedTime", None))
+                if datum is None or (zeit and abs((zeit - datum).total_seconds()) <= 120):
+                    return item
+        return None
+
+    def oeffnen(self, entry_id, store_id="", betreff=None, datum=None):
+        """Zeigt die Mail im Outlook-Hauptfenster: Ordner öffnen, Mail markieren, Fenster nach vorne.
+        Geht das nicht (z.B. Ansicht gefiltert), öffnet sie sich in einem eigenen Fenster.
+        Rückgabe: «markiert» oder «geöffnet»."""
+        item = None
         try:
-            item.GetInspector.Activate()
-        except Exception:  # noqa: BLE001 – Fenster ist trotzdem offen
-            pass
+            item = self._item(entry_id, store_id)
+            if betreff is not None and (item.Subject or "") != betreff:
+                item = None                          # falsche Mail erwischt
+        except Exception:  # noqa: BLE001 – ID ungültig (z.B. Mail verschoben)
+            item = None
+        if item is None and betreff is not None:
+            item = self._suchen(betreff, datum, store_id)
+        if item is None:
+            raise OutlookNichtVerfuegbar("Mail nicht gefunden – wurde sie verschoben oder gelöscht?")
+
+        try:
+            ordner = item.Parent
+            explorer = self.app.ActiveExplorer()
+            neu = explorer is None
+            if neu:
+                explorer = ordner.GetExplorer()
+            explorer.CurrentFolder = ordner
+            for _ in range(5):                       # die Ansicht braucht einen Moment zum Laden
+                try:
+                    explorer.ClearSelection()
+                    explorer.AddToSelection(item)
+                    break
+                except Exception:  # noqa: BLE001
+                    time.sleep(0.3)
+            else:
+                raise RuntimeError("nicht in der Ansicht")
+            if neu:
+                explorer.Display()
+            try:
+                if explorer.WindowState == 1:        # minimiert -> normal
+                    explorer.WindowState = 2
+            except Exception:  # noqa: BLE001
+                pass
+            explorer.Activate()
+            return "markiert"
+        except Exception:  # noqa: BLE001 – dann eben im eigenen Fenster
+            item.Display(False)
+            try:
+                item.GetInspector.Activate()
+            except Exception:  # noqa: BLE001
+                pass
+            return "geöffnet"
 
     # ---------- alle Postfächer (für den Chat) ----------
 
@@ -457,7 +535,7 @@ class OutlookQuelle:
 
     def entwurf_anlegen(self, mail_id, text, store_id=""):
         """Legt eine Antwort als ENTWURF an (im Ordner Entwürfe). Es wird nichts gesendet."""
-        original = self.ns.GetItemFromID(mail_id, store_id) if store_id else self.ns.GetItemFromID(mail_id)
+        original = self._item(mail_id, store_id)
         antwort = original.Reply()
         antwort.Body = text.rstrip() + "\n\n" + (antwort.Body or "")
         antwort.Save()                    # nur speichern – niemals .Send()
