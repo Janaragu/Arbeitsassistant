@@ -1,9 +1,10 @@
 """
 mail_logik.py – Mails einordnen, Aufgaben erkennen, Antwortentwürfe (ohne Oberfläche, ohne Outlook)
 
-  einordnen()        Kategorie, Priorität, Zusammenfassung, Aufgaben mit Frist – im Zusammenhang
-                     (schon beantwortet? frühere Nachrichten?) -> lokale KI (kleines Modell) mit deinen
-                     Korrekturen als Beispiele, sonst Regeln
+  einordnen()        liest den ganzen Mailverlauf (frühere Eingänge, eigene/Team-Antworten, neueste Mail) und
+                     bestimmt Kategorie (WEP, Artikeleröffnung, Kundenanfrage …), Stand, wer am Zug ist,
+                     Priorität und offene Aufgaben -> lokale KI mit deinen Korrekturen als Beispiele, sonst Regeln
+  verlauf_fuer_ki()  baut den gekürzten Verlauf für die KI
   braucht_ki()       ob sich die KI lohnt (Newsletter, Automails, bereits beantwortete Mails: nur Regeln)
   text_fuer_ki()     Mailtext ohne zitierten Verlauf, Signatur und Disclaimer (kürzer = schneller)
   antwort_entwurf()  -> lokale KI (grosses Modell) mit deinen früheren Entwürfen als Stilvorlage
@@ -15,34 +16,51 @@ import re
 import ki
 import lernen
 
-KATEGORIEN = ("WEP/Wareneingangsproblem", "Preisliste", "Auftrag von PM", "Artikeleröffnung", "Lieferant", "Info")
+# Reihenfolge = Auswahlliste. Neue Kategorien hinten anhängen, bestehende Namen nicht umbenennen
+# (gespeicherte Einordnungen und gelernte Korrekturen verweisen darauf).
+KATEGORIEN = ("WEP/Wareneingangsproblem", "Artikeleröffnung", "Preisliste", "Auftrag von PM", "Kundenanfrage",
+              "Reklamation/Retoure", "Bestellung/Liefertermin", "Marketing/DayDeal", "Lieferant", "Info")
 PRIOS = ("hoch", "mittel", "niedrig")
+WER = ("ich", "andere", "erledigt")      # wer ist im Verlauf am Zug?
+WER_TEXT = {"ich": "Du bist dran", "andere": "Wartet auf andere", "erledigt": "Erledigt"}
 
 SYSTEM = ("Du bist Assistent eines Product Manager Assistants (Licht & Haustechnik) bei einem Schweizer "
-          "Elektronik-Händler. Du ordnest Geschäftsmails ein. Schweizer Rechtschreibung (ss statt ß). "
-          "Antworte ausschliesslich mit gültigem JSON. Erfinde nichts: nur Aufgaben und Fristen, die in der "
-          "Mail stehen.")
+          "Elektronik-Händler (Online-Shop, Deal-Seite DayDeal). Du liest Mailverläufe und ordnest sie ein. "
+          "Schweizer Rechtschreibung (ss statt ß). Antworte ausschliesslich mit gültigem JSON. Erfinde nichts: "
+          "nur Aufgaben und Fristen, die im Verlauf stehen.")
 
 KATEGORIE_HILFE = {
-    "WEP/Wareneingangsproblem": "Problem beim Wareneingang: Mengendifferenz, Lieferung fehlt, Ware beschädigt, "
+    "WEP/Wareneingangsproblem": "Problem beim Wareneingang (WEP): Mengendifferenz, Lieferung fehlt, Ware beschädigt, "
                                 "falscher Artikel, Lieferschein stimmt nicht",
+    "Artikeleröffnung": "Neue Artikel anlegen/eröffnen, Datenblätter, Stammdaten, Bilder, Artikeltexte",
     "Preisliste": "Lieferant schickt neue Preise, Preisliste, Preiserhöhung, Konditionen",
-    "Auftrag von PM": "Interner Auftrag vom Product Manager / Vorgesetzten an mich",
-    "Artikeleröffnung": "Neue Artikel anlegen/eröffnen, Datenblätter, Stammdaten",
-    "Lieferant": "Sonstige Lieferantenkorrespondenz (Liefertermine, Rückfragen, Muster)",
-    "Info": "Nur zur Information, Newsletter, keine Handlung nötig",
+    "Auftrag von PM": "Interner Auftrag vom Product Manager / Vorgesetzten an mich (z.B. Auswertung, Präsentation)",
+    "Kundenanfrage": "Frage eines Kunden (oder vom Kundendienst weitergeleitet): Verfügbarkeit, technische Frage, "
+                     "Kompatibilität, Offerte, Muster",
+    "Reklamation/Retoure": "Kunde oder Kundendienst meldet defekten/falschen Artikel, Garantie, Ersatz, Rücksendung",
+    "Bestellung/Liefertermin": "Bestellung beim Lieferanten, Auftragsbestätigung, Liefertermin, Verzug, Teillieferung",
+    "Marketing/DayDeal": "Aktionen, DayDeal-Deals, Werbung, Banner, Newsletter-Platzierung, WKZ/Marketingbeiträge",
+    "Lieferant": "Sonstige Korrespondenz mit Lieferanten (Rückfragen, Besuche, Kontaktdaten)",
+    "Info": "Nur zur Information, Newsletter, Rundmail, keine Handlung nötig",
 }
 
 # Stichwörter für die Einordnung ohne KI (kleingeschrieben)
 REGEL_WOERTER = {
     "WEP/Wareneingangsproblem": ["wareneingang", "wep", "mengendifferenz", "beschädigt", "beschaedigt",
                                  "fehlmenge", "lieferschein", "falsch geliefert", "unterlieferung", "überlieferung"],
-    "Preisliste": ["preisliste", "preiserhöhung", "preiserhoehung", "neue preise", "preisanpassung", "konditionen"],
     "Artikeleröffnung": ["artikeleröffnung", "artikeleroeffnung", "eröffnen", "neuer artikel", "neue artikel",
-                         "datenblatt", "stammdaten"],
-    "Auftrag von PM": ["kannst du", "könntest du", "bitte erledige", "bitte prüfe", "bitte kümmere", "auftrag"],
-    "Lieferant": ["liefertermin", "lieferung", "bestellung", "auftragsbestätigung", "teillieferung", "muster",
-                  "anfrage", "rückfrage", "rueckfrage", "offerte", "reklamation"],
+                         "datenblatt", "stammdaten", "artikeltext", "produktbilder"],
+    "Preisliste": ["preisliste", "preiserhöhung", "preiserhoehung", "neue preise", "preisanpassung", "konditionen"],
+    "Auftrag von PM": ["kannst du", "könntest du", "bitte erledige", "bitte prüfe", "bitte kümmere", "auftrag",
+                       "präsentation", "auswertung"],
+    "Kundenanfrage": ["kundenanfrage", "kunde fragt", "kundin fragt", "anfrage", "verfügbarkeit", "lieferbar",
+                      "kompatibel", "offerte", "muster", "können sie mir", "haben sie"],
+    "Reklamation/Retoure": ["reklamation", "defekt", "retoure", "rücksendung", "ruecksendung", "garantie",
+                            "kaputt", "ersatzlieferung", "funktioniert nicht"],
+    "Bestellung/Liefertermin": ["liefertermin", "lieferverzug", "verzögerung", "verschoben", "auftragsbestätigung",
+                                "bestellung", "teillieferung", "rückstand", "liefertermine"],
+    "Marketing/DayDeal": ["daydeal", "deal", "aktion", "banner", "werbung", "marketing", "wkz", "promotion"],
+    "Lieferant": ["lieferant", "besuch", "rückfrage", "rueckfrage", "ansprechpartner"],
     "Info": ["newsletter", "abmelden", "veranstaltung", "zur info", "zur kenntnis", "fyi"],
 }
 DRINGEND = ["dringend", "asap", "sofort", "heute noch", "eilt", "umgehend", "priorität hoch", "wichtig"]
@@ -70,18 +88,27 @@ NEWSLETTER_TEXT = re.compile(r"\b(abmelden|abbestellen|unsubscribe|newsletter|im
                              r"view (it )?in (your )?browser)\b", re.IGNORECASE)
 
 
-def text_fuer_ki(text, max_zeichen=1500):
-    """Nur der neue Teil der Mail: ohne zitierten Verlauf, Signatur und Disclaimer."""
+def _sauber(text):
+    text = re.sub(r"[ \t]+", " ", text or "")
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+
+
+def teilen(text):
+    """(neuer Teil, zitierter früherer Verlauf). Signatur/Disclaimer werden vom neuen Teil abgeschnitten."""
     text = text or ""
+    zitiert = ""
     m = ZITAT.search(text)
     if m and m.start() > 40:
-        text = text[:m.start()]
+        text, zitiert = text[:m.start()], text[m.start():]
     m = SCHLUSS.search(text)
     if m and m.start() > 40:
         text = text[:m.start()]
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
-    return text[:max_zeichen]
+    return _sauber(text), _sauber(zitiert)
+
+
+def text_fuer_ki(text, max_zeichen=1500):
+    """Nur der neue Teil der Mail: ohne zitierten Verlauf, Signatur und Disclaimer."""
+    return teilen(text)[0][:max_zeichen]
 
 
 def ist_automail(mail):
@@ -100,27 +127,69 @@ def braucht_ki(mail):
     return True, ""
 
 
-def kontext_text(mail, antwort_auszug=""):
-    """Zusammenhang für die KI: Status im Verlauf, frühere Nachrichten, eigene Antwort."""
-    teile = []
+def kontext_text(mail):
+    """Eine Zeile zum Stand: schon beantwortet/weitergeleitet (von wem, wann)?"""
     status = getattr(mail, "status", "offen")
-    if status != "offen":
-        wann = ""
-        gesendet = getattr(mail, "gesendet_danach", [])
-        if gesendet and gesendet[-1].get("zeit"):
-            wann = f" am {gesendet[-1]['zeit']:%d.%m. %H:%M}"
-        elif getattr(mail, "beantwortet_am", None):
-            wann = f" am {mail.beantwortet_am:%d.%m. %H:%M}"
-        von = getattr(mail, "antwort_von", "")
-        teile.append(f"Diese Mail wurde bereits {status}{wann}" + (f" (von {von})" if von and von != "dir" else "")
-                     + ".")
-    aeltere = getattr(mail, "aeltere", [])
-    if aeltere:
-        teile.append(f"Im selben Verlauf gibt es {len(aeltere)} ältere Nachricht(en), zuletzt von "
-                     f"{aeltere[0].absender} am {aeltere[0].datum:%d.%m.}.")
-    if antwort_auszug:
-        teile.append(f"Meine letzte Antwort (Auszug): {antwort_auszug[:500]}")
-    return "\n".join(teile)
+    if status == "offen":
+        return ""
+    wann = ""
+    gesendet = getattr(mail, "gesendet_danach", [])
+    if gesendet and gesendet[-1].get("zeit"):
+        wann = f" am {gesendet[-1]['zeit']:%d.%m. %H:%M}"
+    elif getattr(mail, "beantwortet_am", None):
+        wann = f" am {mail.beantwortet_am:%d.%m. %H:%M}"
+    von = getattr(mail, "antwort_von", "")
+    return f"Die neueste Nachricht wurde bereits {status}{wann}" + (f" (von {von})" if von and von != "dir" else "") + "."
+
+
+def _gesendet_text(g):
+    if "text" not in g:
+        try:
+            g["text"] = g["lader"]() if g.get("lader") else ""
+        except Exception:  # noqa: BLE001 – gelöscht/verschoben
+            g["text"] = ""
+    return g["text"]
+
+
+def verlauf_fuer_ki(mail, max_gesamt=2600, pro_nachricht=450, neueste=1200):
+    """Der ganze Mailverlauf, chronologisch und gekürzt: frühere Eingänge, eigene/Team-Antworten, neueste Mail.
+
+    Liest Mailtexte (bei Outlook im Thread der Seite aufrufen, nicht im Hintergrund-Thread).
+    Fehlen frühere Nachrichten, dient der in der Mail zitierte Verlauf als Ersatz."""
+    neu, zitiert = teilen(mail.text)
+    eintraege = []                         # (zeit, text)
+    for alt in getattr(mail, "aeltere", []):
+        eintraege.append((alt.datum, f"[{alt.datum:%d.%m. %H:%M}] {alt.absender} schrieb:\n"
+                                     f"{teilen(alt.text)[0][:pro_nachricht]}"))
+    for g in getattr(mail, "gesendet_thema", []):
+        wer = "Ich" if g.get("postfach") == "dir" else f"Team ({g.get('postfach')})"
+        art = "leitete weiter" if g.get("weiterleitung") else "antwortete"
+        eintraege.append((g["zeit"], f"[{g['zeit']:%d.%m. %H:%M}] {wer} {art}"
+                                     + (f" an {g['an']}" if g.get("an") else "") + ":\n"
+                                     + teilen(_gesendet_text(g))[0][:pro_nachricht]))
+    eintraege.sort(key=lambda e: e[0])
+    frueher = [e for e in eintraege if e[0] < mail.datum]
+    spaeter = [e for e in eintraege if e[0] >= mail.datum]
+
+    teile = []
+    if frueher:
+        teile.append("FRÜHERER VERLAUF:\n" + "\n\n".join(e[1] for e in frueher))
+    elif zitiert:
+        teile.append("FRÜHERER VERLAUF (in der Mail zitiert):\n" + zitiert[:900])
+    teile.append(f"NEUESTE NACHRICHT [{mail.datum:%d.%m. %H:%M}] von {mail.absender}, Betreff «{mail.betreff}»:\n"
+                 + (neu or mail.text)[:neueste])
+    if spaeter:
+        teile.append("DANACH:\n" + "\n\n".join(e[1] for e in spaeter))
+    stand = kontext_text(mail)
+    if stand:
+        teile.append(stand)
+
+    text = "\n\n".join(teile)
+    while len(text) > max_gesamt and len(frueher) > 1:     # älteste Nachrichten zuerst weglassen
+        frueher.pop(0)
+        teile[0] = "FRÜHERER VERLAUF (gekürzt):\n" + "\n\n".join(e[1] for e in frueher)
+        text = "\n\n".join(teile)
+    return text[:max_gesamt + 600]
 
 
 # -----------------------------------------------------------------------------
@@ -203,33 +272,42 @@ def _gueltige_frist(frist, bezug):
 #  Einordnen
 # -----------------------------------------------------------------------------
 
+def _kategorie_regeln(text):
+    t = text.lower()
+    punkte = {k: sum(len(re.findall(rf"\b{re.escape(w)}", t)) for w in woerter) for k, woerter in REGEL_WOERTER.items()}
+    return max(punkte, key=punkte.get) if max(punkte.values()) else None
+
+
 def einordnen_regeln(mail):
-    t = f"{mail.betreff}\n{mail.text}".lower()
-    punkte = {k: sum(t.count(w) for w in woerter) for k, woerter in REGEL_WOERTER.items()}
-    kategorie = max(punkte, key=punkte.get) if max(punkte.values()) else "Info"
+    """Schnelle Einordnung ohne KI. Schaut zuerst auf Betreff und neuen Teil der Mail, nicht auf Zitate."""
+    neu, zitiert = teilen(mail.text)
+    neu = neu or mail.text
+    kategorie = (_kategorie_regeln(f"{mail.betreff}\n{neu}") or _kategorie_regeln(zitiert) or "Info")
     if ist_automail(mail):
         kategorie = "Info"
     aufgaben = []
-    for satz in re.split(r"(?<=[.!?])\s+|\n", mail.text):
+    for satz in re.split(r"(?<=[.!?])\s+|\n", neu):
         s = satz.strip()
         if kategorie != "Info" and 8 < len(s) < 300 and re.search(
-                r"\b(bitte|kannst du|könntest du|könnten sie|bis \S+|benötige|brauche)\b", s, re.IGNORECASE):
+                r"\b(bitte|kannst du|könntest du|könnten sie|können sie|bis \S+|benötige|brauche)\b", s, re.IGNORECASE):
             aufgaben.append({"text": s, "frist": frist_waehlen(s, None, mail), "auftraggeber": mail.absender})
     bald = any(a["frist"] and a["frist"] <= (mail.datum.date() + dt.timedelta(days=1)).isoformat() for a in aufgaben)
+    t = f"{mail.betreff}\n{neu}".lower()
     prio = ("hoch" if any(w in t for w in DRINGEND) or kategorie == "WEP/Wareneingangsproblem" or bald
             else "niedrig" if kategorie == "Info" else "mittel")
+    wer = "erledigt" if kategorie == "Info" else "ich"
     if getattr(mail, "status", "offen") != "offen":
-        prio, aufgaben = "niedrig", []           # schon beantwortet/weitergeleitet: erledigt
-    neu = text_fuer_ki(mail.text, 800) or mail.text
+        prio, aufgaben, wer = "niedrig", [], "andere"     # schon beantwortet/weitergeleitet
     erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+", neu) if len(s.strip()) > 20), mail.betreff)
     return {"kategorie": kategorie, "prio": prio, "zusammenfassung": erster[:200], "aufgaben": aufgaben[:5],
-            "quelle": "Regeln", "ki": None}
+            "wer": wer, "quelle": "Regeln", "ki": None}
 
 
-def einordnen(mail, kontext=""):
-    """Rückgabe: dict(kategorie, prio, zusammenfassung, aufgaben[{text, frist, auftraggeber}], quelle, ki)
+def einordnen(mail, verlauf=""):
+    """Ordnet einen Mailverlauf ein. Rückgabe: dict(kategorie, prio, zusammenfassung (= Stand), wer
+    (ich/andere/erledigt), aufgaben[{text, frist, auftraggeber}], quelle, ki)
 
-    kontext: Zusammenhang aus kontext_text() (schon beantwortet, frühere Nachrichten, eigene Antwort)."""
+    verlauf: Text aus verlauf_fuer_ki() (im Seiten-Thread gelesen). Leer: nur die Mail selbst."""
     beispiele = lernen.mail_beispiele_prompt()
     schema = {
         "type": "object",
@@ -237,29 +315,34 @@ def einordnen(mail, kontext=""):
             "kategorie": {"enum": list(KATEGORIEN)},
             "prio": {"enum": list(PRIOS)},
             "zusammenfassung": {"type": "string"},
+            "wer": {"enum": list(WER)},
             "aufgaben": {"type": "array", "items": {
                 "type": "object",
                 "properties": {"text": {"type": "string"}, "frist": {"type": "string"},
                                "auftraggeber": {"type": "string"}},
                 "required": ["text", "frist", "auftraggeber"]}},
         },
-        "required": ["kategorie", "prio", "zusammenfassung", "aufgaben"],
+        "required": ["kategorie", "zusammenfassung", "wer", "prio", "aufgaben"],
     }
     kategorien = "\n".join(f"- {k}: {h}" for k, h in KATEGORIE_HILFE.items())
+    verlauf = verlauf or (f"NEUESTE NACHRICHT [{mail.datum:%d.%m. %H:%M}] von {mail.absender}, "
+                          f"Betreff «{mail.betreff}»:\n{text_fuer_ki(mail.text) or mail.text[:1500]}")
     prompt = (
-        f"Ordne diese Mail ein.\n\nKategorien:\n{kategorien}\n\n"
-        "Priorität: hoch = dringend/heute/Frist in 1–2 Tagen oder Problem im Wareneingang; mittel = normale "
-        "Aufgabe; niedrig = nur Info.\n"
-        "Zusammenfassung: 1–2 kurze Sätze auf Deutsch.\n"
-        "Aufgaben: nur Dinge, um die mich die Mail ausdrücklich bittet. Kurz, beginnend mit einem Verb im "
-        "Infinitiv, z.B. «Mengendifferenz mit Lieferant klären», «Erhalt der Preisliste bestätigen», "
-        "«Mitteilen, ob Teillieferung gewünscht». Bei Kategorie Info: keine Aufgaben. "
-        f"Frist als JJJJ-MM-TT, wenn in der Mail genannt (Mail vom {mail.datum:%d.%m.%Y}), sonst \"\". "
-        "Auftraggeber = wer die Aufgabe gibt. Keine Aufgabe -> leere Liste.\n"
+        "Lies den ganzen Mailverlauf (chronologisch) und ordne ihn ein. Entscheidend ist, worum es im Verlauf "
+        "geht und was NACH der letzten Nachricht noch von mir erwartet wird.\n\n"
+        f"Kategorien (nach dem Thema des Verlaufs):\n{kategorien}\n\n"
+        "zusammenfassung: Stand des Verlaufs in 1–2 kurzen Sätzen (worum geht es, was ist der letzte Stand).\n"
+        "wer: «ich» = ich muss etwas tun oder antworten; «andere» = ich habe schon geantwortet/gehandelt und "
+        "warte auf andere; «erledigt» = nichts mehr offen oder reine Info.\n"
+        "prio: hoch = dringend/heute/Frist in 1–2 Tagen oder Problem im Wareneingang; mittel = normale "
+        "Aufgabe; niedrig = Info oder ich warte nur.\n"
+        "aufgaben: nur Dinge, die nach dem letzten Stand noch ICH erledigen muss (nicht schon Beantwortetes). "
+        "Kurz, mit Verb im Infinitiv, z.B. «Mengendifferenz mit Lieferant klären», «Kunde Verfügbarkeit "
+        "mitteilen», «Artikel eröffnen». Bei wer = andere/erledigt meist keine. "
+        f"Frist als JJJJ-MM-TT, wenn genannt (neueste Nachricht vom {mail.datum:%d.%m.%Y}), sonst \"\". "
+        "Auftraggeber = wer die Aufgabe gibt.\n"
         + (f"\nSo wurde früher korrigiert (daran halten):\n{beispiele}\n" if beispiele else "")
-        + (f"\nZusammenhang: {kontext}\nWenn schon beantwortet: nur Aufgaben, die danach noch offen sind.\n"
-           if kontext else "")
-        + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{text_fuer_ki(mail.text) or mail.text[:1500]}"
+        + f"\nMailverlauf:\n{verlauf}"
     )
     try:
         erg, info = ki.json_anfrage("mail_einordnen", SYSTEM, prompt, schema)
@@ -268,6 +351,7 @@ def einordnen(mail, kontext=""):
         regeln["ki"] = {"fehler": str(fehler)}
         return regeln
     kategorie = erg.get("kategorie") if erg.get("kategorie") in KATEGORIEN else "Info"
+    wer = erg.get("wer") if erg.get("wer") in WER else ("erledigt" if kategorie == "Info" else "ich")
     aufgaben = []
     for a in erg.get("aufgaben", []) if kategorie != "Info" else []:
         text = (a.get("text") or "").strip().rstrip(".")
@@ -277,8 +361,9 @@ def einordnen(mail, kontext=""):
                          "auftraggeber": (a.get("auftraggeber") or mail.absender).strip()})
     return {"kategorie": kategorie,
             "prio": erg.get("prio") if erg.get("prio") in PRIOS else "mittel",
-            "zusammenfassung": (erg.get("zusammenfassung") or "").strip(), "aufgaben": aufgaben[:6],
-            "quelle": "KI", "ki": info}
+            "zusammenfassung": (erg.get("zusammenfassung") or "").strip(), "wer": wer, "aufgaben": aufgaben[:6],
+            "quelle": "KI (ganzer Verlauf)" if "FRÜHERER" in verlauf or "DANACH" in verlauf else "KI",
+            "ki": info}
 
 
 # -----------------------------------------------------------------------------

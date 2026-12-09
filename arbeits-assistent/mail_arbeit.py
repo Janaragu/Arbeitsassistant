@@ -17,7 +17,7 @@ import pendenzen
 
 class KiAuftrag:
     def __init__(self, auftraege):
-        """auftraege: [(mail, kontext_text)] – mail.text muss bereits gelesen sein."""
+        """auftraege: [(mail, verlauf_text)] – Verlauf aus mail_logik.verlauf_fuer_ki(), im Seiten-Thread gelesen."""
         self.auftraege = list(auftraege)
         self.gesamt = len(self.auftraege)
         self.erledigt = 0

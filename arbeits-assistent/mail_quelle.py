@@ -70,7 +70,8 @@ class Mail:
         self.weitergeleitet = weitergeleitet
         self.thema = thema(betreff)
         # Verlauf (wird von verlauf_ergaenzen bzw. verlauf_gruppieren gesetzt)
-        self.gesendet_danach = []      # [{"zeit", "an", "betreff", "postfach", "id", "store_id"}]
+        self.gesendet_danach = []      # [{"zeit", "an", "betreff", "postfach", "id", "store_id", "lader"}]
+        self.gesendet_thema = []       # alle gesendeten Mails zum selben Thema (auch vor dieser Mail)
         self.aeltere = []              # ältere Mails desselben Themas im selben Bereich
         self.antwort_von = ""          # «dir» oder Name des Team-Postfachs
 
@@ -316,12 +317,13 @@ class OutlookQuelle:
                 liste.append({"zeit": zeit, "an": z.get(PR_DISPLAY_TO) or "", "betreff": z.get("Subject") or "",
                               "thema": thema(z.get(PR_CONVERSATION_TOPIC) or z.get("Subject")),
                               "weiterleitung": bool(WEITERLEITUNG.match(z.get("Subject") or "")),
-                              "postfach": name, "id": z["EntryID"], "store_id": store_id})
+                              "postfach": name, "id": z["EntryID"], "store_id": store_id,
+                              "lader": functools.partial(_text_lesen, z["EntryID"], store_id)})
         except Exception:  # noqa: BLE001
             return liste
         return liste
 
-    def verlauf_ergaenzen(self, mails, postfach=None, adresse=None, extra_tage=2):
+    def verlauf_ergaenzen(self, mails, postfach=None, adresse=None, extra_tage=14):
         """Setzt pro Mail `gesendet_danach` (gesendete Mails zum selben Thema nach Eingang) und `antwort_von`.
         Geprüft werden das eigene Postfach und die Postfächer der Mails (Team), bzw. das angegebene."""
         if not mails:
@@ -346,11 +348,13 @@ class OutlookQuelle:
         for m in mails:
             if not m.thema:
                 continue
-            # gleiches Thema, nach Eingang gesendet; Antworten nur, wenn sie an den Absender gingen
-            danach = sorted((g for g in nach_thema.get(m.thema, [])
-                             if g["zeit"] and g["zeit"] >= m.datum
-                             and (g["weiterleitung"] or not g["an"] or not m.absender or _name_in(m.absender, g["an"]))),
-                            key=lambda g: g["zeit"])
+            # gleiches Thema; Antworten nur, wenn sie an den Absender gingen (Weiterleitungen immer)
+            passend = sorted((g for g in nach_thema.get(m.thema, []) if g["zeit"]
+                              and (g["weiterleitung"] or not g["an"] or not m.absender
+                                   or _name_in(m.absender, g["an"]))),
+                             key=lambda g: g["zeit"])
+            m.gesendet_thema = passend
+            danach = [g for g in passend if g["zeit"] >= m.datum]
             m.gesendet_danach = danach
             if danach:
                 m.antwort_von = danach[-1]["postfach"]
@@ -463,6 +467,16 @@ class OutlookQuelle:
         item = self.ns.OpenSharedItem(str(Path(pfad).resolve()))
         return Mail(id=f"datei:{Path(pfad).name}", betreff=item.Subject or "", absender=item.SenderName or "",
                     datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei")
+
+
+def gesendet_text(g):
+    """Text einer gesendeten Mail (aus verlauf_ergaenzen), einmal gelesen und gemerkt."""
+    if "text" not in g:
+        try:
+            g["text"] = _text_kuerzen(g["lader"]()) if g.get("lader") else ""
+        except Exception:  # noqa: BLE001
+            g["text"] = ""
+    return g["text"]
 
 
 def outlook_vorhanden():

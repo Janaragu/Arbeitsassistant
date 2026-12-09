@@ -27,12 +27,19 @@ from seiten import ki_leiste, stil
 PRIO_ART = {"hoch": "fehler", "mittel": "warnung", "niedrig": "neutral"}
 PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 STATUS_RANG = {"offen": 0, "weitergeleitet": 1, "beantwortet": 2}
+WER_RANG = {"ich": 0, "andere": 1, "erledigt": 2}
+
+
+def _dran(m, e):
+    """Muss ich bei diesem Verlauf etwas tun?"""
+    return e.get("wer", "ich") == "ich" and e["kategorie"] != "Info" and m.status == "offen"
 KEIN_TEAM = "— kein Team-Postfach —"
 ANDERES = "Anderes Postfach (Adresse eingeben) …"
 BEREICH_NAME = {"mein": "Mein Postfach", "team": "Team-Postfach", "dateien": "Dateien"}
 
 stil.kopf("Mail-Assistent", "mail",
-          "Mails im Zusammenhang einordnen (schon beantwortet?), Aufgaben mit Fristen erkennen, "
+          "Mailverläufe im Zusammenhang einordnen (WEP, Artikeleröffnung, Kundenanfrage …, wer ist dran?), "
+          "Aufgaben mit Fristen erkennen, "
           "Antwortentwürfe als Outlook-Entwurf anlegen (nie automatisch gesendet).")
 
 zustand = st.session_state.setdefault("mail_v2", {"bereiche": {}, "einordnung": {}, "entwuerfe": {},
@@ -151,17 +158,20 @@ if laden:
             if bekannt and not neu_einordnen:
                 einordnung[m.id] = {"kategorie": bekannt["kategorie"], "prio": bekannt["prio"],
                                     "zusammenfassung": "", "quelle": "bereits eingeordnet", "ki": None,
+                                    "wer": "andere" if m.status != "offen"
+                                    else "erledigt" if bekannt["kategorie"] == "Info" else "ich",
                                     "aufgaben": pendenzen.aufgaben_der_mail(m.id)}
                 continue
             e = mail_logik.einordnen_regeln(m)          # liest den Text (Outlook, hier im Seiten-Thread)
             mit_ki, grund = mail_logik.braucht_ki(m)
             if mit_ki:
                 e.update(quelle="Regeln – KI folgt", wartet=True)
-                auftraege.append((m, mail_logik.kontext_text(m)))
+                auftraege.append((m, mail_logik.verlauf_fuer_ki(m)))      # Texte hier lesen (Outlook)
             else:
                 e["quelle"] = f"Regeln ({grund})"
-                pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"])
-                e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
+            # vorläufig speichern (die KI ersetzt die offenen Aufgaben später)
+            pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"])
+            e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
             einordnung[m.id] = e
     dauer["Text lesen und Regeln"] = round(time.time() - start, 2)
     auftraege.sort(key=lambda a: _sortierschluessel(a[0]))
@@ -198,8 +208,14 @@ def mail_karte(m, e, auftrag):
         status = _status_badge(m)
         if status:
             eintraege.append(status)
-        elif e["kategorie"] != "Info" and m.quelle == "outlook":
+        elif e["kategorie"] != "Info" and m.quelle == "outlook" and e.get("wer") != "ich":
             eintraege.append(("Noch nicht beantwortet", "warnung", "schedule"))
+        wer = e.get("wer")
+        if wer == "ich" and e["kategorie"] != "Info":
+            eintraege.append((mail_logik.WER_TEXT["ich"], "fehler" if e["prio"] == "hoch" else "warnung",
+                              "pan_tool"))
+        elif wer == "andere":
+            eintraege.append((mail_logik.WER_TEXT["andere"], "neutral", "hourglass_empty"))
         if not m.gelesen:
             eintraege.append(("ungelesen", "akzent", "mark_email_unread"))
         if m.aeltere:
@@ -236,15 +252,18 @@ def mail_karte(m, e, auftrag):
 
         with st.expander("Verlauf, Details und Antwort", icon=":material/edit:"):
             # Verlauf
-            if m.aeltere or m.gesendet_danach:
-                st.markdown("**Verlauf**")
-                zeilen = [(x.datum, f"Eingang von {x.absender}") for x in m.aeltere]
+            if m.aeltere or m.gesendet_thema:
+                st.markdown("**Mailverlauf**")
+                zeilen = [(x.datum, f"Eingang von {x.absender}", x) for x in m.aeltere]
                 zeilen += [(g["zeit"], ("Weitergeleitet" if g.get("weiterleitung") else "Antwort")
                             + (" von dir" if g["postfach"] == "dir" else f" aus {g['postfach']}")
-                            + (f" an {g['an']}" if g.get("an") else "")) for g in m.gesendet_danach if g.get("zeit")]
-                zeilen.append((m.datum, f"Eingang von {m.absender} (diese Mail)"))
-                for zeit, text in sorted(zeilen, key=lambda z: z[0]):
-                    st.caption(f"{zeit:%d.%m. %H:%M} · {text}")
+                            + (f" an {g['an']}" if g.get("an") else ""), g) for g in m.gesendet_thema if g.get("zeit")]
+                zeilen.append((m.datum, f"Eingang von {m.absender} (neueste)", m))
+                for zeit, titel, quelle_ in sorted(zeilen, key=lambda z: z[0]):
+                    text = (mail_logik.teilen(quelle_.text)[0] if hasattr(quelle_, "text")
+                            else mail_logik.teilen(mail_quelle.gesendet_text(quelle_))[0])
+                    auszug = " ".join(text.split())[:160]
+                    st.caption(f"**{zeit:%d.%m. %H:%M} · {titel}**  \n{auszug}{'…' if len(text) > 160 else ''}")
 
             st.caption(f"Eingeordnet mit: {e.get('quelle', '')}"
                        + (f" · {ki_leiste.info_text(e['ki'])}" if e.get("ki") and "modell" in e["ki"] else "")
@@ -252,7 +271,7 @@ def mail_karte(m, e, auftrag):
             if e.get("quelle", "").startswith("Regeln") and not e.get("wartet"):
                 if st.button("Mit KI einordnen", key=f"ki_{k}", icon=":material/smart_toy:"):
                     with st.spinner("Lokale KI ordnet ein …"):
-                        neu = mail_logik.einordnen(m, mail_logik.kontext_text(m))
+                        neu = mail_logik.einordnen(m, mail_logik.verlauf_fuer_ki(m))
                     pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"])
                     neu["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
                     zustand["einordnung"][m.id] = neu
@@ -347,9 +366,9 @@ def ergebnis():
             st.warning(f"KI-Einordnung unterbrochen: {auftrag.fehler}", icon=":material/warning:")
 
     alle = [m for liste in zustand["bereiche"].values() for m in liste]
-    offen = [m for m in alle if m.status == "offen" and einordnung[m.id]["kategorie"] != "Info"]
+    dran = [m for m in alle if _dran(m, einordnung[m.id])]
     stil.kennzahlen([("Verläufe", len(alle)),
-                     ("Noch nicht beantwortet", len(offen), "Ohne Newsletter/Info"),
+                     ("Du bist dran", len(dran), "Verläufe, bei denen du antworten oder etwas tun musst"),
                      ("Priorität hoch", sum(1 for m in alle if einordnung[m.id]["prio"] == "hoch")),
                      ("Erkannte Aufgaben", sum(len(einordnung[m.id]["aufgaben"]) for m in alle),
                       "Alle offenen Aufgaben: Seite «Was steht an»")])
@@ -365,18 +384,26 @@ def ergebnis():
     namen = list(zustand["bereiche"])
     reiter = st.tabs([f"{BEREICH_NAME.get(b, b)}"
                       + (f": {zustand['team_name']}" if b == "team" and zustand.get("team_name") else "")
-                      + f" ({sum(1 for m in zustand['bereiche'][b] if m.status == 'offen' and einordnung[m.id]['kategorie'] != 'Info')} offen)"
+                      + f" ({sum(1 for m in zustand['bereiche'][b] if _dran(m, einordnung[m.id]))} für dich)"
                       for b in namen])
     for reiter_, bereich in zip(reiter, namen):
         with reiter_:
             liste = zustand["bereiche"][bereich]
             if not liste:
                 st.caption("Keine Mails im gewählten Zeitraum.")
-            nur_offen = st.toggle("Nur nicht beantwortete anzeigen", value=False, key=f"nur_offen_{bereich}")
-            for m in sorted(liste, key=lambda m: (STATUS_RANG.get(m.status, 0),
+            c1, c2 = st.columns([1, 2], vertical_alignment="center")
+            nur_offen = c1.toggle("Nur wo ich dran bin", value=False, key=f"nur_offen_{bereich}")
+            kats = sorted({einordnung[m.id]["kategorie"] for m in liste},
+                          key=lambda k: mail_logik.KATEGORIEN.index(k) if k in mail_logik.KATEGORIEN else 99)
+            filter_kat = c2.multiselect("Kategorien", kats, key=f"kat_filter_{bereich}", placeholder="Alle Kategorien",
+                                        label_visibility="collapsed")
+            for m in sorted(liste, key=lambda m: (WER_RANG.get(einordnung[m.id].get("wer", "ich"), 0),
+                                                  STATUS_RANG.get(m.status, 0),
                                                   PRIO_RANG.get(einordnung[m.id]["prio"], 1),
                                                   -m.datum.timestamp())):
-                if nur_offen and m.status != "offen":
+                if nur_offen and not _dran(m, einordnung[m.id]):
+                    continue
+                if filter_kat and einordnung[m.id]["kategorie"] not in filter_kat:
                     continue
                 mail_karte(m, einordnung[m.id], auftrag)
 

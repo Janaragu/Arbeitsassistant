@@ -41,7 +41,7 @@ AUFGABEN = {
 # Kontextfenster und maximale Antwortlänge pro Aufgabe (kleiner = schneller und weniger RAM).
 # Nicht aufgeführte Aufgaben nutzen die Standardwerte von Ollama.
 GRENZEN = {
-    "mail_einordnen": {"num_ctx": 3072, "num_predict": 400},
+    "mail_einordnen": {"num_ctx": 4096, "num_predict": 450},       # ganzer Verlauf
     "mail_zusammenfassen": {"num_ctx": 3072, "num_predict": 300},
     "chat_verstehen": {"num_ctx": 2048, "num_predict": 200},
 }

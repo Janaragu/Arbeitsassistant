@@ -93,9 +93,17 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
    weitergeleitete Mails ordnen die Regeln ein (bei Bedarf «Mit KI einordnen» pro Mail). Zitierte frühere
    Mails, Signaturen und Disclaimer werden vorher abgeschnitten. Unten auf der Seite steht, wie lange
    welcher Schritt gedauert hat.
-4. **Zusammenhang:** Jede Mail zeigt, ob sie schon **beantwortet** oder **weitergeleitet** wurde – von dir
-   oder vom Team (Outlook-Markierung und Ordner «Gesendete Elemente» zum selben Thema). Mehrere Nachrichten
-   zum selben Thema werden zu einem Verlauf gebündelt; eingeordnet wird die neueste im Zusammenhang.
+4. **Ganzer Mailverlauf:** Mehrere Nachrichten zum selben Thema werden zu einem Verlauf gebündelt. Die KI liest
+   den ganzen Verlauf (frühere Mails, deine bzw. die Team-Antworten aus «Gesendete Elemente», die neueste
+   Mail; fehlt etwas, den in der Mail zitierten Verlauf) und bestimmt:
+   - **Kategorie** nach dem Thema: WEP/Wareneingangsproblem, Artikeleröffnung, Preisliste, Auftrag von PM,
+     Kundenanfrage, Reklamation/Retoure, Bestellung/Liefertermin, Marketing/DayDeal, Lieferant, Info
+   - **Stand** des Verlaufs in 1–2 Sätzen
+   - **Wer ist dran:** «Du bist dran», «Wartet auf andere» oder erledigt
+   - nur die **Aufgaben, die nach dem letzten Stand noch offen sind**
+   Jede Mail zeigt auch, ob sie schon **beantwortet** oder **weitergeleitet** wurde – von dir oder vom Team.
+   Im Bereich «Verlauf, Details und Antwort» steht der Verlauf mit kurzem Auszug pro Nachricht.
+   Filter pro Postfach: «Nur wo ich dran bin» und nach Kategorie.
    Ist eine Mail inzwischen beantwortet, kannst du ihre Aufgaben mit einem Klick als erledigt markieren.
    Antwortet eine Kollegin aus ihrem eigenen Postfach (nicht aus dem Team-Postfach), sieht das Tool das nicht.
 5. **Klick auf den Betreff** öffnet die Mail direkt in Outlook.
