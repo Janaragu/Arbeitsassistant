@@ -1,8 +1,11 @@
 """
 mail_logik.py – Mails einordnen, Aufgaben erkennen, Antwortentwürfe (ohne Oberfläche, ohne Outlook)
 
-  einordnen()        Kategorie, Priorität, Zusammenfassung, Aufgaben mit Frist
-                     -> lokale KI (kleines Modell) mit deinen Korrekturen als Beispiele, sonst Regeln
+  einordnen()        Kategorie, Priorität, Zusammenfassung, Aufgaben mit Frist – im Zusammenhang
+                     (schon beantwortet? frühere Nachrichten?) -> lokale KI (kleines Modell) mit deinen
+                     Korrekturen als Beispiele, sonst Regeln
+  braucht_ki()       ob sich die KI lohnt (Newsletter, Automails, bereits beantwortete Mails: nur Regeln)
+  text_fuer_ki()     Mailtext ohne zitierten Verlauf, Signatur und Disclaimer (kürzer = schneller)
   antwort_entwurf()  -> lokale KI (grosses Modell) mit deinen früheren Entwürfen als Stilvorlage
 """
 
@@ -38,11 +41,86 @@ REGEL_WOERTER = {
     "Artikeleröffnung": ["artikeleröffnung", "artikeleroeffnung", "eröffnen", "neuer artikel", "neue artikel",
                          "datenblatt", "stammdaten"],
     "Auftrag von PM": ["kannst du", "könntest du", "bitte erledige", "bitte prüfe", "bitte kümmere", "auftrag"],
-    "Lieferant": ["liefertermin", "lieferung", "bestellung", "auftragsbestätigung", "teillieferung"],
+    "Lieferant": ["liefertermin", "lieferung", "bestellung", "auftragsbestätigung", "teillieferung", "muster",
+                  "anfrage", "rückfrage", "rueckfrage", "offerte", "reklamation"],
     "Info": ["newsletter", "abmelden", "veranstaltung", "zur info", "zur kenntnis", "fyi"],
 }
 DRINGEND = ["dringend", "asap", "sofort", "heute noch", "eilt", "umgehend", "priorität hoch", "wichtig"]
 WOCHENTAGE = {"montag": 0, "dienstag": 1, "mittwoch": 2, "donnerstag": 3, "freitag": 4}
+
+
+# -----------------------------------------------------------------------------
+#  Text kürzen und entscheiden, ob die KI nötig ist
+# -----------------------------------------------------------------------------
+
+# Ab hier beginnt eine zitierte frühere Mail
+ZITAT = re.compile(r"^\s*(-{2,}\s*(original|ursprüngliche|urspruengliche|weitergeleitete|forwarded)[^\n]*"
+                   r"|(von|from)\s*:.*\n\s*(gesendet|sent|datum|date)\s*:"
+                   r"|am .{5,80}schrieb.{0,80}:\s*$|on .{5,80}wrote:\s*$"
+                   r"|_{10,})", re.IGNORECASE | re.MULTILINE)
+# Ab hier beginnt Gruss/Signatur/Disclaimer
+SCHLUSS = re.compile(r"^\s*(freundliche gr(ü|ue|u)(ss|ß)e|mit freundlichen gr(ü|ue|u)(ss|ß)en|beste gr(ü|ue|u)(ss|ß)e|"
+                     r"liebe gr(ü|ue|u)(ss|ß)e|herzliche gr(ü|ue|u)(ss|ß)e|viele gr(ü|ue|u)(ss|ß)e|gruss|gr(ü|ue|u)(ss|ß)e|"
+                     r"best regards|kind regards|regards|cordialement|meilleures salutations|"
+                     r"diese (e-?mail|nachricht) (ist|enthält|kann) .{0,40}vertraulich|this (e-?mail|message) .{0,40}confidential)",
+                     re.IGNORECASE | re.MULTILINE)
+AUTOMAIL = re.compile(r"no-?reply|do-?not-?reply|donotreply|newsletter|mailer-daemon|postmaster|notification|"
+                      r"benachrichtigung|mailchimp|marketing@|news@", re.IGNORECASE)
+NEWSLETTER_TEXT = re.compile(r"\b(abmelden|abbestellen|unsubscribe|newsletter|im browser (an)?sehen|"
+                             r"view (it )?in (your )?browser)\b", re.IGNORECASE)
+
+
+def text_fuer_ki(text, max_zeichen=1500):
+    """Nur der neue Teil der Mail: ohne zitierten Verlauf, Signatur und Disclaimer."""
+    text = text or ""
+    m = ZITAT.search(text)
+    if m and m.start() > 40:
+        text = text[:m.start()]
+    m = SCHLUSS.search(text)
+    if m and m.start() > 40:
+        text = text[:m.start()]
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    return text[:max_zeichen]
+
+
+def ist_automail(mail):
+    return bool(AUTOMAIL.search(mail.absender or "")) or bool(NEWSLETTER_TEXT.search(mail.text[-1500:]))
+
+
+def braucht_ki(mail):
+    """(True/False, Grund). Spart die langsame KI bei Mails, die die Regeln sicher einordnen."""
+    if ist_automail(mail):
+        return False, "Newsletter/Automail"
+    status = getattr(mail, "status", "offen")
+    if status == "beantwortet":
+        return False, "bereits beantwortet"
+    if status == "weitergeleitet":
+        return False, "bereits weitergeleitet"
+    return True, ""
+
+
+def kontext_text(mail, antwort_auszug=""):
+    """Zusammenhang für die KI: Status im Verlauf, frühere Nachrichten, eigene Antwort."""
+    teile = []
+    status = getattr(mail, "status", "offen")
+    if status != "offen":
+        wann = ""
+        gesendet = getattr(mail, "gesendet_danach", [])
+        if gesendet and gesendet[-1].get("zeit"):
+            wann = f" am {gesendet[-1]['zeit']:%d.%m. %H:%M}"
+        elif getattr(mail, "beantwortet_am", None):
+            wann = f" am {mail.beantwortet_am:%d.%m. %H:%M}"
+        von = getattr(mail, "antwort_von", "")
+        teile.append(f"Diese Mail wurde bereits {status}{wann}" + (f" (von {von})" if von and von != "dir" else "")
+                     + ".")
+    aeltere = getattr(mail, "aeltere", [])
+    if aeltere:
+        teile.append(f"Im selben Verlauf gibt es {len(aeltere)} ältere Nachricht(en), zuletzt von "
+                     f"{aeltere[0].absender} am {aeltere[0].datum:%d.%m.}.")
+    if antwort_auszug:
+        teile.append(f"Meine letzte Antwort (Auszug): {antwort_auszug[:500]}")
+    return "\n".join(teile)
 
 
 # -----------------------------------------------------------------------------
@@ -129,6 +207,8 @@ def einordnen_regeln(mail):
     t = f"{mail.betreff}\n{mail.text}".lower()
     punkte = {k: sum(t.count(w) for w in woerter) for k, woerter in REGEL_WOERTER.items()}
     kategorie = max(punkte, key=punkte.get) if max(punkte.values()) else "Info"
+    if ist_automail(mail):
+        kategorie = "Info"
     aufgaben = []
     for satz in re.split(r"(?<=[.!?])\s+|\n", mail.text):
         s = satz.strip()
@@ -138,13 +218,18 @@ def einordnen_regeln(mail):
     bald = any(a["frist"] and a["frist"] <= (mail.datum.date() + dt.timedelta(days=1)).isoformat() for a in aufgaben)
     prio = ("hoch" if any(w in t for w in DRINGEND) or kategorie == "WEP/Wareneingangsproblem" or bald
             else "niedrig" if kategorie == "Info" else "mittel")
-    erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+", mail.text) if len(s.strip()) > 20), mail.betreff)
+    if getattr(mail, "status", "offen") != "offen":
+        prio, aufgaben = "niedrig", []           # schon beantwortet/weitergeleitet: erledigt
+    neu = text_fuer_ki(mail.text, 800) or mail.text
+    erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+", neu) if len(s.strip()) > 20), mail.betreff)
     return {"kategorie": kategorie, "prio": prio, "zusammenfassung": erster[:200], "aufgaben": aufgaben[:5],
             "quelle": "Regeln", "ki": None}
 
 
-def einordnen(mail):
-    """Rückgabe: dict(kategorie, prio, zusammenfassung, aufgaben[{text, frist, auftraggeber}], quelle, ki)"""
+def einordnen(mail, kontext=""):
+    """Rückgabe: dict(kategorie, prio, zusammenfassung, aufgaben[{text, frist, auftraggeber}], quelle, ki)
+
+    kontext: Zusammenhang aus kontext_text() (schon beantwortet, frühere Nachrichten, eigene Antwort)."""
     beispiele = lernen.mail_beispiele_prompt()
     schema = {
         "type": "object",
@@ -172,7 +257,9 @@ def einordnen(mail):
         f"Frist als JJJJ-MM-TT, wenn in der Mail genannt (Mail vom {mail.datum:%d.%m.%Y}), sonst \"\". "
         "Auftraggeber = wer die Aufgabe gibt. Keine Aufgabe -> leere Liste.\n"
         + (f"\nSo wurde früher korrigiert (daran halten):\n{beispiele}\n" if beispiele else "")
-        + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{mail.text[:3000]}"
+        + (f"\nZusammenhang: {kontext}\nWenn schon beantwortet: nur Aufgaben, die danach noch offen sind.\n"
+           if kontext else "")
+        + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{text_fuer_ki(mail.text) or mail.text[:1500]}"
     )
     try:
         erg, info = ki.json_anfrage("mail_einordnen", SYSTEM, prompt, schema)
@@ -213,7 +300,7 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
         "[Platzhalter] markieren.\n"
         + (f"\nZusätzlicher Hinweis von mir: {hinweis}\n" if hinweis else "")
         + (f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
-        + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{mail.text[:3000]}"
+        + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{text_fuer_ki(mail.text, 2500) or mail.text[:2500]}"
     )
     erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",
                                                                   "Du entwirfst Antworten auf Geschäftsmails."),

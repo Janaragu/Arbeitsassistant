@@ -38,6 +38,14 @@ AUFGABEN = {
     "datenblatt": ("Datenblatt auswerten", "gross"),
 }
 
+# Kontextfenster und maximale Antwortlänge pro Aufgabe (kleiner = schneller und weniger RAM).
+# Nicht aufgeführte Aufgaben nutzen die Standardwerte von Ollama.
+GRENZEN = {
+    "mail_einordnen": {"num_ctx": 3072, "num_predict": 400},
+    "mail_zusammenfassen": {"num_ctx": 3072, "num_predict": 300},
+    "chat_verstehen": {"num_ctx": 2048, "num_predict": 200},
+}
+
 # Zeitlimit pro Modellgrösse (Sekunden). Erster Aufruf lädt das Modell (ohne Grafikkarte langsam).
 TIMEOUT = {"klein": 300, "gross": 600}
 PUFFER_GB = 1.5          # so viel RAM soll für Windows, Outlook, Teams frei bleiben
@@ -183,13 +191,15 @@ def modell_waehlen(aufgabe, zustand=None, frei_gb=None, einst=None):
 #  Aufrufe
 # -----------------------------------------------------------------------------
 
-def _chat(modell, system, prompt, schema, einst):
+def _chat(modell, system, prompt, schema, einst, grenzen=None):
+    optionen = {"temperature": 0, "num_thread": int(einst["cpu_kerne"])}
+    optionen.update(grenzen or {})
     daten = {
         "model": modell,
         "stream": False,
         "format": schema,
         "keep_alive": f"{int(einst['entladen_minuten'])}m",
-        "options": {"temperature": 0, "num_thread": int(einst["cpu_kerne"])},
+        "options": optionen,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
     }
     anfrage = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=json.dumps(daten).encode(),
@@ -210,7 +220,7 @@ def json_anfrage(aufgabe, system, prompt, schema):
         start = time.time()
         try:
             try:
-                ergebnis = _chat(m, system, prompt, schema, einst)
+                ergebnis = _chat(m, system, prompt, schema, einst, GRENZEN.get(aufgabe))
             except urllib.error.URLError as e:
                 if isinstance(e.reason, (socket.timeout, TimeoutError)):
                     raise TimeoutError(str(e.reason)) from e

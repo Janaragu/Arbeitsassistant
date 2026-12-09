@@ -84,14 +84,26 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 ## Mail-Assistent und «Was steht an»
 
 1. Quelle **Outlook** (klassisches Outlook, über COM, nichts geht ins Internet) oder **Dateien** (.eml, .msg, .txt).
-2. Ordner und Zeitraum wählen, «Mails laden und einordnen». Pro Mail: Kategorie, Priorität, kurze
-   Zusammenfassung und Aufgaben mit Frist. Ohne Grafikkarte dauert das ca. 20–60 s pro Mail; bereits
-   eingeordnete Mails werden nicht nochmals an die KI geschickt.
-3. Korrigierst du Kategorie/Priorität oder löschst eine Aufgabe, merkt sich das Tool das als Beispiel.
-4. **Antwortentwurf:** optional Hinweis eingeben, «Entwurf erstellen», bearbeiten, «Als Entwurf in Outlook
+2. **Team-Postfach** wählen (einmalig, wird gemerkt): eingebundene Postfächer erscheinen in der Liste. Fehlt
+   eures, «Anderes Postfach» wählen und die Adresse eingeben (braucht Leserechte). Mails erscheinen dann in
+   zwei Reitern: **Mein Postfach** und **Team-Postfach**.
+3. Zeitraum wählen, «Mails laden». Die Mails sind nach wenigen Sekunden da (zuerst mit Regeln eingeordnet).
+   Die lokale KI ordnet danach **im Hintergrund** ein – du kannst schon arbeiten, die Liste aktualisiert sich.
+   Die KI bekommt nur Mails, bei denen es sich lohnt: Newsletter/Automails und bereits beantwortete oder
+   weitergeleitete Mails ordnen die Regeln ein (bei Bedarf «Mit KI einordnen» pro Mail). Zitierte frühere
+   Mails, Signaturen und Disclaimer werden vorher abgeschnitten. Unten auf der Seite steht, wie lange
+   welcher Schritt gedauert hat.
+4. **Zusammenhang:** Jede Mail zeigt, ob sie schon **beantwortet** oder **weitergeleitet** wurde – von dir
+   oder vom Team (Outlook-Markierung und Ordner «Gesendete Elemente» zum selben Thema). Mehrere Nachrichten
+   zum selben Thema werden zu einem Verlauf gebündelt; eingeordnet wird die neueste im Zusammenhang.
+   Ist eine Mail inzwischen beantwortet, kannst du ihre Aufgaben mit einem Klick als erledigt markieren.
+   Antwortet eine Kollegin aus ihrem eigenen Postfach (nicht aus dem Team-Postfach), sieht das Tool das nicht.
+5. **Klick auf den Betreff** öffnet die Mail direkt in Outlook.
+6. Korrigierst du Kategorie/Priorität oder löschst eine Aufgabe, merkt sich das Tool das als Beispiel.
+7. **Antwortentwurf:** optional Hinweis eingeben, «Entwurf erstellen», bearbeiten, «Als Entwurf in Outlook
    speichern». Er liegt dann im Ordner Entwürfe; **gesendet wird nie automatisch**. Deine Änderungen
    werden als Stilvorlage für spätere Entwürfe gemerkt.
-5. Auf **Was steht an** stehen alle offenen Aufgaben (überfällig / heute / morgen / diese Woche / später /
+8. Auf **Was steht an** stehen alle offenen Aufgaben (überfällig / heute / morgen / diese Woche / später /
    ohne Frist), abhaken mit ✓, Export als JSON oder CSV für die Pendenzen-App.
 
 Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –

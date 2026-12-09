@@ -141,7 +141,7 @@ def verstehen(frage):
 
 def antwort_erwartet(mail):
     """Noch nicht beantwortet, kein Newsletter/Info, und die Mail fragt oder bittet um etwas."""
-    if mail.beantwortet:
+    if getattr(mail, "status", "offen") != "offen":      # beantwortet/weitergeleitet (auch vom Team)
         return False
     if mail_logik.einordnen_regeln(mail)["kategorie"] == "Info":
         return False

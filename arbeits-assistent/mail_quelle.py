@@ -2,7 +2,12 @@
 mail_quelle.py – woher die Mails kommen (gekapselt, damit die Logik ohne Outlook testbar ist)
 
   OutlookQuelle  – lokal installiertes klassisches Outlook über COM (pywin32), keine Graph-API.
-                   Liest Mails, legt Antworten nur als ENTWURF an (Save), sendet nie.
+                   Schnell: Listen über Folder.GetTable() (nur die nötigen Spalten, ein Aufruf pro Zeile),
+                   der Mailtext wird erst gelesen, wenn er wirklich gebraucht wird.
+                   Eigenes Postfach und Team-Postfach (eingebunden oder per Adresse).
+                   Verlauf: ob eine Mail beantwortet/weitergeleitet wurde (Outlook-Markierung) und ob
+                   danach etwas zum selben Thema gesendet wurde (Ordner «Gesendete Elemente»).
+                   Öffnet Mails in Outlook. Legt Antworten nur als ENTWURF an (Save), sendet nie.
   dateien_lesen  – .eml und .txt ohne Outlook (Tests, Beispiele); .msg über Outlook, falls vorhanden.
 
 Der Mailtext bleibt nur im Arbeitsspeicher (für die KI); gespeichert wird er nie.
@@ -12,32 +17,103 @@ import datetime as dt
 import email
 import email.policy
 import email.utils
+import functools
 import re
-from dataclasses import dataclass, field
+import threading
+import time
 from pathlib import Path
 
 TEXT_MAX = 6000          # mehr braucht die Einordnung nicht
 
+# MAPI-Eigenschaften (Schema-Namen funktionieren in Tabellen immer)
+PR_LAST_VERB_EXECUTED = "http://schemas.microsoft.com/mapi/proptag/0x10810003"      # 102/103 Antwort, 104 Weiterl.
+PR_LAST_VERB_EXECUTION_TIME = "http://schemas.microsoft.com/mapi/proptag/0x10820040"
+PR_CONVERSATION_TOPIC = "http://schemas.microsoft.com/mapi/proptag/0x0070001F"
+PR_MESSAGE_CLASS = "http://schemas.microsoft.com/mapi/proptag/0x001A001F"
+PR_DISPLAY_TO = "http://schemas.microsoft.com/mapi/proptag/0x0E04001F"
 
-@dataclass
+NUR_MAILS = f'@SQL="{PR_MESSAGE_CLASS}" LIKE \'IPM.Note%\''
+
+VERB_ANTWORT = (102, 103)
+VERB_WEITERGELEITET = 104
+
+PRAEFIX = re.compile(r"^\s*((re|aw|wg|fw|fwd|antw|antwort|wtr|sv|vs|tr|r)\s*(\[\d+\])?\s*:\s*)+", re.IGNORECASE)
+
+
+WEITERLEITUNG = re.compile(r"^\s*(wg|fw|fwd|tr|wtr)\s*:", re.IGNORECASE)
+
+
+def _name_in(name, empfaenger):
+    """Steht der Absender (Name oder Adresse) unter den Empfängern?"""
+    teile = [t for t in re.split(r"[\s,;<>()\"']+", (name or "").lower()) if len(t) > 2]
+    e = (empfaenger or "").lower()
+    return any(t in e for t in teile)
+
+
+def thema(betreff):
+    """Betreff ohne «AW:», «RE:», «WG:» … – damit Antworten und Original zusammenfinden."""
+    return re.sub(r"\s+", " ", PRAEFIX.sub("", betreff or "")).strip().lower()
+
+
 class Mail:
-    id: str
-    betreff: str
-    absender: str
-    datum: dt.datetime
-    text: str = field(repr=False)
-    quelle: str = "datei"          # "outlook" oder "datei"
-    ordner: str = ""
-    postfach: str = ""
-    gelesen: bool = True
-    beantwortet: bool = False
-    wichtig: bool = False          # Outlook-Wichtigkeit «hoch»
+    """Eine Mail. Bei Outlook wird der Text erst beim ersten Zugriff auf .text gelesen."""
+
+    def __init__(self, id, betreff, absender, datum, text=None, quelle="datei", ordner="", postfach="",
+                 gelesen=True, beantwortet=False, wichtig=False, store_id="", bereich="", lader=None,
+                 weitergeleitet=False, beantwortet_am=None):
+        self.id, self.betreff, self.absender, self.datum = id, betreff, absender, datum
+        self._text = None if text is None else _text_kuerzen(text)
+        self._lader = lader
+        self.quelle, self.ordner, self.postfach, self.store_id, self.bereich = quelle, ordner, postfach, store_id, bereich
+        self.gelesen, self.wichtig = gelesen, wichtig
+        self.beantwortet, self.beantwortet_am = beantwortet, beantwortet_am
+        self.weitergeleitet = weitergeleitet
+        self.thema = thema(betreff)
+        # Verlauf (wird von verlauf_ergaenzen bzw. verlauf_gruppieren gesetzt)
+        self.gesendet_danach = []      # [{"zeit", "an", "betreff", "postfach", "id", "store_id"}]
+        self.aeltere = []              # ältere Mails desselben Themas im selben Bereich
+        self.antwort_von = ""          # «dir» oder Name des Team-Postfachs
+
+    @property
+    def text(self):
+        if self._text is None:
+            try:
+                self._text = _text_kuerzen(self._lader()) if self._lader else ""
+            except Exception:  # noqa: BLE001 – Mail gelöscht/verschoben: lieber leer als Absturz
+                self._text = ""
+        return self._text
+
+    @text.setter
+    def text(self, wert):
+        self._text = _text_kuerzen(wert)
+
+    @property
+    def status(self):
+        """«beantwortet», «weitergeleitet» oder «offen»"""
+        if self.beantwortet or any(not g.get("weiterleitung") for g in self.gesendet_danach):
+            return "beantwortet"
+        if self.weitergeleitet or self.gesendet_danach:
+            return "weitergeleitet"
+        return "offen"
+
+    def __repr__(self):
+        return f"Mail({self.betreff!r}, {self.absender!r}, {self.datum:%d.%m.%Y %H:%M})"
 
 
 def _text_kuerzen(text):
     text = re.sub(r"\r\n?", "\n", text or "")
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()[:TEXT_MAX]
+
+
+def _zeit(wert, utc=False):
+    """COM-Datum -> naive lokale datetime (None für «kein Datum» 01.01.4501)."""
+    if wert is None or not hasattr(wert, "year") or wert.year > 4000:
+        return None
+    zeit = dt.datetime(wert.year, wert.month, wert.day, wert.hour, wert.minute)
+    if utc:
+        zeit = zeit.replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)
+    return zeit
 
 
 # -----------------------------------------------------------------------------
@@ -48,8 +124,23 @@ class OutlookNichtVerfuegbar(Exception):
     pass
 
 
+_pro_thread = threading.local()
+
+
+def outlook():
+    """Eine OutlookQuelle pro Thread (COM-Objekte dürfen nicht zwischen Threads wandern)."""
+    quelle = getattr(_pro_thread, "quelle", None)
+    if quelle is None:
+        quelle = _pro_thread.quelle = OutlookQuelle()
+    return quelle
+
+
+def _text_lesen(entry_id, store_id):
+    return outlook().text_lesen(entry_id, store_id)
+
+
 class OutlookQuelle:
-    POSTEINGANG = 6          # olFolderInbox
+    POSTEINGANG, GESENDET = 6, 5
     OL_MAIL = 43             # olMail
 
     def __init__(self):
@@ -64,10 +155,53 @@ class OutlookQuelle:
             self.ns = self.app.GetNamespace("MAPI")
         except Exception as e:  # noqa: BLE001 – COM-Fehler sind sehr unterschiedlich
             raise OutlookNichtVerfuegbar(f"Outlook nicht erreichbar: {e}") from e
+        self.dauer = {}                   # Messwerte der letzten Aufrufe (Sekunden)
 
-    def ordner_liste(self, tiefe=3):
+    # ---------- Postfächer und Ordner ----------
+
+    def postfaecher(self):
+        """Namen aller eingebundenen Postfächer (eigenes Geschäftspostfach, Gruppen, freigegebene)."""
+        return [self.ns.Stores.Item(i).DisplayName for i in range(1, self.ns.Stores.Count + 1)]
+
+    def postfach_info(self):
+        """[{"name", "standard"}] – das eigene (Standard-)Postfach zuerst."""
+        try:
+            standard = self.ns.DefaultStore.StoreID
+        except Exception:  # noqa: BLE001
+            standard = None
+        info = []
+        for i in range(1, self.ns.Stores.Count + 1):
+            store = self.ns.Stores.Item(i)
+            try:
+                if store.ExchangeStoreType == 3:          # öffentliche Ordner
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
+            info.append({"name": store.DisplayName, "standard": store.StoreID == standard})
+        return sorted(info, key=lambda p: not p["standard"])
+
+    def _store(self, postfach=None):
+        if not postfach:
+            return self.ns.DefaultStore
+        for i in range(1, self.ns.Stores.Count + 1):
+            store = self.ns.Stores.Item(i)
+            if store.DisplayName == postfach:
+                return store
+        raise OutlookNichtVerfuegbar(f"Postfach «{postfach}» ist in Outlook nicht eingebunden")
+
+    def _standardordner(self, postfach=None, adresse=None, art=6):
+        """Posteingang (6) bzw. Gesendete (5) eines Postfachs. Mit `adresse`: freigegebenes Postfach,
+        das nicht in Outlook eingebunden ist (GetSharedDefaultFolder, braucht Leserechte)."""
+        if adresse:
+            empfaenger = self.ns.CreateRecipient(adresse)
+            if not empfaenger.Resolve():
+                raise OutlookNichtVerfuegbar(f"Adresse «{adresse}» konnte in Outlook nicht aufgelöst werden")
+            return self.ns.GetSharedDefaultFolder(empfaenger, art)
+        return self._store(postfach).GetDefaultFolder(art)
+
+    def ordner_liste(self, postfach=None, adresse=None, tiefe=3):
         """Posteingang und Unterordner als Pfade, z.B. «Posteingang/Lieferanten»."""
-        start = self.ns.GetDefaultFolder(self.POSTEINGANG)
+        start = self._standardordner(postfach, adresse)
         pfade = []
 
         def rein(ordner, pfad, t):
@@ -81,44 +215,167 @@ class OutlookQuelle:
         rein(start, start.Name, tiefe)
         return pfade
 
-    def _ordner(self, pfad):
-        ordner = self.ns.GetDefaultFolder(self.POSTEINGANG)
+    def _ordner(self, pfad, postfach=None, adresse=None):
+        ordner = self._standardordner(postfach, adresse)
         for teil in pfad.split("/")[1:]:
             ordner = ordner.Folders.Item(teil)
         return ordner
 
-    def mails(self, ordner_pfad, tage=7, max_anzahl=30):
-        ordner = self._ordner(ordner_pfad)
-        seit = (dt.datetime.now() - dt.timedelta(days=tage)).strftime("%d.%m.%Y %H:%M")
-        items = ordner.Items
-        items.Sort("[ReceivedTime]", True)
+    def _unterordner(self, ordner, pfad, tiefe=3):
+        yield ordner, pfad
+        if tiefe <= 0:
+            return
+        for i in range(1, ordner.Folders.Count + 1):
+            unter = ordner.Folders.Item(i)
+            yield from self._unterordner(unter, f"{pfad}/{unter.Name}", tiefe - 1)
+
+    # ---------- schnelles Lesen über Tabellen ----------
+
+    def _zeilen(self, ordner, spalten, sortierung, filter_=NUR_MAILS):
+        """Zeilen einer Outlook-Tabelle, neueste zuerst, als dict. Ein COM-Aufruf pro Zeile."""
+        self.filter_aktiv = bool(filter_)
         try:
-            items = items.Restrict(f"[ReceivedTime] >= '{seit}'")
-        except Exception:  # noqa: BLE001 – Datumsformat je nach Ländereinstellung
-            pass
-        ergebnis = []
-        for item in items:
-            if len(ergebnis) >= max_anzahl:
-                break
-            if getattr(item, "Class", None) != self.OL_MAIL:
+            tabelle = ordner.GetTable(filter_) if filter_ else ordner.GetTable()
+        except Exception:  # noqa: BLE001 – Filter nicht unterstützt: ohne Filter, Klasse unten prüfen
+            tabelle = ordner.GetTable()
+            filter_ = None
+            self.filter_aktiv = False
+        tabelle.Columns.RemoveAll()
+        namen = list(spalten) + ([] if filter_ else [PR_MESSAGE_CLASS])
+        for s in namen:
+            tabelle.Columns.Add(s)
+        tabelle.Sort(sortierung, True)
+        while not tabelle.EndOfTable:
+            werte = tabelle.GetNextRow().GetValues()
+            zeile = dict(zip(namen, werte))
+            if not filter_ and not str(zeile.get(PR_MESSAGE_CLASS) or "").startswith("IPM.Note"):
                 continue
-            empfangen = item.ReceivedTime
-            datum = dt.datetime(empfangen.year, empfangen.month, empfangen.day, empfangen.hour, empfangen.minute)
-            if datum < dt.datetime.now() - dt.timedelta(days=tage):
-                break
-            ergebnis.append(Mail(id=item.EntryID, betreff=item.Subject or "", absender=item.SenderName or "",
-                                 datum=datum, text=_text_kuerzen(item.Body), quelle="outlook", ordner=ordner_pfad))
+            yield zeile
+
+    EINGANG_SPALTEN = ("EntryID", "Subject", "SenderName", "ReceivedTime", "UnRead", "Importance",
+                       PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME)
+
+    def _mail_aus_zeile(self, z, store_id, postfach, pfad, bereich=""):
+        verb = z.get(PR_LAST_VERB_EXECUTED) or 0
+        return Mail(id=z["EntryID"], betreff=z.get("Subject") or "", absender=z.get("SenderName") or "",
+                    datum=_zeit(z.get("ReceivedTime")) or dt.datetime.now(), quelle="outlook", ordner=pfad,
+                    postfach=postfach, store_id=store_id, bereich=bereich,
+                    gelesen=not z.get("UnRead"), wichtig=z.get("Importance") == 2,
+                    beantwortet=verb in VERB_ANTWORT, weitergeleitet=verb == VERB_WEITERGELEITET,
+                    beantwortet_am=_zeit(z.get(PR_LAST_VERB_EXECUTION_TIME), utc=True),
+                    lader=functools.partial(_text_lesen, z["EntryID"], store_id))
+
+    def mails(self, ordner_pfad=None, tage=7, max_anzahl=30, postfach=None, adresse=None, unterordner=False,
+              bereich="", verlauf=True):
+        """Mails der letzten `tage` Tage, neueste zuerst. Text wird erst bei Bedarf gelesen.
+
+        verlauf=True: zusätzlich «Gesendete Elemente» prüfen (eigenes Postfach und dieses Postfach)."""
+        t0 = time.time()
+        ordner = self._ordner(ordner_pfad, postfach, adresse) if ordner_pfad else self._standardordner(postfach, adresse)
+        store = ordner.Store
+        store_id, name = store.StoreID, (adresse or postfach or store.DisplayName)
+        grenze = dt.datetime.now() - dt.timedelta(days=tage)
+        ergebnis = []
+        quellen = self._unterordner(ordner, ordner_pfad or ordner.Name) if unterordner else [(ordner, ordner_pfad or ordner.Name)]
+        for o, pfad in quellen:
+            for z in self._zeilen(o, self.EINGANG_SPALTEN, "[ReceivedTime]"):
+                datum = _zeit(z.get("ReceivedTime"))
+                if datum and datum < grenze:
+                    break                               # sortiert: ab hier nur noch ältere
+                ergebnis.append(self._mail_aus_zeile(z, store_id, name, pfad, bereich))
+                if len(ergebnis) >= max_anzahl * 4:
+                    break
+        ergebnis.sort(key=lambda m: m.datum, reverse=True)
+        ergebnis = ergebnis[:max_anzahl]
+        self.dauer["lesen"] = round(time.time() - t0, 2)
+        if verlauf and ergebnis:
+            t1 = time.time()
+            self.verlauf_ergaenzen(ergebnis, postfach=postfach, adresse=adresse)
+            self.dauer["verlauf"] = round(time.time() - t1, 2)
         return ergebnis
 
-    # ---------- alle Postfächer (eigenes, Gruppen, freigegebene) ----------
+    # ---------- Verlauf: wurde schon geantwortet? ----------
+
+    GESENDET_SPALTEN = ("EntryID", "Subject", "SentOn", PR_CONVERSATION_TOPIC, PR_DISPLAY_TO)
+
+    def gesendete(self, tage, postfach=None, adresse=None):
+        """Gesendete Mails der letzten `tage` Tage (nur Kopfdaten)."""
+        try:
+            ordner = self._standardordner(postfach, adresse, art=self.GESENDET)
+            store_id = ordner.Store.StoreID
+        except Exception:  # noqa: BLE001 – Team-Postfach ohne eigenen Gesendet-Ordner oder ohne Rechte
+            return []
+        grenze = dt.datetime.now() - dt.timedelta(days=tage)
+        name = adresse or postfach or ""
+        liste = []
+        try:
+            for z in self._zeilen(ordner, self.GESENDET_SPALTEN, "[SentOn]"):
+                zeit = _zeit(z.get("SentOn"))
+                if zeit and zeit < grenze:
+                    break
+                liste.append({"zeit": zeit, "an": z.get(PR_DISPLAY_TO) or "", "betreff": z.get("Subject") or "",
+                              "thema": thema(z.get(PR_CONVERSATION_TOPIC) or z.get("Subject")),
+                              "weiterleitung": bool(WEITERLEITUNG.match(z.get("Subject") or "")),
+                              "postfach": name, "id": z["EntryID"], "store_id": store_id})
+        except Exception:  # noqa: BLE001
+            return liste
+        return liste
+
+    def verlauf_ergaenzen(self, mails, postfach=None, adresse=None, extra_tage=2):
+        """Setzt pro Mail `gesendet_danach` (gesendete Mails zum selben Thema nach Eingang) und `antwort_von`.
+        Geprüft werden das eigene Postfach und die Postfächer der Mails (Team), bzw. das angegebene."""
+        if not mails:
+            return mails
+        tage = (dt.datetime.now() - min(m.datum for m in mails)).days + extra_tage
+        gesendet = self.gesendete(tage)                                   # eigenes Postfach
+        for g in gesendet:
+            g["postfach"] = "dir"
+        try:
+            eigenes = self.ns.DefaultStore.DisplayName
+        except Exception:  # noqa: BLE001
+            eigenes = None
+        weitere = [(None, adresse)] if adresse else [(postfach, None)] if postfach else []
+        if not weitere:
+            weitere = [(n, None) for n in sorted({m.postfach for m in mails if m.quelle == "outlook" and m.postfach})]
+        for name, adr in weitere:
+            if (adr or name) and (adr or name) != eigenes:
+                gesendet += self.gesendete(tage, name, adr)
+        nach_thema = {}
+        for g in gesendet:
+            nach_thema.setdefault(g["thema"], []).append(g)
+        for m in mails:
+            if not m.thema:
+                continue
+            # gleiches Thema, nach Eingang gesendet; Antworten nur, wenn sie an den Absender gingen
+            danach = sorted((g for g in nach_thema.get(m.thema, [])
+                             if g["zeit"] and g["zeit"] >= m.datum
+                             and (g["weiterleitung"] or not g["an"] or not m.absender or _name_in(m.absender, g["an"]))),
+                            key=lambda g: g["zeit"])
+            m.gesendet_danach = danach
+            if danach:
+                m.antwort_von = danach[-1]["postfach"]
+            elif m.beantwortet or m.weitergeleitet:
+                eigene_mail = m.bereich == "mein" or (not m.bereich and (not eigenes or m.postfach == eigenes))
+                m.antwort_von = "dir" if eigene_mail and m.bereich != "team" else "Team"
+        return mails
+
+    def text_lesen(self, entry_id, store_id=""):
+        item = self.ns.GetItemFromID(entry_id, store_id) if store_id else self.ns.GetItemFromID(entry_id)
+        return item.Body
+
+    def oeffnen(self, entry_id, store_id=""):
+        """Öffnet die Mail in einem Outlook-Fenster."""
+        item = self.ns.GetItemFromID(entry_id, store_id) if store_id else self.ns.GetItemFromID(entry_id)
+        item.Display(False)
+        try:
+            item.GetInspector.Activate()
+        except Exception:  # noqa: BLE001 – Fenster ist trotzdem offen
+            pass
+
+    # ---------- alle Postfächer (für den Chat) ----------
 
     AUSLASSEN = re.compile(r"(?i)gelöscht|deleted|junk|spam|entwürfe|drafts|gesendet|sent items|postausgang|outbox|"
                            r"rss|conversation history|unterhaltungsverlauf|synchroni|sync issues|archiv.*suche")
-    BEANTWORTET_TAG = "http://schemas.microsoft.com/mapi/proptag/0x10810003"   # PR_LAST_VERB_EXECUTED
-
-    def postfaecher(self):
-        """Namen aller eingebundenen Postfächer (eigenes Geschäftspostfach, Gruppen, freigegebene)."""
-        return [self.ns.Stores.Item(i).DisplayName for i in range(1, self.ns.Stores.Count + 1)]
 
     def _alle_ordner(self, postfaecher=None):
         """(Postfach, Ordnerpfad, Ordner) für alle Mail-Ordner; Gelöschte, Junk, Entwürfe, Gesendete,
@@ -149,62 +406,54 @@ class OutlookQuelle:
                         continue
                     unterpfad = f"{pfad}/{unter.Name}" if pfad else unter.Name
                     stapel.append((unter, unterpfad))
-                    yield store.DisplayName, unterpfad, unter
-
-    def _mail(self, item, postfach, pfad, mit_text):
-        empfangen = item.ReceivedTime
-        try:
-            verb = item.PropertyAccessor.GetProperty(self.BEANTWORTET_TAG)
-        except Exception:  # noqa: BLE001 – Eigenschaft fehlt, wenn nie beantwortet
-            verb = 0
-        return Mail(id=item.EntryID, betreff=item.Subject or "", absender=item.SenderName or "",
-                    datum=dt.datetime(empfangen.year, empfangen.month, empfangen.day, empfangen.hour,
-                                      empfangen.minute),
-                    text=_text_kuerzen(item.Body) if mit_text else "", quelle="outlook", ordner=pfad,
-                    postfach=postfach, gelesen=not item.UnRead, beantwortet=verb in (102, 103),
-                    wichtig=item.Importance == 2)
+                    yield store, unterpfad, unter
 
     def mails_ueberall(self, tage=14, postfaecher=None, stichwort=None, max_anzahl=300, mit_text=True):
         """Mails der letzten `tage` Tage aus allen Mail-Ordnern der gewählten Postfächer, neueste zuerst.
-        Mit `stichwort`: nur Mails mit dem Wort in Betreff, Text oder Absender (Outlook-Suche)."""
+        Mit `stichwort`: nur Mails mit dem Wort in Betreff, Text oder Absender (Outlook-Suche in der Tabelle).
+        Schnell: pro Ordner eine Tabelle, Text erst bei Bedarf (mit_text bleibt für Kompatibilität)."""
+        t0 = time.time()
         grenze = dt.datetime.now() - dt.timedelta(days=tage)
+        filter_ = NUR_MAILS
+        if stichwort:
+            w = stichwort.replace("'", "''")
+            felder = ("subject", "textdescription", "fromname")
+            filter_ = (f'@SQL="{PR_MESSAGE_CLASS}" LIKE \'IPM.Note%\' AND ('
+                       + " OR ".join(f'"urn:schemas:httpmail:{f}" LIKE \'%{w}%\'' for f in felder) + ")")
         ergebnis = []
-        for postfach, pfad, ordner in self._alle_ordner(postfaecher):
-            items = ordner.Items
-            if stichwort:
-                w = stichwort.replace("'", "''")
-                felder = ("subject", "textdescription", "fromname")
-                filter_ = "@SQL=(" + " OR ".join(f'"urn:schemas:httpmail:{f}" LIKE \'%{w}%\'' for f in felder) + ")"
-                try:
-                    items = items.Restrict(filter_)
-                except Exception:  # noqa: BLE001 – dann ohne Filter, unten wird nochmals geprüft
-                    pass
+        wort = (stichwort or "").lower()
+        for store, pfad, ordner in self._alle_ordner(postfaecher):
             try:
-                items.Sort("[ReceivedTime]", True)
-            except Exception:  # noqa: BLE001
-                pass
-            for item in items:
-                try:
-                    if getattr(item, "Class", None) != self.OL_MAIL:
-                        continue
-                    empfangen = item.ReceivedTime
-                    if dt.datetime(empfangen.year, empfangen.month, empfangen.day) < grenze.replace(
-                            hour=0, minute=0, second=0, microsecond=0):
+                store_id = store.StoreID
+                zeilen = self._zeilen(ordner, self.EINGANG_SPALTEN, "[ReceivedTime]", filter_)
+                for z in zeilen:
+                    datum = _zeit(z.get("ReceivedTime"))
+                    if datum and datum.date() < grenze.date():
                         break                        # sortiert: ab hier nur noch ältere
-                    m = self._mail(item, postfach, pfad, mit_text)
-                except Exception:  # noqa: BLE001 – einzelne defekte Elemente überspringen
-                    continue
-                if stichwort and stichwort.lower() not in f"{m.betreff} {m.absender} {m.text}".lower():
-                    continue
-                ergebnis.append(m)
-                if len(ergebnis) >= max_anzahl * 3:
-                    break
+                    m = self._mail_aus_zeile(z, store_id, store.DisplayName, pfad)
+                    # Hat Outlook den Stichwort-Filter nicht übernommen, hier selbst prüfen (Text nur bei Bedarf)
+                    if wort and not self.filter_aktiv and wort not in f"{m.betreff} {m.absender}".lower() \
+                            and wort not in m.text.lower():
+                        continue
+                    ergebnis.append(m)
+                    if len(ergebnis) >= max_anzahl * 3:
+                        break
+            except Exception:  # noqa: BLE001 – einzelne Ordner ohne Rechte überspringen
+                continue
         ergebnis.sort(key=lambda m: m.datum, reverse=True)
-        return ergebnis[:max_anzahl]
+        ergebnis = ergebnis[:max_anzahl]
+        try:
+            self.verlauf_ergaenzen(ergebnis)
+        except Exception:  # noqa: BLE001 – Verlauf ist ein Zusatz
+            pass
+        self.dauer["chat_suche"] = round(time.time() - t0, 2)
+        return ergebnis
 
-    def entwurf_anlegen(self, mail_id, text):
+    # ---------- Entwürfe und Dateien ----------
+
+    def entwurf_anlegen(self, mail_id, text, store_id=""):
         """Legt eine Antwort als ENTWURF an (im Ordner Entwürfe). Es wird nichts gesendet."""
-        original = self.ns.GetItemFromID(mail_id)
+        original = self.ns.GetItemFromID(mail_id, store_id) if store_id else self.ns.GetItemFromID(mail_id)
         antwort = original.Reply()
         antwort.Body = text.rstrip() + "\n\n" + (antwort.Body or "")
         antwort.Save()                    # nur speichern – niemals .Send()
@@ -212,10 +461,8 @@ class OutlookQuelle:
 
     def msg_lesen(self, pfad):
         item = self.ns.OpenSharedItem(str(Path(pfad).resolve()))
-        empfangen = item.ReceivedTime
         return Mail(id=f"datei:{Path(pfad).name}", betreff=item.Subject or "", absender=item.SenderName or "",
-                    datum=dt.datetime(empfangen.year, empfangen.month, empfangen.day, empfangen.hour, empfangen.minute),
-                    text=_text_kuerzen(item.Body), quelle="datei")
+                    datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei")
 
 
 def outlook_vorhanden():
@@ -227,6 +474,24 @@ def outlook_vorhanden():
         return True
     except (ImportError, OSError):
         return False
+
+
+# -----------------------------------------------------------------------------
+#  Verlauf ohne Outlook: Mails desselben Themas bündeln
+# -----------------------------------------------------------------------------
+
+def verlauf_gruppieren(mails):
+    """Pro Thema nur die neueste Mail behalten; die älteren hängen an `.aeltere`.
+    So wird jeder Verlauf einmal (im Zusammenhang) eingeordnet statt jede Nachricht einzeln."""
+    gruppen = {}
+    for m in sorted(mails, key=lambda m: m.datum, reverse=True):
+        schluessel = (m.bereich, m.thema or m.id)
+        if schluessel in gruppen:
+            gruppen[schluessel].aeltere.append(m)
+        else:
+            m.aeltere = []
+            gruppen[schluessel] = m
+    return list(gruppen.values())
 
 
 # -----------------------------------------------------------------------------
@@ -246,7 +511,7 @@ def _eml(name, inhalt):
     absender = nachricht["From"]
     name_absender = absender.addresses[0].display_name or absender.addresses[0].addr_spec if absender else ""
     return Mail(id=f"datei:{name}", betreff=str(nachricht["Subject"] or ""), absender=name_absender,
-                datum=datum, text=_text_kuerzen(text))
+                datum=datum, text=text)
 
 
 def _txt(name, inhalt):
@@ -266,7 +531,7 @@ def _txt(name, inhalt):
         except ValueError:
             datum = dt.datetime.now()
     return Mail(id=f"datei:{name}", betreff=felder.get("betreff", name), absender=felder.get("von", ""),
-                datum=datum, text=_text_kuerzen(rumpf))
+                datum=datum, text=rumpf)
 
 
 def datei_lesen(name, inhalt):
@@ -280,5 +545,5 @@ def datei_lesen(name, inhalt):
         with tempfile.TemporaryDirectory() as tmp:
             pfad = Path(tmp) / Path(name).name
             pfad.write_bytes(inhalt)
-            return OutlookQuelle().msg_lesen(pfad)
+            return outlook().msg_lesen(pfad)
     raise ValueError(f"Dateityp {endung} wird nicht unterstützt (.eml, .msg, .txt)")

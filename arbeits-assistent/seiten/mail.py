@@ -1,14 +1,24 @@
 """
 Seite «Mail-Assistent» – Mails aus Outlook (oder Dateien) einordnen, Aufgaben erkennen, Antwortentwürfe
 
+Schnell: Mails erscheinen sofort (Regeln), die lokale KI ordnet danach im Hintergrund nur die Mails ein,
+bei denen es sich lohnt. Jede Mail wird im Zusammenhang angeschaut: schon beantwortet/weitergeleitet
+(auch vom Team)? frühere Nachrichten im selben Verlauf? Zwei Bereiche: Mein Postfach und Team-Postfach.
+Klick auf den Betreff öffnet die Mail in Outlook.
+
 Antworten werden nur als ENTWURF in Outlook gespeichert, nie gesendet.
 Gespeichert wird nur Mail-ID, Betreff, Absender, Datum, Einordnung und Aufgaben – kein Mailtext.
 """
+
+import hashlib
+import json
+import time
 
 import streamlit as st
 
 import ki
 import lernen
+import mail_arbeit
 import mail_logik
 import mail_quelle
 import pendenzen
@@ -16,104 +26,244 @@ from seiten import ki_leiste, stil
 
 PRIO_ART = {"hoch": "fehler", "mittel": "warnung", "niedrig": "neutral"}
 PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
+STATUS_RANG = {"offen": 0, "weitergeleitet": 1, "beantwortet": 2}
+KEIN_TEAM = "— kein Team-Postfach —"
+ANDERES = "Anderes Postfach (Adresse eingeben) …"
+BEREICH_NAME = {"mein": "Mein Postfach", "team": "Team-Postfach", "dateien": "Dateien"}
 
 stil.kopf("Mail-Assistent", "mail",
-          "Mails einordnen, Aufgaben mit Fristen erkennen, Antwortentwürfe als Outlook-Entwurf anlegen "
-          "(nie automatisch gesendet).")
+          "Mails im Zusammenhang einordnen (schon beantwortet?), Aufgaben mit Fristen erkennen, "
+          "Antwortentwürfe als Outlook-Entwurf anlegen (nie automatisch gesendet).")
 
-zustand = st.session_state.setdefault("mail", {"mails": [], "einordnung": {}, "entwuerfe": {}})
+zustand = st.session_state.setdefault("mail_v2", {"bereiche": {}, "einordnung": {}, "entwuerfe": {},
+                                                  "auftrag": None, "uebernommen": set(), "dauer": {},
+                                                  "lief": False, "team_name": ""})
+
+
+def _schluessel(mail_id):
+    return hashlib.md5(mail_id.encode()).hexdigest()[:12]
+
+
+def _team_einstellung():
+    try:
+        return json.loads(lernen.wert("team_postfach") or "{}")
+    except ValueError:
+        return {}
+
 
 # -----------------------------------------------------------------------------
 #  Quelle wählen
 # -----------------------------------------------------------------------------
 outlook_da = mail_quelle.outlook_vorhanden()
-with stil.karte():
+with stil.karte("mail-quelle"):
     quelle = st.segmented_control("Quelle", ["Outlook", "Dateien"], default="Outlook" if outlook_da else "Dateien",
                                   disabled=not outlook_da,
                                   help=None if outlook_da else "Outlook ist auf diesem Rechner nicht installiert.") \
         or "Dateien"
+    team_name, team_adresse = "", ""
     if quelle == "Outlook":
-        if "mail_ordner" not in st.session_state:
-            st.caption("Outlook wird erst beim Verbinden gestartet bzw. angesprochen.")
+        if "mail_postfaecher" not in st.session_state:
+            st.caption("Outlook wird erst beim Verbinden angesprochen.")
             if st.button("Mit Outlook verbinden", icon=":material/link:"):
                 try:
-                    st.session_state["mail_ordner"] = mail_quelle.OutlookQuelle().ordner_liste()
+                    st.session_state["mail_postfaecher"] = mail_quelle.outlook().postfach_info()
                     st.rerun()
                 except Exception as fehler:  # noqa: BLE001 – COM-Fehler anzeigen statt abstürzen
                     st.error(f"Outlook nicht erreichbar: {fehler}", icon=":material/error:")
             st.stop()
-        c1, c2, c3 = st.columns([3, 2, 2])
-        ordner = c1.selectbox("Ordner", st.session_state["mail_ordner"])
-        tage = c2.slider("Zeitraum (Tage)", 1, 30, 3)
-        anzahl = c3.number_input("Höchstens Mails", 1, 100, 10,
-                                 help="Ohne Grafikkarte braucht die KI ca. 20–60 s pro Mail.")
+        info = st.session_state["mail_postfaecher"]
+        eigenes = next((p["name"] for p in info if p["standard"]), info[0]["name"] if info else "")
+        andere = [p["name"] for p in info if p["name"] != eigenes]
+        team = _team_einstellung()
+        optionen = [KEIN_TEAM] + andere + [ANDERES]
+        vorgabe = team.get("name") if team.get("name") in andere else (ANDERES if team.get("adresse") else KEIN_TEAM)
+
+        c1, c2 = st.columns(2)
+        c1.text_input("Mein Postfach", eigenes, disabled=True)
+        wahl = c2.selectbox("Team-Postfach", optionen, index=optionen.index(vorgabe),
+                            help="Eingebundene Postfächer aus Outlook. Fehlt das Team-Postfach, «Anderes» wählen "
+                                 "und die Adresse eingeben (braucht Leserechte).")
+        if wahl == ANDERES:
+            team_adresse = c2.text_input("Adresse des Team-Postfachs", team.get("adresse", ""),
+                                         placeholder="z.B. licht-haustechnik@firma.ch").strip()
+        elif wahl != KEIN_TEAM:
+            team_name = wahl
+        neu_team = {"name": team_name, "adresse": team_adresse}
+        if neu_team != {"name": team.get("name", ""), "adresse": team.get("adresse", "")}:
+            lernen.wert_setzen("team_postfach", json.dumps(neu_team, ensure_ascii=False))
+        if st.button("Postfächer neu einlesen", icon=":material/refresh:", type="tertiary"):
+            st.session_state.pop("mail_postfaecher", None)
+            st.rerun()
+
+        c3, c4, c5 = st.columns([2, 2, 2], vertical_alignment="bottom")
+        tage = c3.slider("Zeitraum (Tage)", 1, 30, 3)
+        anzahl = c4.number_input("Höchstens Mails pro Postfach", 5, 200, 30)
+        unterordner = c5.toggle("Unterordner des Posteingangs einbeziehen", value=False)
     else:
         dateien = st.file_uploader("Mails als Dateien (.eml, .msg, .txt)", type=["eml", "msg", "txt"],
                                    accept_multiple_files=True)
     neu_einordnen = st.toggle("Bereits eingeordnete Mails neu einordnen", value=False,
                               help="Sonst werden bekannte Mails nicht nochmals an die KI geschickt.")
-    laden = st.button("Mails laden und einordnen", type="primary", icon=":material/smart_toy:",
+    laden = st.button("Mails laden", type="primary", icon=":material/download:",
                       disabled=quelle == "Dateien" and not dateien)
 
+
+# -----------------------------------------------------------------------------
+#  Laden: sofort mit Regeln, KI im Hintergrund
+# -----------------------------------------------------------------------------
+def _sortierschluessel(m):
+    return (m.gelesen, not m.wichtig, -m.datum.timestamp())     # ungelesen und wichtig zuerst
+
+
 if laden:
+    alt = zustand.get("auftrag")
+    if alt:
+        alt.abbrechen = True
+    dauer = {}
+    bereiche = {}
     try:
         if quelle == "Outlook":
-            mails = mail_quelle.OutlookQuelle().mails(ordner, tage, anzahl)
+            q = mail_quelle.outlook()
+            bereiche["mein"] = q.mails(tage=tage, max_anzahl=int(anzahl), unterordner=unterordner, bereich="mein")
+            dauer.update({f"Mein Postfach {k}": v for k, v in q.dauer.items()})
+            if team_name or team_adresse:
+                try:
+                    bereiche["team"] = q.mails(tage=tage, max_anzahl=int(anzahl), postfach=team_name or None,
+                                               adresse=team_adresse or None, unterordner=unterordner,
+                                               bereich="team")
+                    dauer.update({f"Team-Postfach {k}": v for k, v in q.dauer.items()})
+                except Exception as fehler:  # noqa: BLE001 – eigenes Postfach trotzdem zeigen
+                    st.warning(f"Team-Postfach konnte nicht gelesen werden: {fehler}", icon=":material/warning:")
         else:
-            mails = [mail_quelle.datei_lesen(d.name, d.getvalue()) for d in dateien]
+            bereiche["dateien"] = [mail_quelle.datei_lesen(d.name, d.getvalue()) for d in dateien]
+            for m in bereiche["dateien"]:
+                m.bereich = "dateien"
     except Exception as fehler:  # noqa: BLE001
         st.error(f"Mails konnten nicht gelesen werden: {fehler}", icon=":material/error:")
         st.stop()
-    zustand.update(mails=mails, einordnung={}, entwuerfe={}, quelle=quelle)
-    balken = st.progress(0.0, "Mails werden eingeordnet …")
-    for i, m in enumerate(mails):
-        balken.progress(i / max(1, len(mails)), f"Mail {i + 1} von {len(mails)}: {m.betreff[:60]}")
-        bekannt = pendenzen.mail_bekannt(m.id)
-        if bekannt and not neu_einordnen:
-            zustand["einordnung"][m.id] = {"kategorie": bekannt["kategorie"], "prio": bekannt["prio"],
-                                           "zusammenfassung": "", "quelle": "bereits eingeordnet", "ki": None,
-                                           "aufgaben": pendenzen.aufgaben_der_mail(m.id)}
-            continue
-        e = mail_logik.einordnen(m)
-        pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"])
-        e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
-        zustand["einordnung"][m.id] = e
-    balken.empty()
 
-mails = zustand["mails"]
-if not mails:
+    start = time.time()
+    einordnung, auftraege = {}, []
+    for bereich, liste in bereiche.items():
+        bereiche[bereich] = mail_quelle.verlauf_gruppieren(liste)
+        for m in bereiche[bereich]:
+            bekannt = pendenzen.mail_bekannt(m.id)
+            if bekannt and not neu_einordnen:
+                einordnung[m.id] = {"kategorie": bekannt["kategorie"], "prio": bekannt["prio"],
+                                    "zusammenfassung": "", "quelle": "bereits eingeordnet", "ki": None,
+                                    "aufgaben": pendenzen.aufgaben_der_mail(m.id)}
+                continue
+            e = mail_logik.einordnen_regeln(m)          # liest den Text (Outlook, hier im Seiten-Thread)
+            mit_ki, grund = mail_logik.braucht_ki(m)
+            if mit_ki:
+                e.update(quelle="Regeln – KI folgt", wartet=True)
+                auftraege.append((m, mail_logik.kontext_text(m)))
+            else:
+                e["quelle"] = f"Regeln ({grund})"
+                pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"])
+                e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
+            einordnung[m.id] = e
+    dauer["Text lesen und Regeln"] = round(time.time() - start, 2)
+    auftraege.sort(key=lambda a: _sortierschluessel(a[0]))
+    zustand.update(bereiche=bereiche, einordnung=einordnung, entwuerfe={}, uebernommen=set(), quelle=quelle,
+                   dauer=dauer, auftrag=mail_arbeit.KiAuftrag(auftraege).starten(), lief=bool(auftraege),
+                   team_name=team_name or team_adresse)
+
+if not zustand["bereiche"]:
     stil.hinweis_leer("Noch keine Mails geladen.", icon="mail")
     st.stop()
 
-# -----------------------------------------------------------------------------
-#  Ergebnis
-# -----------------------------------------------------------------------------
-einordnung = zustand["einordnung"]
-alle_aufgaben = sum(len(e["aufgaben"]) for e in einordnung.values())
-stil.kennzahlen([("Mails", len(mails)),
-                 ("Priorität hoch", sum(1 for e in einordnung.values() if e["prio"] == "hoch")),
-                 ("Erkannte Aufgaben", alle_aufgaben, "Alle offenen Aufgaben: Seite «Was steht an»")])
-ki_infos = [e["ki"] for e in einordnung.values() if e.get("ki") and "modell" in e["ki"]]
-if ki_infos:
-    st.caption(f":material/smart_toy: {ki_leiste.info_text(ki_infos[-1])}")
-fehler = next((e["ki"]["fehler"] for e in einordnung.values() if e.get("ki") and "fehler" in e["ki"]), None)
-if fehler:
-    st.info(f"Teilweise mit Regeln statt KI eingeordnet: {fehler}", icon=":material/rule:")
 
-for m in sorted(mails, key=lambda m: (PRIO_RANG.get(einordnung[m.id]["prio"], 1), -m.datum.timestamp())):
-    e = einordnung[m.id]
-    with stil.karte():
-        stil.badges([(e["prio"], PRIO_ART.get(e["prio"], "neutral"), "flag"), (e["kategorie"], "neutral", "label")]
-                    + ([(f"{len(e['aufgaben'])} Aufgabe(n)", "akzent", "task_alt")] if e["aufgaben"] else []))
-        st.markdown(f"**{m.betreff or '(ohne Betreff)'}**")
-        st.caption(f"{m.absender} · {m.datum:%d.%m.%Y %H:%M}" + (f" · {e['zusammenfassung']}" if e["zusammenfassung"] else ""))
-        with st.expander("Details, Korrektur und Antwort", icon=":material/edit:"):
+# -----------------------------------------------------------------------------
+#  Eine Mail
+# -----------------------------------------------------------------------------
+def _status_badge(m):
+    if m.status == "offen":
+        return None
+    wann = ""
+    if m.gesendet_danach and m.gesendet_danach[-1].get("zeit"):
+        wann = f" {m.gesendet_danach[-1]['zeit']:%d.%m. %H:%M}"
+    elif m.beantwortet_am:
+        wann = f" {m.beantwortet_am:%d.%m. %H:%M}"
+    von = {"dir": " von dir", "Team": " vom Team"}.get(m.antwort_von, f" von {m.antwort_von}" if m.antwort_von else "")
+    if m.status == "beantwortet":
+        return (f"Beantwortet{wann}{von}", "ok", "reply")
+    return (f"Weitergeleitet{wann}{von}", "neutral", "forward")
+
+
+def mail_karte(m, e, auftrag):
+    k = _schluessel(m.id)
+    with stil.karte(f"mail-{k}"):
+        eintraege = [(e["prio"], PRIO_ART.get(e["prio"], "neutral"), "flag"), (e["kategorie"], "neutral", "label")]
+        status = _status_badge(m)
+        if status:
+            eintraege.append(status)
+        elif e["kategorie"] != "Info" and m.quelle == "outlook":
+            eintraege.append(("Noch nicht beantwortet", "warnung", "schedule"))
+        if not m.gelesen:
+            eintraege.append(("ungelesen", "akzent", "mark_email_unread"))
+        if m.aeltere:
+            eintraege.append((f"{len(m.aeltere) + 1} Nachrichten im Verlauf", "neutral", "forum"))
+        if e["aufgaben"]:
+            eintraege.append((f"{len(e['aufgaben'])} Aufgabe(n)", "akzent", "task_alt"))
+        if e.get("wartet") and m.id not in (auftrag.ergebnisse if auftrag else {}):
+            eintraege.append(("KI folgt …", "neutral", "hourglass_top"))
+        stil.badges(eintraege)
+
+        if m.quelle == "outlook":
+            if st.button(m.betreff or "(ohne Betreff)", key=f"oeffnen_{k}", type="tertiary",
+                         icon=":material/open_in_new:", help="In Outlook öffnen"):
+                try:
+                    mail_quelle.outlook().oeffnen(m.id, m.store_id)
+                    st.toast("In Outlook geöffnet", icon=":material/open_in_new:")
+                except Exception as fehler:  # noqa: BLE001
+                    st.error(f"Konnte die Mail nicht öffnen: {fehler}", icon=":material/error:")
+        else:
+            st.markdown(f"**{m.betreff or '(ohne Betreff)'}**")
+        st.caption(f"{m.absender} · {m.datum:%d.%m.%Y %H:%M}"
+                   + (f" · {m.postfach}" if m.bereich == "team" and m.postfach else "")
+                   + (f" · {e['zusammenfassung']}" if e.get("zusammenfassung") else ""))
+
+        offene = [a for a in e["aufgaben"] if not a.get("erledigt")]
+        if m.status != "offen" and offene:
+            links, rechts = st.columns([4, 2], vertical_alignment="center")
+            links.caption(":material/info: Die Mail wurde inzwischen beantwortet – sind die Aufgaben erledigt?")
+            if rechts.button("Aufgaben erledigt", key=f"erledigt_{k}", icon=":material/done_all:"):
+                for a in offene:
+                    pendenzen.aufgabe_erledigt(a["id"])
+                e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
+                st.rerun()
+
+        with st.expander("Verlauf, Details und Antwort", icon=":material/edit:"):
+            # Verlauf
+            if m.aeltere or m.gesendet_danach:
+                st.markdown("**Verlauf**")
+                zeilen = [(x.datum, f"Eingang von {x.absender}") for x in m.aeltere]
+                zeilen += [(g["zeit"], ("Weitergeleitet" if g.get("weiterleitung") else "Antwort")
+                            + (" von dir" if g["postfach"] == "dir" else f" aus {g['postfach']}")
+                            + (f" an {g['an']}" if g.get("an") else "")) for g in m.gesendet_danach if g.get("zeit")]
+                zeilen.append((m.datum, f"Eingang von {m.absender} (diese Mail)"))
+                for zeit, text in sorted(zeilen, key=lambda z: z[0]):
+                    st.caption(f"{zeit:%d.%m. %H:%M} · {text}")
+
+            st.caption(f"Eingeordnet mit: {e.get('quelle', '')}"
+                       + (f" · {ki_leiste.info_text(e['ki'])}" if e.get("ki") and "modell" in e["ki"] else "")
+                       + (f" · {e['sekunden']} s" if e.get("sekunden") else ""))
+            if e.get("quelle", "").startswith("Regeln") and not e.get("wartet"):
+                if st.button("Mit KI einordnen", key=f"ki_{k}", icon=":material/smart_toy:"):
+                    with st.spinner("Lokale KI ordnet ein …"):
+                        neu = mail_logik.einordnen(m, mail_logik.kontext_text(m))
+                    pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"])
+                    neu["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
+                    zustand["einordnung"][m.id] = neu
+                    st.rerun()
+
             # Korrektur der Einordnung (wird gelernt)
             c1, c2 = st.columns(2)
             kat = c1.selectbox("Kategorie", mail_logik.KATEGORIEN, index=mail_logik.KATEGORIEN.index(e["kategorie"]),
-                               key=f"kat_{m.id}")
+                               key=f"kat_{k}")
             prio = c2.selectbox("Priorität", mail_logik.PRIOS, index=mail_logik.PRIOS.index(e["prio"]),
-                                key=f"prio_{m.id}")
+                                key=f"prio_{k}")
             if (kat, prio) != (e["kategorie"], e["prio"]):
                 lernen.mail_korrektur(m.betreff, m.absender, e["kategorie"], kat, e["prio"], prio)
                 pendenzen.einordnung_aendern(m.id, kat, prio)
@@ -128,7 +278,8 @@ for m in sorted(mails, key=lambda m: (PRIO_RANG.get(einordnung[m.id]["prio"], 1)
             for a in e["aufgaben"]:
                 links, rechts = st.columns([6, 1], vertical_alignment="center")
                 frist = f" · bis {a['frist'][8:10]}.{a['frist'][5:7]}." if a.get("frist") else ""
-                links.markdown(f"{a['text']}  \n:gray[{a.get('auftraggeber') or m.absender}{frist}]")
+                erledigt = " · erledigt" if a.get("erledigt") else ""
+                links.markdown(f"{a['text']}  \n:gray[{a.get('auftraggeber') or m.absender}{frist}{erledigt}]")
                 if rechts.button(":material/delete:", key=f"weg_{a['id']}", help="Keine Aufgabe – löschen"):
                     lernen.aufgabe_geloescht(m.betreff, m.absender, a["text"])
                     pendenzen.aufgabe_loeschen(a["id"])
@@ -137,25 +288,25 @@ for m in sorted(mails, key=lambda m: (PRIO_RANG.get(einordnung[m.id]["prio"], 1)
 
             # Antwortentwurf
             st.markdown("**Antwortentwurf**")
-            hinweis = st.text_input("Hinweis für den Entwurf (optional)", key=f"hinweis_{m.id}",
+            hinweis = st.text_input("Hinweis für den Entwurf (optional)", key=f"hinweis_{k}",
                                     placeholder="z.B. Teillieferung ja, Rest im Januar")
-            if st.button("Entwurf erstellen", icon=":material/edit_note:", key=f"entwurf_{m.id}"):
+            if st.button("Entwurf erstellen", icon=":material/edit_note:", key=f"entwurf_{k}"):
                 with st.spinner("Lokale KI schreibt den Entwurf (grosses Modell, kann dauern) …"):
                     try:
                         text, info = mail_logik.antwort_entwurf(m, kat, hinweis)
                         zustand["entwuerfe"][m.id] = {"ki": text, "info": info}
-                        st.session_state[f"text_{m.id}"] = text
+                        st.session_state[f"text_{k}"] = text
                     except ki.KiNichtVerfuegbar as f:
                         st.error(f"Kein Entwurf möglich: {f}", icon=":material/error:")
             entwurf = zustand["entwuerfe"].get(m.id)
             if entwurf:
                 st.caption(f":material/smart_toy: {ki_leiste.info_text(entwurf['info'])}")
-                endfassung = st.text_area("Entwurf bearbeiten", key=f"text_{m.id}", height=220)
+                endfassung = st.text_area("Entwurf bearbeiten", key=f"text_{k}", height=220)
                 if m.quelle == "outlook":
                     if st.button("Als Entwurf in Outlook speichern", type="primary", icon=":material/drafts:",
-                                 key=f"speichern_{m.id}", help="Wird im Ordner «Entwürfe» abgelegt, nicht gesendet."):
+                                 key=f"speichern_{k}", help="Wird im Ordner «Entwürfe» abgelegt, nicht gesendet."):
                         try:
-                            mail_quelle.OutlookQuelle().entwurf_anlegen(m.id, endfassung)
+                            mail_quelle.outlook().entwurf_anlegen(m.id, endfassung, m.store_id)
                             gelernt = lernen.antwort_merken(m.betreff, kat, entwurf["ki"], endfassung)
                             st.success("Entwurf in Outlook gespeichert (nicht gesendet)."
                                        + (" Deine Änderungen werden als Stil gemerkt." if gelernt else ""),
@@ -164,6 +315,71 @@ for m in sorted(mails, key=lambda m: (PRIO_RANG.get(einordnung[m.id]["prio"], 1)
                             st.error(f"Entwurf konnte nicht gespeichert werden: {f}", icon=":material/error:")
                 else:
                     st.caption("Diese Mail stammt aus einer Datei: Entwurf hier kopieren.")
-                    if st.button("Fassung als Stil merken", icon=":material/school:", key=f"stil_{m.id}"):
+                    if st.button("Fassung als Stil merken", icon=":material/school:", key=f"stil_{k}"):
                         gemerkt = lernen.antwort_merken(m.betreff, kat, entwurf["ki"], endfassung)
                         st.toast("Gemerkt" if gemerkt else "Unverändert – nichts zu lernen", icon=":material/school:")
+
+
+# -----------------------------------------------------------------------------
+#  Ergebnis (aktualisiert sich alle 2 s, solange die KI im Hintergrund arbeitet)
+# -----------------------------------------------------------------------------
+def ergebnis():
+    auftrag = zustand["auftrag"]
+    einordnung = zustand["einordnung"]
+    if auftrag:
+        for mail_id, e in list(auftrag.ergebnisse.items()):
+            if mail_id not in zustand["uebernommen"]:
+                einordnung[mail_id] = e
+                zustand["uebernommen"].add(mail_id)
+        if auftrag.laeuft:
+            text = f"Lokale KI ordnet im Hintergrund ein: {auftrag.erledigt} von {auftrag.gesamt}"
+            if auftrag.aktuell:
+                text += f" · {auftrag.aktuell[:60]}"
+            if auftrag.schnitt:
+                text += f" · Ø {auftrag.schnitt} s pro Mail"
+            st.progress(auftrag.erledigt / max(1, auftrag.gesamt), text)
+            if st.button("KI anhalten", icon=":material/stop_circle:", type="tertiary"):
+                auftrag.abbrechen = True
+        elif zustand.get("lief"):
+            zustand["lief"] = False
+            st.rerun()                       # einmal ganz neu zeichnen, damit die Aktualisierung stoppt
+        if auftrag.fehler:
+            st.warning(f"KI-Einordnung unterbrochen: {auftrag.fehler}", icon=":material/warning:")
+
+    alle = [m for liste in zustand["bereiche"].values() for m in liste]
+    offen = [m for m in alle if m.status == "offen" and einordnung[m.id]["kategorie"] != "Info"]
+    stil.kennzahlen([("Verläufe", len(alle)),
+                     ("Noch nicht beantwortet", len(offen), "Ohne Newsletter/Info"),
+                     ("Priorität hoch", sum(1 for m in alle if einordnung[m.id]["prio"] == "hoch")),
+                     ("Erkannte Aufgaben", sum(len(einordnung[m.id]["aufgaben"]) for m in alle),
+                      "Alle offenen Aufgaben: Seite «Was steht an»")])
+    fehler = next((e["ki"]["fehler"] for e in einordnung.values() if e.get("ki") and "fehler" in e["ki"]), None)
+    if fehler:
+        st.info(f"Teilweise mit Regeln statt KI eingeordnet: {fehler}", icon=":material/rule:")
+    teile = [f"{name} {sek} s" for name, sek in zustand["dauer"].items()]
+    if auftrag and auftrag.schnitt:
+        teile.append(f"KI Ø {auftrag.schnitt} s pro Mail ({len(auftrag.sekunden)} Mails)")
+    if teile:
+        st.caption(":material/timer: " + " · ".join(teile))
+
+    namen = list(zustand["bereiche"])
+    reiter = st.tabs([f"{BEREICH_NAME.get(b, b)}"
+                      + (f": {zustand['team_name']}" if b == "team" and zustand.get("team_name") else "")
+                      + f" ({sum(1 for m in zustand['bereiche'][b] if m.status == 'offen' and einordnung[m.id]['kategorie'] != 'Info')} offen)"
+                      for b in namen])
+    for reiter_, bereich in zip(reiter, namen):
+        with reiter_:
+            liste = zustand["bereiche"][bereich]
+            if not liste:
+                st.caption("Keine Mails im gewählten Zeitraum.")
+            nur_offen = st.toggle("Nur nicht beantwortete anzeigen", value=False, key=f"nur_offen_{bereich}")
+            for m in sorted(liste, key=lambda m: (STATUS_RANG.get(m.status, 0),
+                                                  PRIO_RANG.get(einordnung[m.id]["prio"], 1),
+                                                  -m.datum.timestamp())):
+                if nur_offen and m.status != "offen":
+                    continue
+                mail_karte(m, einordnung[m.id], auftrag)
+
+
+auftrag_laeuft = bool(zustand["auftrag"] and zustand["auftrag"].laeuft)
+st.fragment(run_every=2 if auftrag_laeuft else None)(ergebnis)()

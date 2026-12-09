@@ -3,7 +3,8 @@ chat_fenster.py – schwebendes Chatfenster mit Chatbot-Knopf unten rechts (auf 
 
 Klick auf den Knopf öffnet/schliesst das Fenster; im Fenster vergrössern/verkleinern und leeren.
 Der Verlauf bleibt nur im Arbeitsspeicher dieser Sitzung (nichts wird gespeichert).
-Mails werden live aus Outlook gelesen (alle eingebundenen Postfächer, wählbar) und 2 Minuten zwischengespeichert.
+Mails werden live aus Outlook gelesen (alle eingebundenen Postfächer, wählbar, schnell über Outlook-Tabellen,
+Text erst bei Bedarf) und 2 Minuten zwischengespeichert.
 """
 
 import json
@@ -52,7 +53,7 @@ class OutlookAnbieter:
         schluessel = (tage, stichwort, tuple(self.postfaecher or ()))
         if schluessel in speicher and time.time() - speicher[schluessel][0] < 120:
             return speicher[schluessel][1]
-        mails = mail_quelle.OutlookQuelle().mails_ueberall(tage, self.postfaecher, stichwort)
+        mails = mail_quelle.outlook().mails_ueberall(tage, self.postfaecher, stichwort)
         speicher[schluessel] = (time.time(), mails)
         return mails
 
@@ -77,7 +78,8 @@ def _fragen(frage, zustand):
                "info": ki_leiste.info_text(antwort["ki"]) if antwort.get("ki") else ""}
     if antwort.get("entwurf"):
         mail, text = antwort["entwurf"]
-        eintrag["entwurf"] = {"mail_id": mail.id, "quelle": mail.quelle, "text": text}
+        eintrag["entwurf"] = {"mail_id": mail.id, "store_id": getattr(mail, "store_id", ""),
+                              "quelle": mail.quelle, "text": text}
     zustand["verlauf"].append(eintrag)
 
 
@@ -144,7 +146,8 @@ def anzeigen():
                         if st.button("Als Entwurf in Outlook speichern", key=f"chat_entwurf_{nr}",
                                      icon=":material/drafts:", help="Wird nur gespeichert, nie gesendet."):
                             try:
-                                mail_quelle.OutlookQuelle().entwurf_anlegen(entwurf["mail_id"], entwurf["text"])
+                                mail_quelle.outlook().entwurf_anlegen(entwurf["mail_id"], entwurf["text"],
+                                                                      entwurf.get("store_id", ""))
                                 entwurf["gespeichert"] = True
                                 st.toast("Entwurf in Outlook gespeichert (nicht gesendet)", icon=":material/drafts:")
                             except Exception as fehler:  # noqa: BLE001
