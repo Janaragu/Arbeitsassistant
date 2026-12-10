@@ -2,12 +2,17 @@
 pendenzen.py – eingeordnete Mails und erkannte Aufgaben (lokal in daten/gelernt.sqlite)
 
 Gespeichert wird pro Mail nur: Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität.
-Pro Aufgabe: Text, Frist, Auftraggeber, PM, Quelle (Mail/MPT/eigene), Priorität, erledigt.
+Pro Aufgabe: Text, Frist, Auftraggeber, PM, Quelle (Mail/MPT/eigene), Kachel (optional), Priorität, erledigt.
 Kein Mailtext, keine Zusammenfassung.
 
 Jede Aufgabe gehört zu einem PM: automatisch über Auftraggeber/Absender (Namen und Kurzformen der PMs)
 oder über eine gelernte Zuordnung «Absender -> PM» (einmal von Hand zugeordnet, danach automatisch).
+
+Für «Was steht an» kommt jede Aufgabe in eine Kachel (Mails beantworten, Artikel eröffnen, WEP, MPT …):
+aus der Mail-Kategorie, der Quelle oder Stichworten im Text; von Hand geändert gilt die eigene Wahl.
 """
+
+import re
 
 import csv
 import datetime as dt
@@ -28,7 +33,50 @@ CREATE TABLE IF NOT EXISTS aufgaben (
 GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Frist")
 QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
-              ("mails", "store_id", "TEXT"))
+              ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"))
+
+# Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
+KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
+           "Reklamation", "Bestellung", "Präsentation", "Aufträge", "Eigene")
+KACHEL_VON_KATEGORIE = {
+    "WEP/Wareneingangsproblem": "WEP", "Artikeleröffnung": "Artikel eröffnen", "Preisliste": "Preise einlesen / ändern",
+    "Marketing/DayDeal": "Marketing / DayDeal", "Reklamation/Retoure": "Reklamation",
+    "Bestellung/Liefertermin": "Bestellung", "Auftrag von PM": "Aufträge",
+}
+KACHEL_WOERTER = (   # Stichworte im Aufgabentext (für Aufträge, eigene Einträge und künftige Tools)
+    ("WEP", r"\bwep\b|wareneingang"),
+    ("Artikel eröffnen", r"artikel\w*\s*(er)?öffn|eröffn\w*\s+artikel|neuanlage|artikelanlage"),
+    ("Preise einlesen / ändern", r"preis"),
+    ("Präsentation", r"präsentation|powerpoint|\bpptx?\b|folien|jahresgespräch"),
+    ("Marketing / DayDeal", r"marketing|daydeal|\bdd\b|newsletter|aktion"),
+    ("Reklamation", r"reklamation|retoure|defekt"),
+    ("Bestellung", r"bestell|liefertermin"),
+    ("MPT", r"\bmpt\b"),
+)
+
+
+def kachel_fuer(a):
+    """In welche Kachel gehört die Aufgabe? Von Hand gewählt > Quelle > Mail-Kategorie > Stichworte."""
+    if a.get("bereich") in KACHELN:
+        return a["bereich"]
+    quelle = a.get("quelle") or "mail"
+    if quelle == "mpt":
+        return "MPT"
+    kategorie = a.get("kategorie") or ""
+    if quelle == "mail" and kategorie in KACHEL_VON_KATEGORIE and kategorie != "Auftrag von PM":
+        return KACHEL_VON_KATEGORIE[kategorie]
+    text = (a.get("text") or "").lower()
+    for kachel, muster in KACHEL_WOERTER:
+        if re.search(muster, text):
+            return kachel
+    if quelle == "mail":
+        return "Aufträge" if kategorie == "Auftrag von PM" else "Mails beantworten"
+    return "Eigene" if quelle == "manuell" else _quelle_name(quelle)
+
+
+def _quelle_name(quelle):
+    """Künftige Tools bekommen automatisch eine eigene Kachel mit ihrem Namen."""
+    return QUELLEN.get(quelle, quelle.upper())
 
 
 def _verbindung():
@@ -112,12 +160,19 @@ def aufgabe_pm_setzen(aufgabe_id, pm, lernen_von=None):
         pm_lernen(lernen_von, pm)
 
 
-def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber=""):
+def aufgabe_bereich_setzen(aufgabe_id, bereich):
+    """Kachel von Hand festlegen (None = wieder automatisch)."""
+    with closing(_verbindung()) as con, con:
+        con.execute("UPDATE aufgaben SET bereich=? WHERE id=?", (bereich, aufgabe_id))
+
+
+def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber="", bereich=None):
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
-        cur = con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, ref) "
-                          "VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
-                          (text.strip()[:300], frist or None, auftraggeber[:120], prio, jetzt, pm, quelle, ref))
+        cur = con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, ref, "
+                          "bereich) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (text.strip()[:300], frist or None, auftraggeber[:120], prio, jetzt, pm, quelle, ref,
+                           bereich))
         return cur.lastrowid
 
 
@@ -135,16 +190,18 @@ def mail_speichern(mail, kategorie, prio, aufgaben):
                     "store_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
                      kategorie, prio, jetzt, getattr(mail, "store_id", "") or ""))
-        # von Hand gesetzte PMs der bisherigen offenen Aufgaben behalten
-        bisher = {z["text"]: z["pm"] for z in con.execute(
-            "SELECT text, pm FROM aufgaben WHERE mail_id=? AND erledigt=0 AND pm IS NOT NULL", (mail.id,))}
+        # von Hand gesetzte PMs und Kacheln der bisherigen offenen Aufgaben behalten
+        bisher = {z["text"]: (z["pm"], z["bereich"]) for z in con.execute(
+            "SELECT text, pm, bereich FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))}
         con.execute("DELETE FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))
         for a in aufgaben:
             auftraggeber = (a.get("auftraggeber") or mail.absender)[:120]
-            pm = bisher.get(a["text"][:300]) or pm_fuer(auftraggeber, mail.absender)
-            con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'mail')",
-                        (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm))
+            alt_pm, alt_bereich = bisher.get(a["text"][:300], (None, None))
+            pm = alt_pm or pm_fuer(auftraggeber, mail.absender)
+            con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, "
+                        "bereich) VALUES (?, ?, ?, ?, ?, ?, ?, 'mail', ?)",
+                        (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm,
+                         alt_bereich))
 
 
 def einordnung_aendern(mail_id, kategorie, prio):
@@ -199,18 +256,19 @@ def offene_aufgaben(heute=None):
         z["quelle"] = z.get("quelle") or "mail"
         if z.get("pm") not in gueltig:                 # (noch) nicht oder nicht mehr gültig zugeordnet
             z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"))
+        z["kachel"] = kachel_fuer(z)
     zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
     return zeilen
 
 
 def export_json(aufgaben):
-    felder = ("text", "frist", "pm", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie")
+    felder = ("text", "frist", "pm", "kachel", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie")
     return json.dumps([{f: a.get(f) for f in felder} for a in aufgaben], ensure_ascii=False, indent=2)
 
 
 def export_csv(aufgaben):
     puffer = io.StringIO()
-    felder = ["text", "frist", "pm", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie"]
+    felder = ["text", "frist", "pm", "kachel", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie"]
     schreiber = csv.DictWriter(puffer, fieldnames=felder, delimiter=";", extrasaction="ignore")
     schreiber.writeheader()
     schreiber.writerows(aufgaben)

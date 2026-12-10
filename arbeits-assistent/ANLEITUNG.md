@@ -3,7 +3,7 @@
 Die App startet mit der **Übersicht**: Status der lokalen KI und der Muster-Präsentation sowie
 Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
 
-- **Was steht an:** offene Aufgaben aus deinen Mails, nach Dringlichkeit und Auftraggeber.
+- **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM als Kacheln je Kategorie.
 - **Mail-Assistent:** Outlook-Mails einordnen, Aufgaben erkennen, Antwortentwürfe als Outlook-Entwurf.
 - **Preislisten → Excel:** Lieferanten-Preislisten und Angebote (PDF) in eine saubere Excel umwandeln.
 - **Preislisten-Vergleich:** alte und neue Preisliste (PDF oder Excel) abgleichen.
@@ -111,8 +111,16 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 7. **Antwortentwurf:** optional Hinweis eingeben, «Entwurf erstellen», bearbeiten, «Als Entwurf in Outlook
    speichern». Er liegt dann im Ordner Entwürfe; **gesendet wird nie automatisch**. Deine Änderungen
    werden als Stilvorlage für spätere Entwürfe gemerkt.
-8. Auf **Was steht an** stehen alle offenen Aufgaben (überfällig / heute / morgen / diese Woche / später /
-   ohne Frist), abhaken mit ✓, Export als JSON oder CSV für die Pendenzen-App.
+8. Auf **Was steht an** hat jeder PM eine eigene Spalte. Darin gibt es eine quadratische Kachel je Kategorie
+   (Mails beantworten, Artikel eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung,
+   Präsentation, Aufträge, Eigene) – aber nur, wenn dort etwas offen ist. Die Zahl an der Ecke zeigt, wie
+   viele Einträge drin sind: **rot**, wenn etwas überfällig oder heute fällig ist, sonst weiss. Unter dem
+   Namen steht die nächste Frist. Klick auf die Kachel klappt die Einträge auf; dort abhaken mit ✓, und
+   unter «…» PM oder Kachel ändern (deine Wahl bleibt, auch wenn die Mail neu eingeordnet wird).
+   Beim ersten Mal trägst du deine 4 PMs ein; Aufgaben ohne PM stehen unter «Ohne PM» – einmal zuordnen,
+   danach kommen Mails desselben Absenders automatisch zum richtigen PM. Die Ansicht «Nach Frist» zeigt
+   alles nach Dringlichkeit (überfällig / heute / morgen / diese Woche / später / ohne Frist).
+   Export als JSON oder CSV für die Pendenzen-App.
 
 Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –
 nie der Mailtext.

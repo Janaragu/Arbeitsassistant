@@ -1,11 +1,15 @@
 """
 Seite «Was steht an» – alle offenen Aufgaben (Mails, MPT, eigene) übersichtlich pro PM oder nach Frist
 
-Ansicht «Nach PM»: eine Spalte pro PM, darin die Aufgaben nach Dringlichkeit.
+Ansicht «Nach PM»: eine Spalte pro PM, darin quadratische Kacheln je Kategorie (Mails beantworten, Artikel
+eröffnen, Preise, WEP, MPT …) – nur wo etwas offen ist. Die Zahl an der Ecke zeigt, wie viele Einträge es sind
+(rot = etwas ist überfällig oder heute fällig). Klick auf die Kachel klappt die Einträge darunter auf.
 Aufgaben ohne PM landen in «Ohne PM»; einmal zuordnen -> der Absender wird künftig automatisch zugeordnet.
 """
 
+import base64
 import datetime as dt
+import html
 
 import streamlit as st
 
@@ -18,6 +22,55 @@ GRUPPEN_ART = {"Überfällig": "fehler", "Heute": "fehler", "Morgen": "warnung",
 QUELLE_ICON = {"mail": "mail", "mpt": "campaign", "manuell": "edit_note"}
 WOCHENTAG = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 OHNE_PM = "Ohne PM"
+AUTOMATISCH = "Automatisch"
+PM_FARBEN = ("#FF8A94", "#8FB0FF", "#F5B56B", "#6EE7A0", "#C4B5FD", "#7DD3FC", "#F9A8D4")
+FRIST_FARBE = {"Überfällig": "#FF8A94", "Heute": "#FF8A94", "Morgen": "#FBBF24", "Diese Woche": "#FBBF24",
+               "Später": "#A9AEB8", "Ohne Frist": "#A9AEB8"}
+# Strich-Icons der Kacheln (24er Raster); unbekannte Kacheln (künftige Tools) bekommen das Raster-Icon
+KACHEL_SVG = {
+    "Mails beantworten": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    "Artikel eröffnen": '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+    "Preise einlesen / ändern": '<path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+    "WEP": '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M12 9v4M12 16h.01"/>',
+    "MPT": '<path d="M3 11l14-6v14L3 13z"/><path d="M7 13v5"/>',
+    "Marketing / DayDeal": '<path d="M12 2l2.6 6.5L21 9l-5 4.5L17.5 21 12 17l-5.5 4L8 13.5 3 9l6.4-.5z"/>',
+    "Reklamation": '<path d="M4 4v6h6"/><path d="M20 20a8 8 0 0 0-14-9.5L4 10"/>',
+    "Bestellung": '<path d="M3 4h2l2.4 11h11l2-8H6.2"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
+    "Präsentation": '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>',
+    "Aufträge": '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+    "Eigene": '<path d="M4 20h4l11-11-4-4L4 16z"/><path d="M14 6l4 4"/>',
+}
+KACHEL_KURZ = {"Preise einlesen / ändern": "Preise", "Marketing / DayDeal": "Marketing / DD"}   # passt in die Kachel
+SVG_STANDARD = '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/>' \
+               '<rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>'
+
+KACHEL_CSS = """
+[class*="st-key-kachel-"] { position: relative; aspect-ratio: 1 / 1; box-sizing: border-box;
+  padding: 12px !important; gap: 0 !important; border-radius: 16px; background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.13); overflow: visible; transition: transform .15s ease, background .15s ease; }
+[class*="st-key-kachel-"]:hover { transform: translateY(-2px); background: rgba(255,255,255,0.11); }
+[class*="st-key-kachel-"] [data-testid="stElementContainer"], [class*="st-key-kachel-"] [data-testid="stButton"],
+[class*="st-key-kachel-"] [data-testid="stHtml"], [class*="st-key-kachel-"] .stTooltipHoverTarget,
+[class*="st-key-kachel-"] [data-testid="stTooltipHoverTarget"] { position: static !important; }
+[class*="st-key-kachel-"] [data-testid="stElementContainer"]:has(.aa-k) { flex: 1 1 auto; height: 100%; }
+[class*="st-key-kachel-"] [data-testid="stHtml"] { height: 100%; }
+[class*="st-key-kachel-"] button { position: absolute !important; inset: 0; width: 100%; height: 100%;
+  opacity: 0; z-index: 2; cursor: pointer; }
+.aa-k { height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.aa-k-icon { flex: none; width: 30px; height: 30px; border-radius: 10px; background: rgba(255,255,255,0.08);
+  display: flex; align-items: center; justify-content: center; }
+.aa-k-name { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; color: #F2F3F5;
+  overflow-wrap: anywhere; }
+.aa-k-frist { display: block; font-size: 12px; margin-top: 2px; }
+.aa-k-zahl { position: absolute; top: -9px; right: -9px; min-width: 24px; height: 24px; padding: 0 7px;
+  box-sizing: border-box; border-radius: 999px; font-size: 13px; font-weight: 700; display: flex;
+  align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,0.45); z-index: 3; }
+.aa-pm-kopf { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
+.aa-pm-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: #F2F3F5; }
+.aa-pm-zahl { font-size: 12px; color: #A9AEB8; padding-left: 18px; }
+[class*="st-key-pmspalte-"] [data-testid="stHorizontalBlock"] { gap: 16px; }
+[class*="st-key-pmspalte-"] [data-testid="stColumn"] { overflow: visible; }
+"""
 
 stil.kopf("Was steht an", "aufgaben", "Alle offenen Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM oder nach Frist.")
 
@@ -69,8 +122,11 @@ with c3.popover("Neue Aufgabe", icon=":material/add:"):
         text = st.text_input("Aufgabe", placeholder="z.B. Muster an Kunde senden")
         pm = st.selectbox("PM", pm_namen + [OHNE_PM])
         frist = st.date_input("Frist", value=None, format="DD.MM.YYYY")
+        bereich = st.selectbox("Kachel", (AUTOMATISCH,) + pendenzen.KACHELN,
+                               help="Automatisch: aus Stichworten im Text (z.B. «Preis», «WEP», «Präsentation»)")
         if st.form_submit_button("Hinzufügen", type="primary") and text.strip():
-            pendenzen.aufgabe_neu(text, frist.isoformat() if frist else None, None if pm == OHNE_PM else pm)
+            pendenzen.aufgabe_neu(text, frist.isoformat() if frist else None, None if pm == OHNE_PM else pm,
+                                  bereich=None if bereich == AUTOMATISCH else bereich)
             st.rerun()
 
 kuerzel = {v: k for k, v in pendenzen.QUELLEN.items()}
@@ -93,7 +149,7 @@ def frist_text(a):
         return a["gruppe"]
     text = f"{WOCHENTAG[tag.weekday()]} {tag:%d.%m.}"
     if a["gruppe"] == "Überfällig":
-        return f"Überfällig · {tag:%d.%m.}"
+        return f"Überfällig {tag:%d.%m.}"
     return text
 
 
@@ -141,6 +197,11 @@ def karte(a, mit_pm=False):
                     st.error(f"Mail nicht gefunden: {fehler}", icon=":material/error:")
             if aktuell != OHNE_PM:
                 pm_wahl(st, f"pm_mehr_{a['id']}")
+            kacheln = list(pendenzen.KACHELN) + ([a["kachel"]] if a["kachel"] not in pendenzen.KACHELN else [])
+            neu_k = st.selectbox("Kachel", kacheln, index=kacheln.index(a["kachel"]), key=f"kachel_wahl_{a['id']}")
+            if neu_k != a["kachel"]:
+                pendenzen.aufgabe_bereich_setzen(a["id"], neu_k)
+                st.rerun()
             if st.button("Löschen", key=f"loeschen_{a['id']}", icon=":material/delete:"):
                 pendenzen.aufgabe_loeschen(a["id"])
                 st.rerun()
@@ -154,19 +215,83 @@ def sortiert(liste):
 # -----------------------------------------------------------------------------
 #  Ansichten
 # -----------------------------------------------------------------------------
-if ansicht == "Nach PM":
-    spalten = pm_namen + ([OHNE_PM] if any(not a["pm"] for a in gefiltert) else [])
-    for spalte, name in zip(st.columns(len(spalten)), spalten):
-        liste = sortiert([a for a in gefiltert if (a["pm"] or OHNE_PM) == name])
-        with spalte:
-            dringend = sum(1 for a in liste if a["gruppe"] in ("Überfällig", "Heute"))
-            st.markdown(f"#### {name}")
-            stil.badges([(f"{len(liste)} offen", "neutral", "checklist")]
-                        + ([(f"{dringend} dringend", "fehler", "priority_high")] if dringend else []))
-            if not liste:
-                st.caption("Nichts offen.")
-            for a in liste:
+def dringlichkeit(liste):
+    return min(pendenzen.GRUPPEN.index(a["gruppe"]) for a in liste)
+
+
+def svg_bild(pfade, farbe):
+    """Streamlit filtert <svg> in st.html heraus – darum als Bild (data-URI), bleibt lokal."""
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{farbe}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{pfade}</svg>')
+    return f'<img src="data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}" width="19" height="19" alt="">'
+
+
+def kachel_html(name, liste, farbe):
+    """Inhalt einer Kachel: Icon, Name, nächste Frist und die Anzahl als Zahl an der Ecke."""
+    erste = sortiert(liste)[0]
+    dringend = any(a["gruppe"] in ("Überfällig", "Heute") for a in liste)
+    zahl_stil = "background:#FF5A6A;color:#FFFFFF" if dringend else "background:#FFFFFF;color:#0B0D12"
+    svg = KACHEL_SVG.get(name, SVG_STANDARD)
+    frist = frist_text(erste) if erste["frist"] else "ohne Frist"
+    return (f'<div class="aa-k"><span class="aa-k-zahl" style="{zahl_stil}" aria-label="{len(liste)} offen">'
+            f'{len(liste)}</span>'
+            f'<span class="aa-k-icon">{svg_bild(svg, farbe)}</span>'
+            f'<span><span class="aa-k-name" title="{html.escape(name)}">{html.escape(KACHEL_KURZ.get(name, name))}</span>'
+            f'<span class="aa-k-frist" style="color:{FRIST_FARBE[erste["gruppe"]]}">{html.escape(frist)}</span>'
+            f'</span></div>')
+
+
+def pm_spalte(i, name, liste, farbe):
+    offen_key = f"kachel_offen_{name}"
+    with st.container(key=f"pmspalte-{i}"):
+        dringend = sum(1 for a in liste if a["gruppe"] in ("Überfällig", "Heute"))
+        zusatz = f' · <span style="color:#FF8A94">{dringend} dringend</span>' if dringend else ""
+        st.html(f'<div class="aa-pm-kopf"><span class="aa-pm-name"><span class="aa-punkt" '
+                f'style="background:{farbe}"></span>{html.escape(name)}</span>'
+                f'<span class="aa-pm-zahl">{len(liste)} offen{zusatz}</span></div>')
+        if not liste:
+            st.caption("Nichts offen.")
+            return
+        gruppen = {}
+        for a in liste:
+            gruppen.setdefault(a["kachel"], []).append(a)
+        reihenfolge = sorted(gruppen, key=lambda k: (dringlichkeit(gruppen[k]),
+                                                     pendenzen.KACHELN.index(k) if k in pendenzen.KACHELN else 99))
+        offen = st.session_state.get(offen_key)
+        if offen not in gruppen:
+            offen = None
+        for start in range(0, len(reihenfolge), 2):
+            for spalte, k in zip(st.columns(2), reihenfolge[start:start + 2]):
+                j = list(pendenzen.KACHELN).index(k) if k in pendenzen.KACHELN else 90 + reihenfolge.index(k)
+                with spalte, st.container(key=f"kachel-{'auf-' if k == offen else ''}p{i}-k{j}"):
+                    st.html(kachel_html(k, gruppen[k], farbe))
+                    if st.button(f"{k} ({len(gruppen[k])})", key=f"kachel_klick_{i}_{j}",
+                                 help="Einträge zeigen" if k != offen else "Zuklappen"):
+                        st.session_state[offen_key] = None if k == offen else k
+                        st.rerun()
+        if offen:
+            eintraege = sortiert(gruppen[offen])
+            st.html(f'<div style="font-size:12px;font-weight:700;color:{farbe};text-transform:uppercase;'
+                    f'letter-spacing:.06em;margin-top:10px">{html.escape(offen)} · {len(eintraege)}</div>')
+            for a in eintraege:
                 karte(a)
+
+
+if ansicht == "Nach PM":
+    css = KACHEL_CSS + "".join(
+        f'[class*="st-key-kachel-auf-p{i}-"] {{ box-shadow: inset 0 0 0 1.5px {PM_FARBEN[i % len(PM_FARBEN)]}; '
+        f'background: rgba(255,255,255,0.12); }}\n' for i in range(len(pm_namen) + 1))
+    st.html(f"<style>{css}</style>")
+    ohne = [a for a in gefiltert if not a["pm"]]
+    for spalte, (i, name) in zip(st.columns(len(pm_namen), gap="medium"), enumerate(pm_namen)):
+        with spalte:
+            pm_spalte(i, name, [a for a in gefiltert if a["pm"] == name], PM_FARBEN[i % len(PM_FARBEN)])
+    if ohne:
+        st.write("")
+        links, _ = st.columns([1, 3 if len(pm_namen) >= 4 else 1])
+        with links:
+            pm_spalte(len(pm_namen), OHNE_PM, ohne, "#A9AEB8")
+            st.caption("Einmal einem PM zuordnen – Mails desselben Absenders kommen danach automatisch dorthin.")
 else:
     for g in pendenzen.GRUPPEN:
         liste = sortiert([a for a in gefiltert if a["gruppe"] == g])
