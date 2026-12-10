@@ -25,6 +25,7 @@ navigation = st.navigation([
     st.Page("seiten/preislisten.py", title="Preislisten", icon=I["preislisten"]),
     st.Page("seiten/vergleich.py", title="Vergleich", icon=I["vergleich"]),
     st.Page("seiten/artikel.py", title="Artikel", icon=I["artikel"]),
+    st.Page("seiten/wissen.py", title="Wissen", icon=I["wissen"]),
     st.Page("seiten/jahresgespraech.py", title="Jahresgespräch", icon=I["jahresgespraech"]),
     st.Page("seiten/gelerntes.py", title="Gelerntes", icon=I["gelerntes"]),
 ], position="top")

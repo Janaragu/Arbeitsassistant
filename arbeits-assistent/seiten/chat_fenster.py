@@ -155,7 +155,7 @@ def anzeigen():
                     elif entwurf and entwurf.get("gespeichert"):
                         st.caption(":material/check: Als Entwurf in Outlook gespeichert")
 
-        frage = st.chat_input("Frage zu Mails oder Aufgaben …", key="chat_eingabe")
+        frage = st.chat_input("Frage zu Mails, Aufgaben oder Dokumenten …", key="chat_eingabe")
         if frage:
             _fragen(frage, z)
             st.rerun()

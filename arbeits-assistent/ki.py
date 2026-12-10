@@ -36,7 +36,11 @@ AUFGABEN = {
     "antwort_entwurf": ("Antwortentwurf", "gross"),
     "text_aus_pdf": ("Artikel aus PDF-Text lesen", "gross"),
     "datenblatt": ("Datenblatt auswerten", "gross"),
+    "wissen_antwort": ("Wissen: Frage zu Dokumenten", "gross"),
 }
+
+# Einbettungsmodell für die Suche in eigenen Dokumenten (mehrsprachig, gut für Deutsch); optional
+EINBETTUNG_STANDARD = "bge-m3"
 
 # Kontextfenster und maximale Antwortlänge pro Aufgabe (kleiner = schneller und weniger RAM).
 # Nicht aufgeführte Aufgaben nutzen die Standardwerte von Ollama.
@@ -44,6 +48,7 @@ GRENZEN = {
     "mail_einordnen": {"num_ctx": 4096, "num_predict": 450},       # ganzer Verlauf
     "mail_zusammenfassen": {"num_ctx": 3072, "num_predict": 300},
     "chat_verstehen": {"num_ctx": 2048, "num_predict": 200},
+    "wissen_antwort": {"num_ctx": 4096, "num_predict": 500},      # 6 Auszüge à ~1000 Zeichen + Antwort
 }
 
 # Zeitlimit pro Modellgrösse (Sekunden). Erster Aufruf lädt das Modell (ohne Grafikkarte langsam).
@@ -237,6 +242,33 @@ def json_anfrage(aufgabe, system, prompt, schema):
         info = _merken(aufgabe, m, time.time() - start, hinweis, True)
         return ergebnis, info
     raise KiNichtVerfuegbar("; ".join(fehler + [grund]) or "kein Modell nutzbar")
+
+
+def einbettung_verfuegbar(modell=EINBETTUNG_STANDARD):
+    zustand = status()
+    return zustand["laeuft"] and any(m == modell or m.split(":")[0] == modell.split(":")[0]
+                                     for m in zustand["installiert"])
+
+
+def einbetten(texte, modell=EINBETTUNG_STANDARD):
+    """Vektoren für Texte (Suche in eigenen Dokumenten). Wirft KiNichtVerfuegbar, wenn das Modell fehlt."""
+    einst = einstellungen()
+    daten = {"model": modell, "input": list(texte), "truncate": True,
+             "keep_alive": f"{int(einst['entladen_minuten'])}m", "options": {"num_thread": int(einst["cpu_kerne"])}}
+    anfrage = urllib.request.Request(f"{OLLAMA_URL}/api/embed", data=json.dumps(daten).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(anfrage, timeout=300) as r:
+            vektoren = json.load(r).get("embeddings")
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and b"not found" in e.read().lower():
+            raise KiNichtVerfuegbar(f"Einbettungsmodell {modell} fehlt (ollama pull {modell})") from e
+        raise KiNichtVerfuegbar(f"Einbettung fehlgeschlagen: {e}") from e
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise KiNichtVerfuegbar(f"Einbettung nicht möglich: {e}") from e
+    if not vektoren or len(vektoren) != len(texte):
+        raise KiNichtVerfuegbar("Einbettung lieferte keine Vektoren")
+    return vektoren
 
 
 def _merken(aufgabe, modell, sekunden, hinweis, ok):

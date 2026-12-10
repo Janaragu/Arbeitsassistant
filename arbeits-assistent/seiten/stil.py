@@ -23,6 +23,7 @@ ICONS = {
     "aufgaben": ":material/checklist:",
     "artikel": ":material/inventory_2:",
     "gelerntes": ":material/school:",
+    "wissen": ":material/menu_book:",
     "benachrichtigung": ":material/notifications:",
 }
 
@@ -36,6 +37,7 @@ SVG = {
     "aufgaben": '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5'
                 'M3.5 18l1.5 1.5 2.5-2.5"/>',
     "gelerntes": '<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',
+    "wissen": '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7M8 11h5"/>',
     "ki": '<rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>',
 }
 # Akzentfarben der Kacheln: (Hintergrund, Strich)

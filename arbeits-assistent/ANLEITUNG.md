@@ -7,6 +7,7 @@ Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
 - **Mail-Assistent:** Outlook-Mails einordnen, Aufgaben erkennen, Antwortentwürfe als Outlook-Entwurf.
 - **Preislisten → Excel:** Lieferanten-Preislisten und Angebote (PDF) in eine saubere Excel umwandeln.
 - **Preislisten-Vergleich:** alte und neue Preisliste (PDF oder Excel) abgleichen.
+- **Wissen:** eigene Dokumente (Datenblätter, Preislisten, Konditionen, Abläufe) lokal fragen, mit Quellen.
 - **Artikeleröffnung:** technische Daten aus Datenblättern, Titel und Kurzbeschreibung im Zielformat.
 - **Jahresgespräch-Präsentation:** ausgefüllte Eingabe-Excel hochladen, fertige PowerPoint herunterladen.
 - **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat (ansehen, löschen).
@@ -27,9 +28,11 @@ Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
    pip install -r requirements.txt
    ollama pull qwen2.5:3b
    ollama pull qwen2.5:7b
+   ollama pull bge-m3
    ```
 
-   Die Modelle sind ca. 1.9 GB und 4.7 GB gross, der Download dauert eine Weile.
+   Die Modelle sind ca. 1.9 GB, 4.7 GB und 1.2 GB gross, der Download dauert eine Weile.
+   `bge-m3` ist nur für die Seite «Wissen» (Suche nach Bedeutung) und optional.
 
 ## Starten
 
@@ -64,7 +67,9 @@ Beenden: das schwarze Fenster schliessen.
 Alle KI-Aufrufe laufen über `ki.py`. Es wählt automatisch:
 
 - **qwen2.5:3b** (klein, schnell) für einfache Aufgaben: Spalten zuordnen, Mails einordnen.
-- **qwen2.5:7b** (gross, genauer) für anspruchsvolle: Antwortentwürfe, Artikel aus PDF-Text, Datenblätter.
+- **qwen2.5:7b** (gross, genauer) für anspruchsvolle: Antwortentwürfe, Artikel aus PDF-Text, Datenblätter,
+  Fragen an deine Dokumente («Wissen»).
+- **bge-m3** (optional) wandelt Texte für die Suche auf «Wissen» in Vektoren um (keine Antworten).
 - Ist zu wenig Arbeitsspeicher frei, wird das kleine Modell genommen. Fehlt ein Modell oder gibt es
   einen Fehler, wird das andere versucht, sonst arbeitet das Tool mit Regeln weiter.
 
@@ -125,6 +130,35 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –
 nie der Mailtext.
 
+## Wissen (eigene Dokumente fragen)
+
+Auf der Seite **Wissen** fragst du deine eigenen Unterlagen, z.B. «Welche Zahlungsbedingungen hat Lumina?»,
+«Was kostet PL-6060-40 netto?» oder «Wie läuft eine Artikeleröffnung ab?». Das Tool sucht die passenden
+Stellen, die lokale KI antwortet nur daraus und nennt die Quellen [1], [2] … mit Datei und Seite. Steht es
+nicht drin, sagt sie das. **Nur suchen** zeigt sofort die Fundstellen, ohne KI.
+
+1. Dokumente in den **Wissens-Ordner** kopieren (Pfad steht auf der Seite, Standard `daten/wissen/`;
+   «Ordner öffnen» öffnet ihn im Explorer) oder auf der Seite hochladen. Unterordner gehen auch.
+   Unter «Anderen Ordner wählen» kannst du stattdessen einen eigenen Ordner angeben (z.B. auf OneDrive).
+2. **Einlesen** drücken. Neue und geänderte Dateien werden gelesen, gelöschte aus der Suche entfernt.
+   Läuft im Hintergrund; ohne Grafikkarte dauert ein grosses PDF mit `bge-m3` etwa eine Minute.
+
+Lesbar sind PDF, Word (.docx), Excel/CSV (jede Zeile mit Spaltennamen, z.B. «Nettopreis CHF: 89.5»),
+PowerPoint, Text und HTML – also auch Seiten, die du aus Confluence/Competec als PDF, Word oder HTML
+exportierst. Gescannte PDFs ohne Text gehen nicht (zuerst mit Texterkennung speichern).
+
+Die Suche kombiniert **Wortsuche** (gleiche Wörter, Artikelnummern, EAN) und mit `bge-m3` auch die
+**Bedeutung** (findet «30 Tage netto» bei der Frage nach dem Zahlungsziel). Ohne `bge-m3` funktioniert
+nur die Wortsuche; nach `ollama pull bge-m3` einfach nochmals «Einlesen». Gut geeignet für klare Fakten
+aus einzelnen Dokumenten; weniger für Fragen über sehr viele Dokumente (z.B. «welcher Lieferant ist
+insgesamt am günstigsten?») – dafür sind Preislisten-Vergleich und eure Systeme besser. Bei Wichtigem
+kurz an der Quelle prüfen («Datei öffnen» bei jeder Quelle).
+
+Alles bleibt auf dem Laptop: die Dateien im Wissens-Ordner, Textabschnitte und Suchindex in
+`daten/wissen.sqlite` (nicht im Git). Beim Entfernen wird eine Datei nur gelöscht, wenn sie im
+Standardordner liegt; in einem eigenen Ordner wird nie etwas gelöscht. Kläre vorher, ob du interne
+Seiten lokal ablegen darfst.
+
 ## Chat-Assistent (Knopf unten rechts)
 
 Der runde Chatbot-Knopf öffnet auf jeder Seite ein Chatfenster (vergrössern ⤢, leeren, minimieren –).
@@ -137,6 +171,8 @@ Beispiele:
 - «Suche Mails zu Lumina», «Hat sich Lumina diese Woche gemeldet?», «Mails von Petra der letzten 2 Wochen»
 - «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen» (Nummer aus der letzten Liste; Entwurf nur speichern,
   nie senden)
+- «Welche Konditionen hat Lumina laut Vertrag?», «Was kostet PL-6060-40?» – Antwort aus deinen Dokumenten
+  auf der Seite «Wissen», mit Quellen
 
 Durchsucht werden alle in Outlook eingebundenen Postfächer (eigenes, Gruppen, freigegebene) mit allen
 Ordnern ausser Gelöschte, Junk, Entwürfe, Gesendete, Postausgang. Welche Postfächer: ⚙ im Chatfenster.

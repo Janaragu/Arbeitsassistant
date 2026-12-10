@@ -14,6 +14,7 @@ import re
 import ki
 import mail_logik
 import pendenzen
+import wissen
 
 UEBERSEHEN_TAGE = 3                     # ab so vielen Tagen gilt eine Mail als übersehen
 ZEITRAUM = {"antwort_erwartet": 14, "uebersehen": 30, "suche": 90}
@@ -27,8 +28,13 @@ ABSICHTEN = {
     "suche": "Mails zu einem Stichwort / von einem Absender suchen",
     "zusammenfassen": "Eine Mail aus der letzten Liste zusammenfassen (Nummer)",
     "entwurf": "Antwortentwurf zu einer Mail aus der letzten Liste (Nummer)",
+    "wissen": "Frage zu eigenen Dokumenten (Datenblätter, Preislisten, Konditionen, Abläufe/Prozesse)",
     "hilfe": "Was kann der Assistent?",
 }
+WISSEN = re.compile(r"\blaut\b|datenbl[aä]tt|kondition|zahlungsbeding|zahlungsziel|skonto|rabatt|bonus|"
+                    r"mindestbestell|prozess|ablauf|wie (läuft|geht|mache|erfasse|eröffne|melde)|was kostet|"
+                    r"\bpreis (von|für|des|der)|nettopreis|\buvp\b|\bean\b|lichtstrom|lumen|schutzklasse|\bip\d\d|"
+                    r"garantie|\bwissen\b|in (meinen|den) (dokumenten|unterlagen)|confluence|competec", re.IGNORECASE)
 
 ANFRAGE = re.compile(r"\?|\bbitte\b|kannst du|könntest du|könnten sie|können sie|rückmeldung|bestätig|mitteil|"
                      r"\bbis (morgen|montag|dienstag|mittwoch|donnerstag|freitag|ende|\d)", re.IGNORECASE)
@@ -94,6 +100,8 @@ def verstehen_regeln(frage):
         ergebnis["absicht"] = "aufgaben_heute" if re.search(r"heute|jetzt|dringend", f) else "aufgaben"
         m = re.search(r"\bvon\s+(\w+(?:\s\w+)?)", frage)
         ergebnis["absender"] = m.group(1) if m and ergebnis["absicht"] == "aufgaben" else None
+    elif WISSEN.search(f) and not re.search(r"mail", f):
+        ergebnis["absicht"] = "wissen"
     elif re.search(r"such|finde|zeig|welche mails|mails? (von|zu|über|mit)|gibt es mails", f):
         ergebnis["absicht"] = "suche"
         ergebnis["stichwort"] = _stichwort(frage)
@@ -128,7 +136,8 @@ def verstehen(frage):
     erg.update(absicht=k.get("absicht") if k.get("absicht") in ABSICHTEN else "hilfe",
                stichwort=(k.get("stichwort") or "").strip() or None, quelle="KI", ki=info)
     # Mit Stichwort ist es eine Suche (kleine Modelle wählen sonst gern «übersehen» o.ä.)
-    if erg["stichwort"] and erg["absicht"] not in ("aufgaben", "aufgaben_heute", "zusammenfassen", "entwurf"):
+    if erg["stichwort"] and erg["absicht"] not in ("aufgaben", "aufgaben_heute", "zusammenfassen", "entwurf",
+                                                   "wissen"):
         erg["absicht"] = "suche"
     erg["nummer"] = erg["nummer"] or (k.get("nummer") or None)
     erg["tage"] = erg["tage"] or (k.get("tage") or None)
@@ -201,7 +210,19 @@ def beantworten(frage, quelle=None, letzte=None, jetzt=None):
         antwort["text"] = ("Ich kann zum Beispiel:\n\n- «Welche Aufgaben habe ich heute?»\n"
                            "- «Bei welchen Mails wird eine Antwort erwartet?»\n- «Welche Mails habe ich übersehen?»\n"
                            "- «Suche Mails zu Lumina» oder «Mails von Petra der letzten 2 Wochen»\n"
-                           "- «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen»")
+                           "- «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen»\n"
+                           "- «Welche Konditionen hat Lumina laut Vertrag?» (aus deinen Dokumenten auf «Wissen»)")
+        return antwort
+
+    if absicht == "wissen":
+        r = wissen.antworten(frage)
+        quellen = " · ".join(f"[{i}] {wissen.quelle_text(q)}" for i, q in enumerate(r["quellen"], 1))
+        antwort.update(text=r["antwort"] + (f"\n\n:gray[Quellen: {quellen}]" if quellen else "")
+                       + ("\n\n:gray[Mehr Details mit Ausschnitten auf der Seite «Wissen».]" if r["treffer"] else ""),
+                       ki=r["ki"] or antwort["ki"])
+        if not r["ki"] and r["treffer"]:                 # ohne KI: die besten Stellen kurz zeigen
+            antwort["text"] += "\n\n" + "\n\n".join(
+                f"**{wissen.quelle_text(t)}**  \n{wissen.ausschnitt(t['text'], frage, 240)}" for t in r["treffer"][:3])
         return antwort
 
     if absicht in ("aufgaben_heute", "aufgaben"):

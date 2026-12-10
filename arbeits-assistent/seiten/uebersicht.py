@@ -11,6 +11,7 @@ import jahresgespraech_generator as jg
 import ki
 import lernen
 import pendenzen
+import wissen
 from seiten import stil
 
 ORDNER = Path(__file__).resolve().parent.parent
@@ -80,17 +81,18 @@ with reihe2[0]:
     stil.kachel("Artikeleröffnung", "artikel", "Datenblätter lesen, Titel und Kurzbeschreibung vorschlagen.",
                 seite="seiten/artikel.py", farbe="violett")
 with reihe2[1]:
-    stil.kachel("Was steht an", "aufgaben", "Offene Aufgaben nach Dringlichkeit und Auftraggeber.",
+    stil.kachel("Was steht an", "aufgaben", "Offene Aufgaben pro PM, als Kacheln je Kategorie.",
                 seite="seiten/aufgaben.py", farbe="rot")
 with reihe2[2]:
+    w = wissen.kennzahlen()
+    stil.kachel("Wissen", "wissen", f"{w['dokumente']} Dokumente – frag nach Konditionen oder Abläufen."
+                if w["dokumente"] else "Eigene Dokumente lokal fragen: Datenblätter, Konditionen.",
+                seite="seiten/wissen.py", farbe="orange")
+with reihe2[3]:
     n = lernen.anzahl()
     stil.kachel("Gelerntes", "gelerntes",
                 f"{n['profile']} Lieferanten-Profile, {n['mail'] + n['antwort']} Mail-Beispiele.",
                 seite="seiten/gelerntes.py", farbe="blau")
-with reihe2[3]:
-    stil.kachel("Lokale KI", "ki",
-                " · ".join(f"{m} {'✓' if da else 'fehlt'}" for m, da in modelle.items()) if laeuft
-                else "Ollama läuft nicht. Das Tool arbeitet mit Regeln weiter.", farbe="grau")
 
 st.space("small")
 
