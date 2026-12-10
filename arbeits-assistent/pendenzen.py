@@ -2,7 +2,11 @@
 pendenzen.py – eingeordnete Mails und erkannte Aufgaben (lokal in daten/gelernt.sqlite)
 
 Gespeichert wird pro Mail nur: Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität.
-Pro Aufgabe: Text, Frist, Auftraggeber, Priorität, erledigt. Kein Mailtext, keine Zusammenfassung.
+Pro Aufgabe: Text, Frist, Auftraggeber, PM, Quelle (Mail/MPT/eigene), Priorität, erledigt.
+Kein Mailtext, keine Zusammenfassung.
+
+Jede Aufgabe gehört zu einem PM: automatisch über Auftraggeber/Absender (Namen und Kurzformen der PMs)
+oder über eine gelernte Zuordnung «Absender -> PM» (einmal von Hand zugeordnet, danach automatisch).
 """
 
 import csv
@@ -22,12 +26,99 @@ CREATE TABLE IF NOT EXISTS aufgaben (
 """
 
 GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Frist")
+QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
+NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
+              ("mails", "store_id", "TEXT"))
 
 
 def _verbindung():
     con = lernen._verbindung()
     con.executescript(SCHEMA)
+    for tabelle, spalte, typ in NACHTRAEGE:        # ältere Datenbanken ergänzen
+        if spalte not in {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}:
+            con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
     return con
+
+
+# -----------------------------------------------------------------------------
+#  PMs und Zuordnung
+# -----------------------------------------------------------------------------
+
+def pms():
+    """[{"name", "kurz": [Kurzformen/Mailnamen]}] in der gespeicherten Reihenfolge."""
+    try:
+        return json.loads(lernen.wert("pms") or "[]")
+    except ValueError:
+        return []
+
+
+def pms_setzen(liste):
+    sauber = [{"name": p["name"].strip(), "kurz": [k.strip() for k in p.get("kurz", []) if k.strip()]}
+              for p in liste if p.get("name", "").strip()]
+    lernen.wert_setzen("pms", json.dumps(sauber, ensure_ascii=False))
+
+
+def _zuordnungen():
+    try:
+        return json.loads(lernen.wert("absender_pm") or "{}")
+    except ValueError:
+        return {}
+
+
+def _passt(name, pm):
+    """Passt ein Name (z.B. «Kneuss Thomas», «thomas.kneuss@…») zu einem PM?"""
+    n = (name or "").lower()
+    if not n:
+        return False
+    for form in [pm["name"], *pm.get("kurz", [])]:
+        teile = [t for t in form.lower().replace(".", " ").split() if len(t) > 1]
+        if teile and all(t in n for t in teile):
+            return True
+    return False
+
+
+def pm_fuer(*namen):
+    """PM zu Auftraggeber/Absender: zuerst Namen der PMs, dann gelernte Zuordnung. Sonst None."""
+    liste = pms()
+    for name in namen:
+        for pm in liste:
+            if _passt(name, pm):
+                return pm["name"]
+    gelernt = _zuordnungen()
+    gueltig = {p["name"] for p in liste}
+    for name in namen:
+        pm = gelernt.get((name or "").strip().lower())
+        if pm in gueltig:
+            return pm
+    return None
+
+
+def pm_lernen(absender, pm):
+    """Merkt sich «Absender -> PM» (z.B. Lieferant Lumina gehört zu PM X)."""
+    if not absender:
+        return
+    z = _zuordnungen()
+    if pm:
+        z[absender.strip().lower()] = pm
+    else:
+        z.pop(absender.strip().lower(), None)
+    lernen.wert_setzen("absender_pm", json.dumps(z, ensure_ascii=False))
+
+
+def aufgabe_pm_setzen(aufgabe_id, pm, lernen_von=None):
+    with closing(_verbindung()) as con, con:
+        con.execute("UPDATE aufgaben SET pm=? WHERE id=?", (pm, aufgabe_id))
+    if lernen_von:
+        pm_lernen(lernen_von, pm)
+
+
+def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber=""):
+    jetzt = dt.datetime.now().isoformat(timespec="seconds")
+    with closing(_verbindung()) as con, con:
+        cur = con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, ref) "
+                          "VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (text.strip()[:300], frist or None, auftraggeber[:120], prio, jetzt, pm, quelle, ref))
+        return cur.lastrowid
 
 
 def mail_bekannt(mail_id):
@@ -40,15 +131,20 @@ def mail_speichern(mail, kategorie, prio, aufgaben):
     """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail."""
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
-        con.execute("INSERT OR REPLACE INTO mails VALUES (?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
+                    "store_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
-                     kategorie, prio, jetzt))
+                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or ""))
+        # von Hand gesetzte PMs der bisherigen offenen Aufgaben behalten
+        bisher = {z["text"]: z["pm"] for z in con.execute(
+            "SELECT text, pm FROM aufgaben WHERE mail_id=? AND erledigt=0 AND pm IS NOT NULL", (mail.id,))}
         con.execute("DELETE FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))
         for a in aufgaben:
-            con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt) "
-                        "VALUES (?, ?, ?, ?, ?, ?)",
-                        (mail.id, a["text"][:300], a.get("frist") or None, (a.get("auftraggeber") or mail.absender)[:120],
-                         prio, jetzt))
+            auftraggeber = (a.get("auftraggeber") or mail.absender)[:120]
+            pm = bisher.get(a["text"][:300]) or pm_fuer(auftraggeber, mail.absender)
+            con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'mail')",
+                        (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm))
 
 
 def einordnung_aendern(mail_id, kategorie, prio):
@@ -92,25 +188,29 @@ PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 
 
 def offene_aufgaben(heute=None):
-    """Offene Aufgaben mit Gruppe (Dringlichkeit), sortiert nach Gruppe, Frist, Priorität."""
+    """Offene Aufgaben mit Gruppe (Dringlichkeit) und PM, sortiert nach Gruppe, Frist, Priorität."""
     with closing(_verbindung()) as con:
         zeilen = [dict(z) for z in con.execute(
-            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie FROM aufgaben a "
+            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id FROM aufgaben a "
             "LEFT JOIN mails m ON m.id = a.mail_id WHERE a.erledigt=0")]
+    gueltig = {p["name"] for p in pms()}
     for z in zeilen:
         z["gruppe"] = gruppe(z["frist"], heute)
+        z["quelle"] = z.get("quelle") or "mail"
+        if z.get("pm") not in gueltig:                 # (noch) nicht oder nicht mehr gültig zugeordnet
+            z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"))
     zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
     return zeilen
 
 
 def export_json(aufgaben):
-    felder = ("text", "frist", "auftraggeber", "prio", "gruppe", "betreff", "kategorie")
+    felder = ("text", "frist", "pm", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie")
     return json.dumps([{f: a.get(f) for f in felder} for a in aufgaben], ensure_ascii=False, indent=2)
 
 
 def export_csv(aufgaben):
     puffer = io.StringIO()
-    felder = ["text", "frist", "auftraggeber", "prio", "gruppe", "betreff", "kategorie"]
+    felder = ["text", "frist", "pm", "auftraggeber", "prio", "gruppe", "quelle", "betreff", "kategorie"]
     schreiber = csv.DictWriter(puffer, fieldnames=felder, delimiter=";", extrasaction="ignore")
     schreiber.writeheader()
     schreiber.writerows(aufgaben)
