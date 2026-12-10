@@ -37,7 +37,12 @@ Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 ## Starten
 
 Doppelklick auf **start.bat**. Der Browser öffnet sich mit dem Tool (http://localhost:8501).
-Beenden: das schwarze Fenster schliessen.
+Beenden: das schwarze Fenster schliessen. Läuft das Tool schon, öffnet ein zweiter Klick nur den Browser.
+
+**Symbol auf dem Desktop:** einmal **Desktop-Symbol-anlegen.bat** doppelklicken. Danach liegt auf dem
+Desktop «Arbeits-Assistent» mit eigenem Icon; ein Doppelklick startet das Tool, das schwarze Fenster
+startet minimiert (unten in der Taskleiste). Per Rechtsklick → «An Taskleiste anheften» geht es auch in
+die Taskleiste. Wurde der Ordner verschoben, das Skript nochmals ausführen.
 
 ## Ablauf Preislisten
 
