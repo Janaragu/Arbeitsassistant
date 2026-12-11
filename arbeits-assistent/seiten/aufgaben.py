@@ -15,6 +15,7 @@ import streamlit as st
 
 import mail_quelle
 import pendenzen
+import zustaendigkeit
 from seiten import stil
 
 GRUPPEN_ART = {"Überfällig": "fehler", "Heute": "fehler", "Morgen": "warnung", "Diese Woche": "warnung",
@@ -68,6 +69,8 @@ KACHEL_CSS = """
 .aa-pm-kopf { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
 .aa-pm-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: #F2F3F5; }
 .aa-pm-zahl { font-size: 12px; color: #A9AEB8; padding-left: 18px; }
+.aa-pm-kat { font-size: 11px; color: #7E8591; padding-left: 18px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
 [class*="st-key-pmspalte-"] [data-testid="stHorizontalBlock"] { gap: 16px; }
 [class*="st-key-pmspalte-"] [data-testid="stColumn"] { overflow: visible; }
 """
@@ -248,7 +251,10 @@ def pm_spalte(i, name, liste, farbe):
         zusatz = f' · <span style="color:#FF8A94">{dringend} dringend</span>' if dringend else ""
         st.html(f'<div class="aa-pm-kopf"><span class="aa-pm-name"><span class="aa-punkt" '
                 f'style="background:{farbe}"></span>{html.escape(name)}</span>'
-                f'<span class="aa-pm-zahl">{len(liste)} offen{zusatz}</span></div>')
+                f'<span class="aa-pm-zahl">{len(liste)} offen{zusatz}</span>'
+                + (f'<span class="aa-pm-kat" title="{html.escape(", ".join(PM_KATEGORIEN[name]))}">'
+                   f'{html.escape(" · ".join(PM_KATEGORIEN[name][:3]))}</span>' if PM_KATEGORIEN.get(name) else "")
+                + '</div>')
         if not liste:
             st.caption("Nichts offen.")
             return
@@ -276,6 +282,8 @@ def pm_spalte(i, name, liste, farbe):
             for a in eintraege:
                 karte(a)
 
+
+PM_KATEGORIEN = {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()}
 
 if ansicht == "Nach PM":
     css = KACHEL_CSS + "".join(
@@ -315,3 +323,65 @@ with u2.expander("Export für die Pendenzen-App", icon=":material/download:"):
                        mime="application/json", icon=":material/data_object:")
     e2.download_button("CSV", pendenzen.export_csv(gefiltert), file_name="aufgaben.csv",
                        mime="text/csv", icon=":material/table:")
+
+
+# -----------------------------------------------------------------------------
+#  Zuständigkeiten: welcher PM betreut welche Hersteller und Kategorien (eigene Liste, nur lokal)
+# -----------------------------------------------------------------------------
+n_zust = zustaendigkeit.anzahl()
+with st.expander(f"Zuständigkeiten – Hersteller & Kategorien pro PM ({n_zust} Einträge)" if n_zust else
+                 "Zuständigkeiten – Hersteller & Kategorien pro PM", icon=":material/account_tree:",
+                 expanded=bool(n_zust and zustaendigkeit.unbekannte_kuerzel())):   # offen, bis alle Kürzel zugeordnet sind
+    st.caption("Deine Liste mit den Spalten Code | PM (Kürzel) | HerstellerID | Artikel | Hersteller | "
+               "Shop Bezeichnung | Kategorie. Damit kommen Mails eines Herstellers automatisch zum richtigen PM. "
+               "Die Liste bleibt auf diesem Laptop.")
+    if n_zust:
+        uebersicht = zustaendigkeit.uebersicht()
+        st.dataframe([{"Kürzel": u["kuerzel"], "PM": u["pm"] or "– nicht zugeordnet –", "Hersteller": u["hersteller"],
+                       "Artikel": u["artikel"], "Kategorien": ", ".join(u["kategorien"][:5])} for u in uebersicht],
+                     hide_index=True, width="stretch")
+        offen = zustaendigkeit.unbekannte_kuerzel()
+        if offen:
+            st.warning("Diese Kürzel kennt das Tool noch nicht. Wähle, zu welchem PM sie gehören "
+                       "(wird bei «PMs verwalten» als Kurzform gespeichert):", icon=":material/help:")
+            for k in offen:
+                k1, k2 = st.columns([1, 3], vertical_alignment="bottom")
+                k1.markdown(f"**{html.escape(k)}**")
+                wahl = k2.selectbox(f"PM für {k}", pm_namen, index=None, placeholder="PM wählen …",
+                                    key=f"kuerzel_{k}", label_visibility="collapsed")
+                if wahl:
+                    zustaendigkeit.kuerzel_zuordnen(k, wahl)
+                    st.rerun()
+        with st.popover("Zuordnung testen", icon=":material/science:"):
+            probe = st.text_input("Absender, Mail-Adresse oder Betreff",
+                                  placeholder="z.B. info@hersteller.ch oder «Preisliste Hersteller 2027»")
+            if probe:
+                pm_probe, hersteller_probe = zustaendigkeit.pm_fuer_text(probe)
+                st.markdown(f"→ **{pm_probe}** (Hersteller {hersteller_probe})" if pm_probe else
+                            "Kein Hersteller aus deiner Liste erkannt.")
+
+    datei = st.file_uploader("Liste hochladen (Excel oder CSV)", type=["xlsx", "xls", "csv"], key="zust_datei")
+    if datei:
+        try:
+            gelesen = zustaendigkeit.lesen(datei.getvalue(), datei.name)
+        except Exception as fehler:  # noqa: BLE001 – kaputte Dateien verständlich melden
+            st.error(f"Liste nicht lesbar: {fehler}", icon=":material/error:")
+            gelesen = None
+        if gelesen:
+            if gelesen["fehlende_spalten"]:
+                st.error("Diese Spalten fehlen: " + ", ".join(gelesen["fehlende_spalten"])
+                         + ". Erkannt: " + ", ".join(gelesen["erkannte_spalten"].values()), icon=":material/error:")
+            else:
+                unbekannt = zustaendigkeit.unbekannte_kuerzel(gelesen["zeilen"])
+                st.success(f"{len(gelesen['zeilen'])} Zeilen erkannt · Spalten: "
+                           + ", ".join(gelesen["erkannte_spalten"].values())
+                           + (f" · {len(unbekannt)} Kürzel danach noch zuordnen" if unbekannt else ""),
+                           icon=":material/check_circle:")
+                if st.button("Liste übernehmen" + (" (ersetzt die bisherige)" if n_zust else ""), type="primary",
+                             icon=":material/upload:"):
+                    zustaendigkeit.speichern(gelesen["zeilen"])
+                    st.toast("Zuständigkeiten gespeichert", icon=":material/account_tree:")
+                    st.rerun()
+    if n_zust and st.button("Liste löschen", icon=":material/delete:"):
+        zustaendigkeit.loeschen()
+        st.rerun()

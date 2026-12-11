@@ -25,6 +25,9 @@ import lernen
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS mails (
     id TEXT PRIMARY KEY, betreff TEXT, absender TEXT, datum TEXT, kategorie TEXT, prio TEXT, eingeordnet TEXT);
+CREATE TABLE IF NOT EXISTS zustaendigkeiten (
+    id INTEGER PRIMARY KEY, code TEXT, pm_kurz TEXT, hersteller_id TEXT, artikel INTEGER,
+    hersteller TEXT, shop TEXT, kategorie TEXT);
 CREATE TABLE IF NOT EXISTS aufgaben (
     id INTEGER PRIMARY KEY, mail_id TEXT, text TEXT NOT NULL, frist TEXT, auftraggeber TEXT, prio TEXT,
     erledigt INTEGER DEFAULT 0, erstellt TEXT);
@@ -33,7 +36,8 @@ CREATE TABLE IF NOT EXISTS aufgaben (
 GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Frist")
 QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
-              ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"))
+              ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
+              ("mails", "absender_adresse", "TEXT"))
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -104,6 +108,8 @@ def pms_setzen(liste):
     sauber = [{"name": p["name"].strip(), "kurz": [k.strip() for k in p.get("kurz", []) if k.strip()]}
               for p in liste if p.get("name", "").strip()]
     lernen.wert_setzen("pms", json.dumps(sauber, ensure_ascii=False))
+    import zustaendigkeit                       # Kürzel könnten sich geändert haben
+    zustaendigkeit._index.cache_clear()
 
 
 def _zuordnungen():
@@ -120,13 +126,16 @@ def _passt(name, pm):
         return False
     for form in [pm["name"], *pm.get("kurz", [])]:
         teile = [t for t in form.lower().replace(".", " ").split() if len(t) > 1]
-        if teile and all(t in n for t in teile):
+        # kurze Teile (z.B. Kürzel «TKN») nur als ganzes Wort, sonst passt «an» auch in «Johann»
+        if teile and all(t in n if len(t) >= 5 else re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", n)
+                         for t in teile):
             return True
     return False
 
 
-def pm_fuer(*namen):
-    """PM zu Auftraggeber/Absender: zuerst Namen der PMs, dann gelernte Zuordnung. Sonst None."""
+def pm_fuer(*namen, texte=()):
+    """PM zu Auftraggeber/Absender: zuerst Namen der PMs, dann gelernte Zuordnung, dann deine Hersteller-Liste
+    (Hersteller im Absender, in der Adresse oder in texte, z.B. dem Betreff). Sonst None."""
     liste = pms()
     for name in namen:
         for pm in liste:
@@ -138,7 +147,9 @@ def pm_fuer(*namen):
         pm = gelernt.get((name or "").strip().lower())
         if pm in gueltig:
             return pm
-    return None
+    import zustaendigkeit
+    pm, _ = zustaendigkeit.pm_fuer_text(*namen, *texte)
+    return pm
 
 
 def pm_lernen(absender, pm):
@@ -186,10 +197,11 @@ def mail_speichern(mail, kategorie, prio, aufgaben):
     """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail."""
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
+        adresse = (getattr(mail, "absender_adresse", "") or "")[:160]
         con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
-                    "store_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "store_id, absender_adresse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
-                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or ""))
+                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse))
         # von Hand gesetzte PMs und Kacheln der bisherigen offenen Aufgaben behalten
         bisher = {z["text"]: (z["pm"], z["bereich"]) for z in con.execute(
             "SELECT text, pm, bereich FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))}
@@ -197,7 +209,7 @@ def mail_speichern(mail, kategorie, prio, aufgaben):
         for a in aufgaben:
             auftraggeber = (a.get("auftraggeber") or mail.absender)[:120]
             alt_pm, alt_bereich = bisher.get(a["text"][:300], (None, None))
-            pm = alt_pm or pm_fuer(auftraggeber, mail.absender)
+            pm = alt_pm or pm_fuer(auftraggeber, mail.absender, texte=(adresse, mail.betreff))
             con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, "
                         "bereich) VALUES (?, ?, ?, ?, ?, ?, ?, 'mail', ?)",
                         (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm,
@@ -248,14 +260,15 @@ def offene_aufgaben(heute=None):
     """Offene Aufgaben mit Gruppe (Dringlichkeit) und PM, sortiert nach Gruppe, Frist, Priorität."""
     with closing(_verbindung()) as con:
         zeilen = [dict(z) for z in con.execute(
-            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id FROM aufgaben a "
+            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse FROM aufgaben a "
             "LEFT JOIN mails m ON m.id = a.mail_id WHERE a.erledigt=0")]
     gueltig = {p["name"] for p in pms()}
     for z in zeilen:
         z["gruppe"] = gruppe(z["frist"], heute)
         z["quelle"] = z.get("quelle") or "mail"
         if z.get("pm") not in gueltig:                 # (noch) nicht oder nicht mehr gültig zugeordnet
-            z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"))
+            z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"),
+                              texte=(z.get("absender_adresse"), z.get("betreff")))
         z["kachel"] = kachel_fuer(z)
     zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
     return zeilen

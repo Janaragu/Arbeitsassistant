@@ -58,13 +58,20 @@ def thema(betreff):
     return re.sub(r"\s+", " ", PRAEFIX.sub("", betreff or "")).strip().lower()
 
 
+def _smtp(adresse):
+    """Nur normale Mail-Adressen behalten (interne Exchange-Adressen «/O=…» sind für die Zuordnung nutzlos)."""
+    a = str(adresse or "").strip()
+    return a if "@" in a and not a.startswith("/") else ""
+
+
 class Mail:
     """Eine Mail. Bei Outlook wird der Text erst beim ersten Zugriff auf .text gelesen."""
 
     def __init__(self, id, betreff, absender, datum, text=None, quelle="datei", ordner="", postfach="",
                  gelesen=True, beantwortet=False, wichtig=False, store_id="", bereich="", lader=None,
-                 weitergeleitet=False, beantwortet_am=None):
+                 weitergeleitet=False, beantwortet_am=None, absender_adresse=""):
         self.id, self.betreff, self.absender, self.datum = id, betreff, absender, datum
+        self.absender_adresse = absender_adresse or ""     # nur echte Adressen (extern), für die PM-Zuordnung
         self._text = None if text is None else _text_kuerzen(text)
         self._lader = lader
         self.quelle, self.ordner, self.postfach, self.store_id, self.bereich = quelle, ordner, postfach, store_id, bereich
@@ -269,7 +276,8 @@ class OutlookQuelle:
                 continue
             yield zeile
 
-    EINGANG_SPALTEN = ("EntryID", PR_LONGTERM_ENTRYID_FROM_TABLE, "Subject", "SenderName", "ReceivedTime", "UnRead",
+    EINGANG_SPALTEN = ("EntryID", PR_LONGTERM_ENTRYID_FROM_TABLE, "Subject", "SenderName", "SenderEmailAddress",
+                       "ReceivedTime", "UnRead",
                        "Importance", PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME)
 
     def _mail_aus_zeile(self, z, store_id, postfach, pfad, bereich=""):
@@ -281,7 +289,8 @@ class OutlookQuelle:
                     gelesen=not z.get("UnRead"), wichtig=z.get("Importance") == 2,
                     beantwortet=verb in VERB_ANTWORT, weitergeleitet=verb == VERB_WEITERGELEITET,
                     beantwortet_am=_zeit(z.get(PR_LAST_VERB_EXECUTION_TIME), utc=True),
-                    lader=functools.partial(_text_lesen, eid, store_id))
+                    lader=functools.partial(_text_lesen, eid, store_id),
+                    absender_adresse=_smtp(z.get("SenderEmailAddress")))
 
     def mails(self, ordner_pfad=None, tage=7, max_anzahl=30, postfach=None, adresse=None, unterordner=False,
               bereich="", verlauf=True):
@@ -544,7 +553,8 @@ class OutlookQuelle:
     def msg_lesen(self, pfad):
         item = self.ns.OpenSharedItem(str(Path(pfad).resolve()))
         return Mail(id=f"datei:{Path(pfad).name}", betreff=item.Subject or "", absender=item.SenderName or "",
-                    datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei")
+                    datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei",
+                    absender_adresse=_smtp(getattr(item, "SenderEmailAddress", "")))
 
 
 def gesendet_text(g):
@@ -603,7 +613,7 @@ def _eml(name, inhalt):
     absender = nachricht["From"]
     name_absender = absender.addresses[0].display_name or absender.addresses[0].addr_spec if absender else ""
     return Mail(id=f"datei:{name}", betreff=str(nachricht["Subject"] or ""), absender=name_absender,
-                datum=datum, text=text)
+                datum=datum, text=text, absender_adresse=absender.addresses[0].addr_spec if absender else "")
 
 
 def _txt(name, inhalt):

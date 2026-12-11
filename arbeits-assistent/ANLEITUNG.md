@@ -128,7 +128,14 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
    Namen steht die nächste Frist. Klick auf die Kachel klappt die Einträge auf; dort abhaken mit ✓, und
    unter «…» PM oder Kachel ändern (deine Wahl bleibt, auch wenn die Mail neu eingeordnet wird).
    Beim ersten Mal trägst du deine 4 PMs ein; Aufgaben ohne PM stehen unter «Ohne PM» – einmal zuordnen,
-   danach kommen Mails desselben Absenders automatisch zum richtigen PM. Die Ansicht «Nach Frist» zeigt
+   danach kommen Mails desselben Absenders automatisch zum richtigen PM.
+   Unten unter **Zuständigkeiten** lädst du deine Liste hoch (Excel/CSV mit Code | PM-Kürzel | HerstellerID |
+   Artikel | Hersteller | Shop Bezeichnung | Kategorie). Unbekannte Kürzel ordnest du einmal einem PM zu.
+   Danach landen Mails, in deren Absender, Absender-Adresse oder Betreff ein Hersteller oder Shopname aus
+   der Liste vorkommt, automatisch beim zuständigen PM (betreuen mehrere PMs einen Hersteller, gewinnt der
+   mit den meisten Artikeln). Unter jedem PM-Namen stehen seine wichtigsten Kategorien. Mit «Zuordnung
+   testen» prüfst du einen Absender oder Betreff. Die Liste bleibt lokal in `daten/`; eine neue Liste
+   hochladen ersetzt die alte. Von Hand zugeordnete Absender haben immer Vorrang. Die Ansicht «Nach Frist» zeigt
    alles nach Dringlichkeit (überfällig / heute / morgen / diese Woche / später / ohne Frist).
    Export als JSON oder CSV für die Pendenzen-App.
 
