@@ -318,10 +318,50 @@ st.space("small")
 # -----------------------------------------------------------------------------
 
 
-def zeile(text, rechts, pm=None):
-    punkt = f'<span class="aa-punkt" style="background:{pm_farbe.get(pm, "#6B7280")}"></span>' if pm else ""
-    return (f'<div class="aa-s-zeile">{punkt}<span style="flex:1;min-width:0">{html.escape(text)}'
-            f'<span class="leise">{html.escape(rechts)}</span></span></div>')
+ZEILEN_CSS = """<style>
+/* anklickbare Zeilen und Kärtchen: ganze Fläche ist ein (unsichtbarer) Knopf */
+[class*="st-key-zk-"], [class*="st-key-zc-"] { position: relative; gap: 0 !important; transition: background .15s ease; }
+[class*="st-key-zk-"] { border-top: 1px solid rgba(255,255,255,0.09); border-radius: 12px; }
+[class*="st-key-zk-"]:hover { background: rgba(255,255,255,0.07); border-top-color: transparent; }
+[class*="st-key-zc-"] { margin-top: 8px; border-radius: 12px; background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.10); }
+[class*="st-key-zc-"]:hover { background: rgba(255,255,255,0.11); border-color: rgba(103,232,249,0.45); }
+[class*="st-key-zk-"] [data-testid="stElementContainer"], [class*="st-key-zk-"] [data-testid="stButton"],
+[class*="st-key-zc-"] [data-testid="stElementContainer"], [class*="st-key-zc-"] [data-testid="stButton"],
+[class*="st-key-zk-"] [data-testid="stHtml"], [class*="st-key-zc-"] [data-testid="stHtml"] { position: static !important; }
+[class*="st-key-zk-"] button, [class*="st-key-zc-"] button { position: absolute !important; inset: 0; width: 100%;
+  height: 100%; opacity: 0; z-index: 2; cursor: pointer; }
+.aa-z { display: flex; gap: 12px; align-items: flex-start; padding: 11px 10px; }
+.aa-z .aa-punkt { margin-top: 7px; }
+.aa-z-text { flex: 1; min-width: 0; }
+.aa-z-titel { font-size: 16px; line-height: 1.35; color: #F5F6F8; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.aa-z-unter { font-size: 14px; color: #B4BAC4; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aa-z-unter b { color: #FF8A9A; font-weight: 600; }
+.aa-z-pfeil { flex: none; align-self: center; color: #67E8F9; opacity: 0; transform: translateX(-4px);
+  transition: opacity .15s ease, transform .15s ease; }
+[class*="st-key-zk-"]:hover .aa-z-pfeil { opacity: 1; transform: none; }
+.aa-c { padding: 9px 11px; font-size: 14px; line-height: 1.35; color: #F5F6F8; }
+.aa-c-titel { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.aa-c-unter { font-size: 12px; color: #B4BAC4; margin-top: 4px; }
+.aa-c .aa-punkt { width: 8px; height: 8px; margin-right: 6px; vertical-align: 1px; }
+/* drei Karten gleich hoch, Link immer unten */
+[data-testid="stColumn"]:has([class*="st-key-glas-start-"]) > [data-testid="stVerticalBlock"],
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-glas-start-"]) { height: 100%; }
+[class*="st-key-glas-start-"]:not(.st-key-glas-start-woche) { height: 100%; }
+[class*="st-key-glas-start-"] > [data-testid="stElementContainer"]:last-child { margin-top: auto; }
+[class*="st-key-glas-start-"] { gap: 0 !important; }
+[class*="st-key-zk-"] > [data-testid="stElementContainer"]:has(button),
+[class*="st-key-zc-"] > [data-testid="stElementContainer"]:has(button) { height: 0; margin: 0; overflow: visible; }
+[class*="st-key-glas-start-"] [data-testid="stPageLink"] { margin-top: 10px; }
+.aa-leer { padding: 14px 10px; color: #D3D7DE; font-size: 16px; border-top: 1px solid rgba(255,255,255,0.09); }
+.aa-mehr { font-size: 14px; color: #B4BAC4; padding: 8px 10px 0; }
+</style>"""
+st.html(ZEILEN_CSS)
+
+
+def _punkt(pm):
+    return f'<span class="aa-punkt" style="background:{pm_farbe.get(pm, "#4B5563")}"></span>'
 
 
 def frist_kurz(a):
@@ -331,54 +371,180 @@ def frist_kurz(a):
     return "überfällig" if a["gruppe"] == "Überfällig" else "heute" if a["gruppe"] == "Heute" else f"{tag:%d.%m.}"
 
 
+def _datum_text(wert):
+    try:
+        d = dt.datetime.fromisoformat(wert)
+        return f"{d:%d.%m. %H:%M}"
+    except (TypeError, ValueError):
+        return ""
+
+
+@st.dialog("Details", width="large")
+def details(daten):
+    """Klick auf eine Zeile: worum geht es, was ist zu tun, und direkt weiter zur Mail."""
+    mail_id = daten.get("mail_id")
+    betreff = daten.get("betreff") or daten.get("text") or "(ohne Betreff)"
+    st.markdown(f"### {betreff}")
+    meta = []
+    if daten.get("absender"):
+        meta.append(f":material/person: {daten['absender']}")
+    if daten.get("datum"):
+        meta.append(f":material/schedule: {_datum_text(daten['datum'])}")
+    if daten.get("kategorie"):
+        meta.append(stil.badge_md(daten["kategorie"], "neutral", "label"))
+    if daten.get("pm"):
+        meta.append(stil.badge_md(daten["pm"], "akzent", "person"))
+    if meta:
+        st.markdown(" · ".join(meta))
+
+    aufgaben = pendenzen.aufgaben_der_mail(mail_id) if mail_id else [daten]
+    aufgaben = [a for a in aufgaben if not a.get("erledigt")]
+    st.caption("Haken setzen = erledigt")
+    st.markdown("**Was ist zu tun?**" if aufgaben else "**Keine offenen Aufgaben mehr** :material/check_circle:")
+    for a in aufgaben:
+        frist = ""
+        if a.get("frist"):
+            f = dt.date.fromisoformat(a["frist"])
+            frist = f" · :red[überfällig seit {f:%d.%m.}]" if f < dt.date.today() else f" · Frist {f:%d.%m.}"
+        if st.checkbox(f"{a['text']}{frist}", key=f"det_erl_{a['id']}"):
+            pendenzen.aufgabe_erledigt(a["id"])
+            st.toast("Erledigt – gut gemacht!", icon=":material/check:")
+            st.rerun()
+
+    st.space("small")
+    b1, b2 = st.columns(2)
+    if mail_id:
+        import mail_quelle
+        if mail_quelle.outlook_vorhanden():
+            if b1.button("In Outlook öffnen", icon=":material/open_in_new:", type="primary", width="stretch"):
+                try:
+                    mail_quelle.outlook().mail_oeffnen(mail_id, daten.get("store_id") or "",
+                                                       daten.get("betreff"), daten.get("datum"))
+                    st.toast("In Outlook geöffnet.", icon=":material/mail:")
+                except Exception as fehler:  # noqa: BLE001 – verständlich zeigen
+                    st.error(f"Konnte die Mail nicht öffnen: {fehler}", icon=":material/error:")
+        if b2.button("Im Mail-Assistenten zeigen", icon=":material/auto_awesome:", width="stretch",
+                     help="Mit Verlauf, Anhängen und Antwort-Vorschlägen"):
+            st.session_state["mail_fokus"] = mail_id
+            st.session_state.pop("mail_fokus_geladen", None)
+            st.switch_page("seiten/mail.py")
+    else:
+        if b1.button("Zu «Was steht an»", icon=":material/checklist:", width="stretch"):
+            st.switch_page("seiten/aufgaben.py")
+
+
+def klick_zeile(schluessel, titel, unter, pm, daten):
+    with st.container(key=f"zk-{schluessel}"):
+        st.html(f'<div class="aa-z">{_punkt(pm)}<div class="aa-z-text"><div class="aa-z-titel">{html.escape(titel)}</div>'
+                f'<div class="aa-z-unter">{unter}</div></div><span class="aa-z-pfeil">→</span></div>')
+        if st.button("Öffnen", key=f"zkb-{schluessel}"):
+            details(daten)
+
+
+def klick_chip(schluessel, titel, unter, pm, daten):
+    with st.container(key=f"zc-{schluessel}"):
+        st.html(f'<div class="aa-c"><div class="aa-c-titel">{_punkt(pm) if pm else ""}{html.escape(titel)}</div>'
+                + (f'<div class="aa-c-unter">{html.escape(unter)}</div>' if unter else "") + '</div>')
+        if st.button("Öffnen", key=f"zcb-{schluessel}"):
+            details(daten)
+
+
+def kopf_html(icon, farbe, titel, zahl, zahl_farbe, satz, satz_farbe="#B4BAC4"):
+    return (f'<div class="aa-karten-titel">{stil.icon_html(icon, farbe)}{titel}'
+            f'<span class="aa-zahl" style="margin-left:auto;color:{zahl_farbe}">{zahl}</span></div>'
+            f'<div style="color:{satz_farbe};font-size:15px;margin:6px 0 8px">{satz}</div>')
+
+
+def _mail_daten(a):
+    return {"art": "mail", "mail_id": a.get("mail_id") or a.get("id"), "betreff": a.get("betreff"),
+            "absender": a.get("absender"), "datum": a.get("datum"), "kategorie": a.get("kategorie"),
+            "store_id": a.get("store_id"), "pm": a.get("pm")}
+
+
+# Mails, bei denen ich dran bin: pro Mail einmal, mit Anzahl Aufgaben
+pro_mail = {}
+for a in offen:
+    if a.get("mail_id"):
+        pro_mail.setdefault(a["mail_id"], []).append(a)
+
 s1, s2, s3 = st.columns(3)
 with s1, stil.karte("start-heute"):
-    st.html(f'<div class="aa-karten-titel">{stil.icon_html("aufgaben", "rot")}Heute fällig'
-            f'<span class="aa-zahl" style="margin-left:auto;color:#FF8A9A">{len(heute_faellig)}</span></div>'
-            + (f'<div style="color:#FF8A9A;font-weight:600;font-size:15px;margin-top:6px">{len(ueberfaellig)} davon '
-               f'überfällig</div>' if ueberfaellig else "")
-            + "".join(zeile(a["text"], frist_kurz(a), a.get("pm")) for a in heute_faellig[:4])
-            + ("" if heute_faellig else '<div class="aa-s-zeile">Nichts Dringendes – schön!</div>'))
+    st.html(kopf_html("aufgaben", "rot", "Heute fällig", len(heute_faellig), "#FF8A9A",
+                      f"{len(ueberfaellig)} davon überfällig" if ueberfaellig else "Was heute erledigt sein muss",
+                      "#FF8A9A" if ueberfaellig else "#B4BAC4"))
+    for a in heute_faellig[:4]:
+        quelle = a.get("betreff") or a.get("auftraggeber") or ""
+        unter = (f"<b>{frist_kurz(a)}</b>" if a["gruppe"] == "Überfällig" else frist_kurz(a)) \
+            + (f" · {html.escape(quelle)}" if quelle else "")
+        daten = {**_mail_daten(a), "art": "aufgabe", "mail_id": a.get("mail_id"), "text": a["text"],
+                 "id": a["id"], "frist": a.get("frist")}
+        klick_zeile(f"h{a['id']}", a["text"], unter, a.get("pm"), daten)
+    if not heute_faellig:
+        st.html('<div class="aa-leer">Nichts Dringendes – schön!</div>')
+    elif len(heute_faellig) > 4:
+        st.html(f'<div class="aa-mehr">+ {len(heute_faellig) - 4} weitere</div>')
     st.page_link("seiten/aufgaben.py", label="Alle Aufgaben ansehen", icon=":material/arrow_forward:")
+
 with s2, stil.karte("start-mails"):
-    st.html(f'<div class="aa-karten-titel">{stil.icon_html("mail", "blau")}Du bist dran'
-            f'<span class="aa-zahl" style="margin-left:auto;color:#7FA8FF">{len(mails_dran)}</span></div>'
-            '<div style="color:#B4BAC4;font-size:15px;margin-top:6px">Mails, bei denen du etwas tun musst</div>'
-            + "".join(zeile(a.get("betreff") or a["text"], (a.get("absender") or "")[:18], a.get("pm"))
-                      for a in list(mails_dran.values())[:4]))
+    st.html(kopf_html("mail", "blau", "Du bist dran", len(mails_dran), "#7FA8FF", "Mails, bei denen du etwas tun musst"))
+    for mid, a in list(mails_dran.items())[:4]:
+        n = len(pro_mail.get(mid, []))
+        unter = html.escape((a.get("absender") or "")[:40]) + (f" · {n} Aufgaben" if n > 1 else "")
+        klick_zeile(f"m{a['id']}", a.get("betreff") or a["text"], unter, a.get("pm"), _mail_daten(a))
+    if not mails_dran:
+        st.html('<div class="aa-leer">Alles beantwortet.</div>')
+    elif len(mails_dran) > 4:
+        st.html(f'<div class="aa-mehr">+ {len(mails_dran) - 4} weitere</div>')
     st.page_link("seiten/mail.py", label="Mails öffnen", icon=":material/arrow_forward:")
+
 with s3, stil.karte("start-warten"):
     def tage_her(datum):
         try:
             return (dt.datetime.now() - dt.datetime.fromisoformat(datum)).days
         except (TypeError, ValueError):
             return 0
-    st.html(f'<div class="aa-karten-titel">{stil.icon_html("uhr", "orange")}'
-            f'Wartet auf Antwort<span class="aa-zahl" style="margin-left:auto;color:#FBBF24">{len(warten)}</span></div>'
-            '<div style="color:#B4BAC4;font-size:15px;margin-top:6px">Seit mehr als 2 Tagen keine Antwort – nachfassen?</div>'
-            + "".join(zeile(m["betreff"] or "(ohne Betreff)", f"{(m['absender'] or '')[:14]} · {tage_her(m['datum'])} T.")
-                      for m in warten[:4])
-            + ("" if warten else '<div class="aa-s-zeile">Niemand lässt dich warten.</div>'))
+    st.html(kopf_html("uhr", "orange", "Wartet auf Antwort", len(warten), "#FBBF24",
+                      "Seit mehr als 2 Tagen keine Antwort – nachfassen?"))
+    for m in warten[:4]:
+        unter = f"{html.escape((m['absender'] or '')[:30])} · seit {tage_her(m['datum'])} Tagen"
+        klick_zeile(f"w{abs(hash(m['id'])) % 10**8}", m["betreff"] or "(ohne Betreff)", unter, None,
+                    {**_mail_daten(m), "mail_id": m["id"]})
+    if not warten:
+        st.html('<div class="aa-leer">Niemand lässt dich warten.</div>')
     st.page_link("seiten/mail.py", label="Zu den Mails", icon=":material/arrow_forward:")
 
 # -----------------------------------------------------------------------------
-#  Fristen dieser Woche
+#  Fristen dieser Woche – pro Mail ein Kärtchen (nicht jeder Satz einzeln)
 # -----------------------------------------------------------------------------
 st.space("small")
 heute = dt.date.today()
 montag = heute - dt.timedelta(days=heute.weekday())
 with stil.karte("start-woche"):
     st.html('<div class="aa-karten-titel">Diese Woche fällig</div>'
-            '<div style="color:#B4BAC4;font-size:15px;margin:4px 0 10px">Fristen aus Mails, MPT und eigenen Aufgaben</div>')
+            '<div style="color:#B4BAC4;font-size:15px;margin:4px 0 6px">Fristen aus Mails, MPT und eigenen Aufgaben – '
+            'klick auf ein Kärtchen für Details</div>')
     spalten = st.columns(5)
     for i, spalte in enumerate(spalten):
         tag = montag + dt.timedelta(days=i)
-        an_dem_tag = [a for a in offen if a.get("frist") == tag.isoformat()]
-        kopf = f'{WOCHENTAGE[i]} {tag:%d.%m.}' + (" · heute" if tag == heute else "")
-        inhalt = "".join(
-            f'<span class="aa-chip">{("<span class=aa-punkt style=background:" + pm_farbe.get(a.get("pm"), "#6B7280") + "></span> ") if a.get("pm") else ""}'
-            f'{html.escape(a["text"][:70])}</span>' for a in an_dem_tag[:5])
-        if len(an_dem_tag) > 5:
-            inhalt += f'<span class="aa-chip" style="color:#B4BAC4">+ {len(an_dem_tag) - 5} weitere</span>'
-        spalte.html(f'<div class="aa-tag{" heute" if tag == heute else ""}">{kopf}</div>'
-                    + (inhalt or '<span style="color:#7E8591;font-size:14px">–</span>'))
+        gruppen = {}
+        for a in offen:
+            if a.get("frist") == tag.isoformat():
+                gruppen.setdefault(a.get("mail_id") or f"a{a['id']}", []).append(a)
+        with spalte:
+            kopf = f'{WOCHENTAGE[i]} {tag:%d.%m.}' + (" · heute" if tag == heute else "")
+            st.html(f'<div class="aa-tag{" heute" if tag == heute else ""}">{kopf}</div>')
+            for j, (schl, liste) in enumerate(list(gruppen.items())[:4]):
+                a = liste[0]
+                if a.get("mail_id"):
+                    titel = a.get("betreff") or a["text"]
+                    unter = f"{len(liste)} Aufgaben" if len(liste) > 1 else (a.get("absender") or "")[:28]
+                    daten = _mail_daten(a)
+                else:
+                    titel, unter = a["text"], ""
+                    daten = {"art": "aufgabe", "mail_id": None, "text": a["text"], "id": a["id"],
+                             "frist": a.get("frist"), "pm": a.get("pm")}
+                klick_chip(f"{i}-{j}", titel, unter, a.get("pm"), daten)
+            if len(gruppen) > 4:
+                st.html(f'<div class="aa-mehr">+ {len(gruppen) - 4} weitere</div>')
+            if not gruppen:
+                st.html('<div style="color:#7E8591;font-size:14px;padding-top:8px">frei</div>')

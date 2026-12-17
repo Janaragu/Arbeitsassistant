@@ -585,6 +585,21 @@ class OutlookQuelle:
                           "absage": (t.Subject or "").lower().startswith(("abgesagt", "canceled", "cancelled"))})
         return sorted(liste, key=lambda x: x["start"])
 
+    def mail_oeffnen(self, entry_id, store_id="", betreff=None, datum=None):
+        """Die Mail in Outlook in einem eigenen Fenster öffnen (nur anzeigen, nichts ändern)."""
+        if isinstance(datum, str):
+            try:
+                datum = dt.datetime.fromisoformat(datum)
+            except ValueError:
+                datum = None
+        item = self._item_sicher(entry_id, store_id, betreff, datum)
+        item.Display()
+        try:
+            item.GetInspector.Activate()                  # Fenster nach vorne holen
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
     def _item_sicher(self, entry_id, store_id="", betreff=None, datum=None):
         """Mail über die ID holen; passt sie nicht (verschoben), über Betreff und Datum suchen."""
         item = None

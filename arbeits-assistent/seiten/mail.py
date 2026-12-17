@@ -182,6 +182,13 @@ with stil.karte("mail-quelle"):
     laden = st.button("Mails laden", type="primary", icon=":material/download:",
                       disabled=quelle == "Dateien" and not dateien)
 
+# Von der Startseite angeklickt: Mail hier zeigen (bei Bedarf automatisch laden)
+fokus = st.session_state.get("mail_fokus")
+if fokus and quelle == "Outlook" and not zustand["bereiche"] and not st.session_state.get("mail_fokus_geladen"):
+    st.session_state["mail_fokus_geladen"] = True
+    laden = True
+    tage, anzahl = max(tage, 14), max(int(anzahl), 60)
+
 
 # -----------------------------------------------------------------------------
 #  Laden: sofort mit Regeln, KI im Hintergrund
@@ -269,7 +276,7 @@ def _status_badge(m):
     return (f"Weitergeleitet{wann}{von}", "neutral", "forward")
 
 
-def mail_karte(m, e, auftrag):
+def mail_karte(m, e, auftrag, offen=False):
     k = _schluessel(m.id)
     with stil.karte(f"mail-{k}"):
         eintraege = [(e["prio"], PRIO_ART.get(e["prio"], "neutral"), "flag"), (e["kategorie"], "neutral", "label")]
@@ -319,7 +326,7 @@ def mail_karte(m, e, auftrag):
                 e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
                 st.rerun()
 
-        with st.expander("Verlauf, Details und Antwort", icon=":material/edit:"):
+        with st.expander("Verlauf, Details und Antwort", icon=":material/edit:", expanded=offen):
             # Verlauf
             if m.aeltere or m.gesendet_thema:
                 st.markdown("**Mailverlauf**")
@@ -596,6 +603,24 @@ def ergebnis():
     if teile:
         st.caption(":material/timer: " + " · ".join(teile))
 
+    fokus = st.session_state.get("mail_fokus")
+    if fokus:
+        gewaehlt = next((m for m in alle if m.id == fokus), None)
+        with st.container(key="mail-fokus"):
+            k1, k2 = st.columns([5, 1], vertical_alignment="center")
+            k1.markdown("**:material/push_pin: Von der Startseite geöffnet**")
+            if k2.button("Schliessen", icon=":material/close:", type="tertiary", key="fokus_zu"):
+                st.session_state.pop("mail_fokus", None)
+                st.session_state.pop("mail_fokus_geladen", None)
+                st.rerun()
+            if gewaehlt:
+                mail_karte(gewaehlt, einordnung[gewaehlt.id], auftrag, offen=True)
+            else:
+                st.info("Diese Mail ist nicht in den geladenen Mails (älter oder in einem anderen Ordner). "
+                        "Erhöhe den Zeitraum und lade neu – oder öffne sie direkt in Outlook.",
+                        icon=":material/search:")
+        st.divider()
+
     namen = list(zustand["bereiche"])
     reiter = st.tabs([f"{BEREICH_NAME.get(b, b)}"
                       + (f": {zustand['team_name']}" if b == "team" and zustand.get("team_name") else "")
@@ -620,6 +645,8 @@ def ergebnis():
                     continue
                 if filter_kat and einordnung[m.id]["kategorie"] not in filter_kat:
                     continue
+                if fokus and m.id == fokus:
+                    continue                          # steht schon oben
                 mail_karte(m, einordnung[m.id], auftrag)
 
 

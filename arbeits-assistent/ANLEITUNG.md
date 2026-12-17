@@ -71,6 +71,21 @@ Schritt durch:
 Darunter siehst du, was heute fällig ist, bei welchen Mails du dran bist, welche Mails seit mehr als zwei
 Tagen auf eine Antwort warten (zum Nachfassen) und alle Fristen dieser Woche.
 
+**Anklicken:** Jede Zeile in «Heute fällig», «Du bist dran» und «Wartet auf Antwort» und jedes Kärtchen in
+«Diese Woche fällig» lässt sich anklicken. Es öffnet sich ein Fenster mit Absender, Datum, Kategorie und den
+Aufgaben der Mail (Haken setzen = erledigt). «In Outlook öffnen» zeigt die Mail direkt in Outlook,
+«Im Mail-Assistenten zeigen» springt zur Seite «Mails» – die Mail steht dort oben, schon aufgeklappt, mit
+Verlauf, Anhängen und Antwort-Vorschlägen (falls nötig werden die Mails dafür automatisch geladen).
+In «Diese Woche fällig» steht jede Mail nur einmal, auch wenn sie mehrere Aufgaben hat.
+
+## Präsentation erstellen
+
+Oben wählen: **Jahresgespräch** (Eingabe-Excel → 17 Folien im Muster) oder **Aus beliebiger Excel** (jede
+Tabelle → Folien in einer gespeicherten Vorlage oder schlicht). Dann die Excel einfach auf die grosse Fläche
+ziehen (oder klicken). Beim Jahresgespräch zeigt das Tool, welche Bilder die Excel erwartet – Logo und
+Screenshots ebenfalls auf die Fläche ziehen, fehlende werden Platzhalter. Rechts siehst du vorher eine
+Vorschau und nach dem Erstellen die echten Folientitel. «Neue Präsentation» fängt von vorne an.
+
 ## Ablauf Preislisten
 
 1. PDF hochladen.
