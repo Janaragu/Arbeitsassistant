@@ -15,14 +15,14 @@ import streamlit as st
 
 # Icons an einem Ort, damit Navigation, Kacheln und Seitenköpfe gleich aussehen
 ICONS = {
-    "uebersicht": ":material/dashboard:",
-    "preislisten": ":material/request_quote:",
-    "jahresgespraech": ":material/co_present:",
-    "vergleich": ":material/compare_arrows:",
+    "uebersicht": ":material/home:",
+    "preislisten": ":material/table_view:",
+    "jahresgespraech": ":material/slideshow:",
+    "vergleich": ":material/difference:",
     "mail": ":material/mail:",
     "aufgaben": ":material/checklist:",
     "artikel": ":material/inventory_2:",
-    "gelerntes": ":material/school:",
+    "gelerntes": ":material/psychology:",
     "wissen": ":material/menu_book:",
     "benachrichtigung": ":material/notifications:",
 }
@@ -123,6 +123,20 @@ h1 {{ letter-spacing: -0.02em; }}
   box-shadow: inset 4px 0 0 #22D3EE; }}
 [data-testid="stSidebarNavLink"][aria-current="page"] span {{ color: #67E8F9 !important; font-weight: 700 !important; }}
 [data-testid="stNavSectionHeader"] {{ font-size: 13px !important; letter-spacing: .06em; text-transform: uppercase; }}
+/* Menü: jedes Werkzeug mit eigenem, farbigem Symbol in einem Feld */
+[data-testid="stSidebarNavLink"] {{ gap: 12px !important; align-items: center !important; }}
+[data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"] {{
+  width: 36px; height: 36px; min-width: 36px; margin-right: 12px; border-radius: 10px; display: inline-flex !important;
+  align-items: center; justify-content: center; font-size: 22px !important;
+  color: #67E8F9 !important; background: rgba(34,211,238,0.13) !important; }}
+[data-testid="stSidebarNavLink"][href$="/mail"] [data-testid="stIconMaterial"] {{ color: #7FA8FF !important; background: #7FA8FF22 !important; }}
+[data-testid="stSidebarNavLink"][href$="/aufgaben"] [data-testid="stIconMaterial"] {{ color: #67E8F9 !important; background: #67E8F922 !important; }}
+[data-testid="stSidebarNavLink"][href$="/preislisten"] [data-testid="stIconMaterial"] {{ color: #F5B56B !important; background: #F5B56B22 !important; }}
+[data-testid="stSidebarNavLink"][href$="/vergleich"] [data-testid="stIconMaterial"] {{ color: #FBBF24 !important; background: #FBBF2422 !important; }}
+[data-testid="stSidebarNavLink"][href$="/artikel"] [data-testid="stIconMaterial"] {{ color: #A8C1FF !important; background: #A8C1FF22 !important; }}
+[data-testid="stSidebarNavLink"][href$="/jahresgespraech"] [data-testid="stIconMaterial"] {{ color: #C4B5FD !important; background: #C4B5FD22 !important; }}
+[data-testid="stSidebarNavLink"][href$="/wissen"] [data-testid="stIconMaterial"] {{ color: #4ADE80 !important; background: #4ADE8022 !important; }}
+[data-testid="stSidebarNavLink"][href$="/gelerntes"] [data-testid="stIconMaterial"] {{ color: #B4BAC4 !important; background: #B4BAC422 !important; }}
 [data-testid="stBaseButton-secondary"] {{
   background: rgba(255,255,255,0.06) !important; border: 1px solid rgba(255,255,255,0.16) !important;
 }}
