@@ -16,7 +16,7 @@ import streamlit as st
 import mail_quelle
 import pendenzen
 import zustaendigkeit
-from seiten import stil
+from seiten import details, stil
 
 GRUPPEN_ART = {"Überfällig": "fehler", "Heute": "fehler", "Morgen": "warnung", "Diese Woche": "warnung",
                "Später": "neutral", "Ohne Frist": "neutral"}
@@ -76,6 +76,7 @@ KACHEL_CSS = """
 """
 
 stil.kopf("Was steht an", "aufgaben", "Alle offenen Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM oder nach Frist.")
+details.css_laden()
 
 
 # -----------------------------------------------------------------------------
@@ -168,8 +169,15 @@ def karte(a, mit_pm=False):
         stil.badges(eintraege)
         herkunft = a.get("betreff") or ""
         wer = a.get("auftraggeber") or a.get("absender") or ""
-        if herkunft or wer:
-            st.caption(" · ".join(x for x in (wer, herkunft) if x))
+        ist_mail = a["quelle"] == "mail" and details.ist_outlook_mail(a.get("mail_id"))
+        if a.get("mail_id") and herkunft:
+            # Die Mail dazu: ganze Zeile anklickbar -> Detailfenster mit «In Outlook öffnen» / «Zur Mail»
+            daten = {"art": "mail", "mail_id": a["mail_id"], "betreff": a.get("betreff"),
+                     "absender": a.get("absender"), "datum": a.get("datum"), "kategorie": a.get("kategorie"),
+                     "store_id": a.get("store_id"), "pm": a.get("pm")}
+            details.klick_zeile(f"auf{a['id']}", f"✉  {herkunft}", html.escape(wer), None, daten)
+        elif wer:
+            st.caption(wer)
 
         optionen = pm_namen + [OHNE_PM]
         aktuell = a["pm"] if a["pm"] in pm_namen else OHNE_PM
@@ -185,19 +193,18 @@ def karte(a, mit_pm=False):
 
         if aktuell == OHNE_PM:                       # Zuordnung gut sichtbar anbieten
             pm_wahl(st, f"pm_{a['id']}")
-        links, rechts, _ = st.columns([1, 1, 2], vertical_alignment="center")
+        links, mitte, rechts, _ = st.columns([1, 1, 1, 1], vertical_alignment="center")
         if links.button(":material/check:", key=f"erledigt_{a['id']}", help="Erledigt"):
             pendenzen.aufgabe_erledigt(a["id"])
             st.toast("Erledigt", icon=":material/task_alt:")
             st.rerun()
-        with rechts.popover(":material/more_horiz:", help="Mail zeigen, PM ändern, löschen"):
-            ist_mail = a["quelle"] == "mail" and a.get("mail_id") and not str(a["mail_id"]).startswith("datei:")
-            if ist_mail and st.button("Mail in Outlook zeigen", key=f"mail_{a['id']}", icon=":material/open_in_new:"):
-                try:
-                    datum = dt.datetime.fromisoformat(a["datum"]) if a.get("datum") else None
-                    mail_quelle.outlook().oeffnen(a["mail_id"], a.get("store_id") or "", a.get("betreff"), datum)
-                except Exception as fehler:  # noqa: BLE001
-                    st.error(f"Mail nicht gefunden: {fehler}", icon=":material/error:")
+        if ist_mail and mitte.button(":material/open_in_new:", key=f"mail_{a['id']}", help="Mail in Outlook öffnen"):
+            try:
+                datum = dt.datetime.fromisoformat(a["datum"]) if a.get("datum") else None
+                mail_quelle.outlook().oeffnen(a["mail_id"], a.get("store_id") or "", a.get("betreff"), datum)
+            except Exception as fehler:  # noqa: BLE001
+                st.error(f"Mail nicht gefunden: {fehler}", icon=":material/error:")
+        with rechts.popover(":material/more_horiz:", help="PM ändern, Kachel ändern, löschen"):
             if aktuell != OHNE_PM:
                 pm_wahl(st, f"pm_mehr_{a['id']}")
             kacheln = list(pendenzen.KACHELN) + ([a["kachel"]] if a["kachel"] not in pendenzen.KACHELN else [])

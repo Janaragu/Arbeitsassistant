@@ -77,6 +77,9 @@ Aufgaben der Mail (Haken setzen = erledigt). «In Outlook öffnen» zeigt die Ma
 «Im Mail-Assistenten zeigen» springt zur Seite «Mails» – die Mail steht dort oben, schon aufgeklappt, mit
 Verlauf, Anhängen und Antwort-Vorschlägen (falls nötig werden die Mails dafür automatisch geladen).
 In «Diese Woche fällig» steht jede Mail nur einmal, auch wenn sie mehrere Aufgaben hat.
+In «Was steht an» ist bei jeder Aufgabe die Mail darunter ebenfalls anklickbar (gleiches Fenster); das
+Symbol :material/open_in_new: neben dem Haken öffnet die Mail direkt in Outlook.
+Alle Seiten haben dieselbe grosse Ablage-Fläche: Dateien einfach hineinziehen oder klicken.
 
 ## Präsentation erstellen
 

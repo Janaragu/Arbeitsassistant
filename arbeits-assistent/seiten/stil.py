@@ -50,6 +50,12 @@ FARBEN = {
 PUNKT = {"rot": "#F87171", "orange": "#FBBF24", "gruen": "#4ADE80", "grau": "#6B7280", "blau": "#8FB0FF"}
 
 # Stil A «Glas» (Design S1): Milchglas mit heller Lichtkante oben, Hintergrund schimmert durch
+# Upload-Symbol als Base64 (Streamlit filtert SVG-Text aus st.html, auch innerhalb von <style>)
+UPLOAD_SVG = "data:image/svg+xml;base64," + base64.b64encode(
+    b"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' "
+    b"stroke-linecap='round' stroke-linejoin='round'><path d='M12 16V4M7 9l5-5 5 5'/>"
+    b"<path d='M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'/></svg>").decode()
+
 GLAS = ("background: rgba(255,255,255,0.07) !important;"
         "backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);"
         "border: 1px solid rgba(255,255,255,0.16) !important; border-radius: 20px !important;"
@@ -91,10 +97,44 @@ h1 {{ letter-spacing: -0.02em; }}
 [data-testid="stMetricLabel"] {{ color: #A9AEB8 !important; }}
 [data-testid="stExpander"] details {{ {GLAS} }}
 [data-testid="stExpander"] summary:hover {{ background: rgba(255,255,255,0.04); border-radius: 18px; }}
+/* ---------- Ablage-Fläche (Drag & Drop) – überall gleich ---------- */
+[data-testid="stFileUploader"] > label p {{ font-size: 16px !important; font-weight: 600 !important; color: #F2F3F5 !important; }}
 [data-testid="stFileUploaderDropzone"] {{
-  background: rgba(255,255,255,0.05) !important; border: 1px dashed rgba(255,255,255,0.22) !important;
-  border-radius: 18px !important;
+  min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; text-align: center; cursor: pointer; padding: 22px 16px !important;
+  border: 2px dashed rgba(34,211,238,0.40) !important; border-radius: 20px !important;
+  background: radial-gradient(ellipse at 50% 0%, rgba(34,211,238,0.12), rgba(255,255,255,0.03) 70%) !important;
+  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
 }}
+[data-testid="stFileUploaderDropzone"]:hover {{
+  border-color: #67E8F9 !important; transform: translateY(-1px);
+  box-shadow: 0 0 0 4px rgba(34,211,238,0.12), 0 0 40px rgba(34,211,238,0.18);
+}}
+[data-testid="stFileUploaderDropzone"]::before {{
+  content: ""; order: 0; width: 58px; height: 58px; border-radius: 18px; flex: none;
+  background: url("{UPLOAD_SVG}") center / 30px no-repeat, linear-gradient(135deg, #22D3EE, #1D4ED8);
+  box-shadow: 0 8px 24px rgba(34,211,238,0.30), inset 0 1px 0 rgba(255,255,255,0.35);
+}}
+[data-testid="stFileUploaderDropzone"]::after {{
+  content: "Hierher ziehen\\A oder klicken und auswählen"; order: 1; white-space: pre-line;
+  font-size: 17px; font-weight: 700; color: #F5F6F8; line-height: 1.45;
+}}
+[data-testid="stFileUploaderDropzone"] > * {{ order: 3; }}
+[data-testid="stFileUploaderDropzoneInstructions"] {{ opacity: .7; }}
+[data-testid="stFileUploaderFile"] {{ background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px; padding: 6px 10px; }}
+
+/* ---------- Schritt-Anzeige ---------- */
+.aa-schritte {{ display: flex; align-items: center; margin: 4px 0 14px; }}
+.aa-schritt {{ display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; color: #8A91A0; white-space: nowrap; }}
+.aa-kreis {{ width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; border: 2px solid rgba(255,255,255,0.18); color: #B4BAC4; flex: none; }}
+.aa-schritt.aktiv {{ color: #F5F6F8; }}
+.aa-schritt.aktiv .aa-kreis {{ border-color: #22D3EE; color: #67E8F9; box-shadow: 0 0 0 5px rgba(34,211,238,0.14); }}
+.aa-schritt.fertig {{ color: #D3D7DE; }}
+.aa-schritt.fertig .aa-kreis {{ background: #22D3EE; border-color: #22D3EE; color: #0B0D12; }}
+.aa-linie {{ flex: 1; height: 2px; min-width: 30px; margin: 0 14px; background: rgba(255,255,255,0.14); border-radius: 2px; }}
+.aa-linie.fertig {{ background: linear-gradient(90deg, #22D3EE, #1D4ED8); }}
 [data-testid="stDataFrame"] {{ border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.10); }}
 [data-testid="stAlert"] > div {{ border-radius: 14px; backdrop-filter: blur(12px); }}
 
@@ -223,16 +263,19 @@ def schritte(aktiv, erledigt=None):
     aktiv: Index des aktuellen Schritts (0–2). erledigt: Anzahl abgeschlossener Schritte
     (Standard: alle vor dem aktiven)."""
     erledigt = aktiv if erledigt is None else erledigt
+    st.html(schritte_html(aktiv, erledigt))
+
+
+def schritte_html(aktiv, erledigt, namen=SCHRITTE):
+    """Kreise mit Linien dazwischen: erledigt = Haken, aktiv = leuchtender Ring."""
     teile = []
-    for i, name in enumerate(SCHRITTE):
-        if i < erledigt:
-            teile.append(badge_md(name, "ok", "check"))
-        elif i == aktiv:
-            teile.append(badge_md(f"{i + 1} · {name}", "akzent"))
-        else:
-            teile.append(badge_md(f"{i + 1} · {name}", "neutral"))
-    st.markdown(" :gray[:material/chevron_right:] ".join(teile))
-    st.space("small")
+    for i, name in enumerate(namen):
+        art = "fertig" if i < erledigt else "aktiv" if i == aktiv else ""
+        if i:
+            teile.append(f'<span class="aa-linie{" fertig" if i <= erledigt else ""}"></span>')
+        teile.append(f'<span class="aa-schritt {art}"><span class="aa-kreis">{"✓" if i < erledigt else i + 1}</span>'
+                     f'{name}</span>')
+    return f'<div class="aa-schritte">{"".join(teile)}</div>'
 
 
 def kennzahlen(werte):
