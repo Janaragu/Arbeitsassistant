@@ -90,13 +90,14 @@ CSS = """
 .st-key-chips [data-testid="stHorizontalBlock"],.st-key-chips div[role="group"]{justify-content:center}
 .aa-zahl{font-size:40px;font-weight:700;line-height:1}
 .aa-karten-titel{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;color:#F5F6F8}
-.aa-s-zeile{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid #2A2F3B;font-size:16px;line-height:1.35;color:#F5F6F8}
+.aa-s-zeile{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(255,255,255,0.10);font-size:16px;line-height:1.35;color:#F5F6F8}
 .aa-s-zeile .leise{display:block;color:#B4BAC4;font-size:14px;margin-top:2px}
 .aa-s-zeile .aa-punkt{margin-top:6px}
 .aa-punkt{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
 .aa-tag{font-size:15px;font-weight:700;color:#D3D7DE;padding-bottom:6px}
 .aa-tag.heute{color:#67E8F9}
-.aa-chip{display:block;padding:8px 10px;margin-top:6px;border-radius:10px;background:#1A1D24;border:1px solid #2A2F3B;
+.aa-chip{display:block;padding:8px 10px;margin-top:6px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.10);
   font-size:14px;line-height:1.35;color:#F5F6F8}
 .aa-msg{font-size:17px;line-height:1.55}
 .st-key-frage-leiste [data-testid="InputInstructions"]{display:none}

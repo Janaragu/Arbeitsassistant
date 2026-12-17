@@ -3,7 +3,7 @@ stil.py – gemeinsames Aussehen aller Seiten, Design «Glas dunkel»
 
 Fast schwarzer Grund mit farbigen Lichtflächen (Rot, Blau, Violett), darüber halbtransparente
 Glaskarten mit Unschärfe. Alles lokal: CSS hier im Modul, Icons als eingebaute Material-Icons
-bzw. kleine Inline-SVGs, Schrift Segoe UI (in Windows enthalten). Keine CDNs, keine Google Fonts.
+bzw. kleine Inline-SVGs, Schrift Manrope (lokal in static/fonts, Ersatz Segoe UI). Keine CDNs, keine Google Fonts.
 
 Glaskarten: stil.karte() – ein Streamlit-Container mit Schlüssel «glas…», den das CSS erkennt.
 """
@@ -49,10 +49,11 @@ FARBEN = {
 }
 PUNKT = {"rot": "#F87171", "orange": "#FBBF24", "gruen": "#4ADE80", "grau": "#6B7280", "blau": "#8FB0FF"}
 
+# Stil A «Glas» (Design S1): Milchglas mit heller Lichtkante oben, Hintergrund schimmert durch
 GLAS = ("background: rgba(255,255,255,0.07) !important;"
-        "backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);"
-        "border: 1px solid rgba(255,255,255,0.14) !important; border-radius: 18px !important;"
-        "box-shadow: 0 8px 32px rgba(0,0,0,0.35);")
+        "backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);"
+        "border: 1px solid rgba(255,255,255,0.16) !important; border-radius: 20px !important;"
+        "box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 10px 30px rgba(0,0,0,0.35);")
 
 CSS = f"""
 /* ---------- Grund mit Lichtflächen ---------- */
