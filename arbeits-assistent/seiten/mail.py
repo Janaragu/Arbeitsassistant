@@ -170,7 +170,7 @@ if laden:
             else:
                 e["quelle"] = f"Regeln ({grund})"
             # vorläufig speichern (die KI ersetzt die offenen Aufgaben später)
-            pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"])
+            pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"))
             e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
             einordnung[m.id] = e
     dauer["Text lesen und Regeln"] = round(time.time() - start, 2)
@@ -273,7 +273,7 @@ def mail_karte(m, e, auftrag):
                 if st.button("Mit KI einordnen", key=f"ki_{k}", icon=":material/smart_toy:"):
                     with st.spinner("Lokale KI ordnet ein …"):
                         neu = mail_logik.einordnen(m, mail_logik.verlauf_fuer_ki(m))
-                    pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"])
+                    pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"))
                     neu["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
                     zustand["einordnung"][m.id] = neu
                     st.rerun()

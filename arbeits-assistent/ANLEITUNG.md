@@ -44,6 +44,31 @@ Desktop «Arbeits-Assistent» mit eigenem Icon; ein Doppelklick startet das Tool
 startet minimiert (unten in der Taskleiste). Per Rechtsklick → «An Taskleiste anheften» geht es auch in
 die Taskleiste. Wurde der Ordner verschoben, das Skript nochmals ausführen.
 
+## Startseite mit Assistent
+
+Links ist das Menü, in Gruppen: Tagesgeschäft (Mails, Was steht an), Werkzeuge (Preisliste umwandeln,
+Preislisten vergleichen, Artikel eröffnen, Präsentation erstellen, Dokumente fragen) und Einstellungen.
+Neue Werkzeuge kommen einfach unter «Werkzeuge» dazu.
+
+In der Mitte der Startseite ist der Assistent (die leuchtende Kugel). In die Leiste «Frag mich etwas»
+schreibst du, was du willst, oder klickst einen der Knöpfe darunter. Der Assistent führt Schritt für
+Schritt durch:
+
+- «Erstelle eine PowerPoint» → fragt nach der Excel → fragt nach der Vorlage (eure PowerPoint-Vorlage
+  hochladen, die gespeicherte nehmen oder ohne) → fertige Präsentation zum Herunterladen. Eine
+  Jahresgespräch-Excel wird wie bisher verarbeitet, jede andere Tabelle kommt als Tabellen-Folien ins
+  Design der Vorlage. Eine hochgeladene Vorlage kann für nächstes Mal gespeichert werden (Ordner `vorlagen/`).
+- «Preisliste umwandeln» → PDF oder Excel schicken → bereinigte Excel. Mit Spalten-Prüfung und KI geht es
+  genauer auf der Seite «Preisliste umwandeln».
+- «Preislisten vergleichen» → alte, dann neue Liste → Vergleich als Excel.
+- «Artikel eröffnen» → Datenblatt schicken → technische Daten als Tabelle.
+- «Was ist heute dringend?», «Was ist für Ben offen?» → Antwort aus «Was steht an».
+- «Erinnere mich: Muster an Meier senden» → neue Aufgabe in «Was steht an».
+- Fragen zu Mails und zu deinen Dokumenten beantwortet der Assistent wie im Chat.
+
+Darunter siehst du, was heute fällig ist, bei welchen Mails du dran bist, welche Mails seit mehr als zwei
+Tagen auf eine Antwort warten (zum Nachfassen) und alle Fristen dieser Woche.
+
 ## Ablauf Preislisten
 
 1. PDF hochladen.

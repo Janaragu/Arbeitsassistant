@@ -37,7 +37,7 @@ GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Fr
 QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
-              ("mails", "absender_adresse", "TEXT"))
+              ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"))
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -193,15 +193,15 @@ def mail_bekannt(mail_id):
     return dict(z) if z else None
 
 
-def mail_speichern(mail, kategorie, prio, aufgaben):
+def mail_speichern(mail, kategorie, prio, aufgaben, wer=None):
     """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail."""
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
         adresse = (getattr(mail, "absender_adresse", "") or "")[:160]
         con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
-                    "store_id, absender_adresse) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "store_id, absender_adresse, wer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
-                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse))
+                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse, wer))
         # von Hand gesetzte PMs und Kacheln der bisherigen offenen Aufgaben behalten
         bisher = {z["text"]: (z["pm"], z["bereich"]) for z in con.execute(
             "SELECT text, pm, bereich FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))}
@@ -286,3 +286,12 @@ def export_csv(aufgaben):
     schreiber.writeheader()
     schreiber.writerows(aufgaben)
     return "﻿" + puffer.getvalue()          # BOM, damit Excel die Umlaute richtig zeigt
+
+
+def warten_auf_antwort(tage=2, anzahl=6):
+    """Mails, bei denen andere dran sind (z.B. Lieferant soll antworten) und die älter als «tage» sind."""
+    grenze = (dt.datetime.now() - dt.timedelta(days=tage)).isoformat(timespec="minutes")
+    with closing(_verbindung()) as con:
+        return [dict(z) for z in con.execute(
+            "SELECT id, betreff, absender, datum, kategorie, store_id FROM mails WHERE wer='andere' AND datum<=? "
+            "ORDER BY datum LIMIT ?", (grenze, anzahl))]

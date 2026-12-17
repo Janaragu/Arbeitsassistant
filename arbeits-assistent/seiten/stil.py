@@ -38,6 +38,7 @@ SVG = {
                 'M3.5 18l1.5 1.5 2.5-2.5"/>',
     "gelerntes": '<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',
     "wissen": '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7M8 11h5"/>',
+    "uhr": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "ki": '<rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>',
 }
 # Akzentfarben der Kacheln: (Hintergrund, Strich)
@@ -58,21 +59,18 @@ CSS = f"""
 .stApp {{
   background-color: #0B0D12;
   background-image:
-    radial-gradient(520px circle at 4% 0%, rgba(200,16,46,0.42), transparent 70%),
+    radial-gradient(520px circle at 4% 0%, rgba(8,145,178,0.30), transparent 70%),
     radial-gradient(480px circle at 100% 38%, rgba(43,79,214,0.36), transparent 70%),
     radial-gradient(420px circle at 45% 105%, rgba(124,58,237,0.28), transparent 70%);
   background-attachment: fixed;
 }}
-[data-testid="stMainBlockContainer"] {{ max-width: 1200px; padding-top: 5.5rem; padding-bottom: 3rem; }}
+[data-testid="stMainBlockContainer"] {{ max-width: 1200px; padding-top: 2.5rem; padding-bottom: 3rem; }}
 .stApp, .stApp p, .stApp li, .stApp label {{ letter-spacing: 0; }}
 h1 {{ letter-spacing: -0.02em; }}
 [data-testid="stCaptionContainer"], .stApp small {{ color: #A9AEB8 !important; }}
 
-/* ---------- Kopfzeile mit Pillen-Navigation ---------- */
-[data-testid="stHeader"] {{
-  margin: 12px 20px 0; height: auto; min-height: 60px; width: auto; left: 0; right: 0;
-  {GLAS}
-}}
+/* ---------- Kopfzeile: unsichtbar (Menü ist links) ---------- */
+[data-testid="stHeader"] {{ background: transparent !important; }}
 [data-testid="stTopNavLink"], [data-testid="stTopNavSection"] > div {{
   border-radius: 999px !important; padding: 6px 14px !important;
 }}
@@ -114,9 +112,17 @@ h1 {{ letter-spacing: -0.02em; }}
   background: rgba(255,255,255,0.05) !important; border-color: rgba(255,255,255,0.14) !important;
 }}
 [data-testid="stBaseButton-primary"] {{
-  background: #C8102E !important; border: none !important; box-shadow: 0 4px 16px rgba(200,16,46,0.55);
+  background: linear-gradient(135deg, #0891B2, #1D4ED8) !important; color: #FFFFFF !important; border: none !important;
+  box-shadow: 0 4px 18px rgba(34,211,238,0.35); font-weight: 600 !important;
 }}
-[data-testid="stBaseButton-primary"]:hover {{ background: #DC1F3D !important; }}
+[data-testid="stBaseButton-primary"]:hover {{ background: linear-gradient(135deg, #06B6D4, #2563EB) !important; }}
+/* Menü links: gross und gut lesbar */
+[data-testid="stSidebarNav"] a span {{ font-size: 17px !important; }}
+[data-testid="stSidebarNav"] a {{ padding-top: 6px !important; padding-bottom: 6px !important; }}
+[data-testid="stSidebarNavLink"][aria-current="page"] {{ background: rgba(34,211,238,0.12) !important;
+  box-shadow: inset 4px 0 0 #22D3EE; }}
+[data-testid="stSidebarNavLink"][aria-current="page"] span {{ color: #67E8F9 !important; font-weight: 700 !important; }}
+[data-testid="stNavSectionHeader"] {{ font-size: 13px !important; letter-spacing: .06em; text-transform: uppercase; }}
 [data-testid="stBaseButton-secondary"] {{
   background: rgba(255,255,255,0.06) !important; border: 1px solid rgba(255,255,255,0.16) !important;
 }}

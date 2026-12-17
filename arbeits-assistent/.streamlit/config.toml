@@ -16,11 +16,11 @@ toolbarMode = "minimal"
 # Schrift: Segoe UI ist in Windows enthalten (kein Download, keine Google Fonts).
 [theme]
 base = "dark"
-primaryColor = "#C8102E"
+primaryColor = "#22D3EE"
 backgroundColor = "#0B0D12"
 secondaryBackgroundColor = "#161922"
 textColor = "#F2F3F5"
-linkColor = "#FF8A94"
+linkColor = "#67E8F9"
 borderColor = "#2A2F3A"
 font = "Segoe UI, system-ui, sans-serif"
 headingFont = "Segoe UI, system-ui, sans-serif"
