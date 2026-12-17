@@ -131,6 +131,10 @@ if heute_faellig:
             f"{'Sache ist' if len(heute_faellig) == 1 else 'Dinge sind'} heute dringend</b> – frag mich einfach.")
 else:
     satz = "Heute ist nichts dringend. Frag mich etwas oder wähle unten, was du tun möchtest."
+import hintergrund
+_hg = hintergrund.status_text()
+if _hg:
+    satz += f'<br><span style="font-size:0.8em;opacity:.65">Mails automatisch: {html.escape(_hg)}</span>'
 denkt = " denkt" if zustand.get("arbeitet") else ""
 st.html(CSS + kugel_html().replace('class="orb"', f'class="orb{denkt}"', 1)
         + f'<h1 class="aa-start-gruss">{gruss}{", " + html.escape(name) if name else ""}</h1>'

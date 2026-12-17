@@ -118,6 +118,21 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 4. Excel mit den Blättern Übersicht, Preisänderungen, Neu, Weggefallen und «Zu ändern» (was im System
    angepasst werden muss).
 
+## Mails automatisch prüfen (im Hintergrund)
+
+Auf der Seite «Mails» oben «Mails automatisch prüfen» einschalten. Solange das Tool läuft, schaut der Assistent
+dann selbst in dein Postfach – Standard: beim Start und danach alle 3 Stunden zwischen 7 und 17 Uhr
+(7, 10, 13, 16 Uhr, Montag bis Freitag). Takt und Uhrzeiten lassen sich dort ändern, «Jetzt prüfen» startet
+sofort einen Durchgang.
+
+Pro neuer Mail: Anhänge lesen und zusammenfassen, Mail einordnen (die Anhänge fliessen mit ein), Aufgaben
+anlegen. Bei dringenden Mails, bei denen du dran bist, kommt unten rechts eine Windows-Meldung. Öffnest du
+danach die Mail, sind die Anhänge schon ausgewertet. Gesendet wird nie etwas. Anhänge und ihre
+Zusammenfassungen bleiben nur im Arbeitsspeicher; gespeichert wird wie bisher nur die Einordnung.
+
+Damit das Tool beim Anmelden von selbst startet: Windows-Taste + R, `shell:startup` eingeben, Enter, und die
+Desktop-Verknüpfung «Arbeits-Assistent» in den geöffneten Ordner kopieren.
+
 ## Mail-Assistent und «Was steht an»
 
 1. Quelle **Outlook** (klassisches Outlook, über COM, nichts geht ins Internet) oder **Dateien** (.eml, .msg, .txt).

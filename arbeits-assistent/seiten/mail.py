@@ -17,6 +17,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import hintergrund
 import ki
 import lernen
 import mail_arbeit
@@ -89,9 +90,46 @@ def _team_einstellung():
 
 
 # -----------------------------------------------------------------------------
-#  Quelle wählen
+#  Automatisch im Hintergrund
 # -----------------------------------------------------------------------------
 outlook_da = mail_quelle.outlook_vorhanden()
+if outlook_da:
+    hg = hintergrund.einstellungen()
+    with stil.karte("mail-auto"):
+        a1, a2 = st.columns([3, 2], vertical_alignment="center")
+        an = a1.toggle("Mails automatisch prüfen", value=hg["an"],
+                       help="Solange das Tool läuft, schaut der Assistent selbst in dein Postfach: neue Mails "
+                            "einordnen, Anhänge lesen und zusammenfassen, Aufgaben anlegen. Bei dringenden Mails "
+                            "kommt unten rechts eine Meldung. Gesendet wird nie etwas.")
+        if an != hg["an"]:
+            hg = hintergrund.einstellungen_setzen(an=an)
+        if hg["an"]:
+            stunden = {"jede Stunde": 60, "alle 2 Stunden": 120, "alle 3 Stunden": 180, "alle 4 Stunden": 240}
+            aktuell = next((k for k, v in stunden.items() if v == hg["minuten"]), "alle 3 Stunden")
+            b1, b2, b3 = st.columns([2, 3, 2], vertical_alignment="bottom")
+            takt = b1.selectbox("Wie oft", list(stunden), index=list(stunden).index(aktuell))
+            von, bis = b2.select_slider("Zwischen (Uhr)", options=list(range(6, 21)), value=(hg["von"], hg["bis"]))
+            meldungen = b3.toggle("Meldung bei dringenden Mails", value=hg["meldungen"])
+            if (stunden[takt], von, bis, meldungen) != (hg["minuten"], hg["von"], hg["bis"], hg["meldungen"]):
+                hintergrund.einstellungen_setzen(minuten=stunden[takt], von=von, bis=bis, meldungen=meldungen)
+            d = hintergrund.dienst()
+            s1, s2 = st.columns([4, 1], vertical_alignment="center")
+            s1.caption(hintergrund.status_text() or "")
+            if s2.button("Jetzt prüfen", icon=":material/sync:", disabled=bool(d and d.laeuft)) and d:
+                d.jetzt_pruefen()
+                st.toast("Ich schaue jetzt nach – das läuft im Hintergrund.", icon=":material/sync:")
+            if d and d.fehler:
+                st.warning(f"Letzte Prüfung hat nicht geklappt: {d.fehler}", icon=":material/warning:")
+            if d and d.neu:
+                with st.expander(f"Zuletzt automatisch eingeordnet ({len(d.neu)})"):
+                    for x in d.neu[:10]:
+                        anh = f" · :material/attach_file: {', '.join(x['anhaenge'])}" if x["anhaenge"] else ""
+                        st.markdown(f"{x['zeit']:%H:%M} · **{x['betreff'] or '(ohne Betreff)'}** · "
+                                    f":gray[{x['absender']} · {x['kategorie']} · {x['prio']}]{anh}")
+
+# -----------------------------------------------------------------------------
+#  Quelle wählen
+# -----------------------------------------------------------------------------
 with stil.karte("mail-quelle"):
     quelle = st.segmented_control("Quelle", ["Outlook", "Dateien"], default="Outlook" if outlook_da else "Dateien",
                                   disabled=not outlook_da,
@@ -341,6 +379,10 @@ def mail_karte(m, e, auftrag):
                 st.markdown("**Anhänge**")
                 analysen = zustand.setdefault("anhaenge", {}).get(m.id)
                 if analysen is None:
+                    analysen = hintergrund.anhaenge(m.id)            # schon automatisch ausgewertet?
+                    if analysen is not None:
+                        zustand["anhaenge"][m.id] = analysen
+                if analysen is None:
                     if st.button("Anhänge lesen und auswerten", icon=":material/attach_file:", key=f"anh_{k}"):
                         with st.spinner("Anhänge werden gelesen und ausgewertet …"):
                             try:
@@ -444,7 +486,8 @@ def mail_karte(m, e, auftrag):
                 with st.spinner("Die KI liest den Verlauf und schreibt Vorschläge (grosses Modell, kann dauern) …"):
                     try:
                         verlauf = mail_logik.verlauf_fuer_ki(m)          # Texte hier lesen (Outlook-Thread)
-                        anh_text = anhang.fuer_ki(zustand.get("anhaenge", {}).get(m.id) or [])
+                        anh_text = anhang.fuer_ki(zustand.get("anhaenge", {}).get(m.id)
+                                                  or hintergrund.anhaenge(m.id) or [])
                         if anh_text:
                             verlauf += "\n\n" + anh_text                  # ausgewertete Anhänge mitgeben
                         try:

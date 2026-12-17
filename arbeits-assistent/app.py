@@ -8,6 +8,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import hintergrund
 from seiten import chat_fenster, ki_leiste, stil
 
 ORDNER = Path(__file__).resolve().parent
@@ -15,6 +16,10 @@ st.set_page_config(page_title="Arbeits-Assistent", page_icon=str(ORDNER / "asset
                    layout="wide", initial_sidebar_state="expanded")
 stil.einrichten()          # Design «Glas dunkel» (CSS lokal) laden
 st.logo(str(ORDNER / "assets" / "logo.svg"), size="large", icon_image=str(ORDNER / "assets" / "logo_icon.svg"))
+
+# Mails im Hintergrund prüfen (falls eingeschaltet) – läuft einmal pro Prozess, auch ohne offene Mail-Seite
+if hintergrund.einstellungen()["an"]:
+    hintergrund.starten()
 
 # Menü links, in Gruppen. Neue Werkzeuge kommen einfach in «Werkzeuge» dazu.
 I = stil.ICONS
