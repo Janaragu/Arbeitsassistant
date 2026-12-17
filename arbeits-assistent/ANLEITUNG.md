@@ -150,6 +150,11 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
    «Weiterleiten» drücken: Outlook öffnet das passende Fenster, dein Text steht oben, Signatur und Verlauf
    darunter. **Gesendet wird erst, wenn du in Outlook selbst auf «Senden» drückst.** «Als Entwurf» legt die
    Antwort still im Ordner «Entwürfe» ab. Deine Änderungen am Text merkt sich das Tool als Schreibstil.
+   **Schreiben wie:** Hier wählst du, in wessen Stil die Vorschläge klingen sollen. «Wie ich» nimmt deine
+   gesendeten Mails (bevorzugt an dieselbe Person oder zum selben Thema) als Vorbild. «Wie Ben …» nimmt die Mails,
+   die dieser PM dir geschrieben hat – praktisch, wenn du in seinem Namen antwortest. Die KI übernimmt Anrede,
+   Gruss, Ton und typische Formulierungen, nicht den Inhalt. Die Vorbild-Mails werden nur für diese eine Anfrage
+   gelesen und nirgends gespeichert. «Neutral» schreibt ohne Vorbild.
 8. Auf **Was steht an** hat jeder PM eine eigene Spalte. Darin gibt es eine quadratische Kachel je Kategorie
    (Mails beantworten, Artikel eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung,
    Präsentation, Aufträge, Eigene) – aber nur, wenn dort etwas offen ist. Die Zahl an der Ecke zeigt, wie

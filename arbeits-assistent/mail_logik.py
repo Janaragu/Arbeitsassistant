@@ -396,7 +396,21 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
 ARTEN = ("antworten", "allen_antworten", "weiterleiten")
 
 
-def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis=""):
+def stil_beispiele(texte, anzahl=3, laenge=650):
+    """Echte Mails als Stil-Vorbild: nur der neue Teil (ohne zitierten Verlauf), gekürzt, keine Einzeiler."""
+    beispiele = []
+    for t in texte:
+        neu, _ = teilen(t or "")
+        neu = re.sub(r"\n{3,}", "\n\n", neu).strip()
+        if len(neu) < 30:              # auch kurze Mails zeigen den Stil (z.B. knappe PM-Aufträge)
+            continue
+        beispiele.append(neu[:laenge] + ("…" if len(neu) > laenge else ""))
+        if len(beispiele) >= anzahl:
+            break
+    return beispiele
+
+
+def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis="", stil_texte=None, stil_name=""):
     """2–3 Antwort-Vorschläge mit Blick auf den ganzen Verlauf (nur Text, nie gesendet).
 
     Jeder Vorschlag: {art: antworten|allen_antworten|weiterleiten, titel, an, text}.
@@ -404,6 +418,12 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis=""):
     Rückgabe: (vorschlaege, ki_info). Wirft KiNichtVerfuegbar."""
     beispiele = lernen.antwort_beispiele(kategorie)
     stil = "\n\n".join(f"Beispiel ({b['kategorie']}, Betreff «{b['betreff']}»):\n{b['entwurf']}" for b in beispiele)
+    echte = stil_beispiele(stil_texte or [])
+    if echte:
+        wer = stil_name or "ich"
+        stil = (f"So schreibt {wer} wirklich (echte Mails). Übernimm Ton, Anrede, Satzlänge, Direktheit und typische "
+                f"Formulierungen – den Inhalt NICHT kopieren:\n\n"
+                + "\n\n---\n\n".join(echte) + (f"\n\nWeitere Beispiele:\n{stil}" if stil else ""))
     schema = {"type": "object", "properties": {"vorschlaege": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
         "type": "object", "properties": {
             "art": {"enum": list(ARTEN)},
@@ -419,11 +439,14 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis=""):
         "oder – nur wenn die Sache eigentlich jemand anderen betrifft – weiterleiten (dann in «an» an wen, z.B. den "
         "zuständigen PM, und im Text eine kurze Notiz an diese Person). Keine Standardfloskeln, sondern konkret auf "
         "den Inhalt eingehen; offene Angaben als [Platzhalter]. Nichts erfinden, nichts versprechen, was nicht im "
-        "Verlauf oder in meinem Hinweis steht. Schweizer Rechtschreibung (ss statt ß). Anrede wie im Verlauf (Sie/Du); "
-        "Grussformel «Freundliche Grüsse», ohne Namen. «titel» = 1–3 Wörter, was der Vorschlag macht. "
+        "Verlauf oder in meinem Hinweis steht. Schweizer Rechtschreibung (ss statt ß). "
+        + ("Anrede (Sie/Du) wie im Verlauf; Begrüssung, Grussformel und Ton wie in den Stil-Vorbildern unten. "
+           if echte else "Anrede wie im Verlauf (Sie/Du); Grussformel «Freundliche Grüsse», ohne Namen. ")
+        + "«titel» = 1–3 Wörter, was der Vorschlag macht. "
         "«allen_antworten» nur, wenn weitere Personen beteiligt sind und informiert sein sollten.\n"
         + (f"\nHinweis von mir: {hinweis}\n" if hinweis else "")
-        + (f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
+        + (f"\n{stil}\n" if echte else
+           f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
         + f"\nBetreff: {mail.betreff}\n\n{verlauf}"
     )
     erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",

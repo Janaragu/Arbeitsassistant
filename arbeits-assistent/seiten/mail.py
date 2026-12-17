@@ -51,6 +51,32 @@ def _schluessel(mail_id):
     return hashlib.md5(mail_id.encode()).hexdigest()[:12]
 
 
+STIL_ICH = "Wie ich (meine gesendeten Mails)"
+STIL_NEUTRAL = "Neutral"
+
+
+def stil_optionen():
+    return [STIL_ICH] + [f"Wie {p['name']} (seine/ihre Mails an mich)" for p in pendenzen.pms()] + [STIL_NEUTRAL]
+
+
+def stil_texte(wahl, mail):
+    """Echte Mails als Stil-Vorbild holen (im Seiten-Thread, liest Outlook). Rückgabe (texte, name).
+    Es wird nichts gespeichert – die Texte gehen nur in diese eine Anfrage an die lokale KI."""
+    if wahl == STIL_ICH and mail.quelle == "outlook":
+        gesendet = [g for g in mail_quelle.outlook().gesendete(60) if not g["weiterleitung"]]
+        nachname = (mail.absender or "").split()[-1].lower() if mail.absender else ""
+        # zuerst Mails an dieselbe Person oder zum selben Thema, dann die neusten
+        gesendet.sort(key=lambda g: (not (nachname and nachname in g["an"].lower()),
+                                     g["thema"] != getattr(mail, "thema", None)))
+        return [mail_quelle.gesendet_text(g) for g in gesendet[:8]], "ich"
+    for p in pendenzen.pms():
+        if wahl.startswith(f"Wie {p['name']} "):
+            vom_pm = [x for liste in zustand["bereiche"].values() for x in liste
+                      if x.id != mail.id and pendenzen._passt(x.absender, p)]
+            return [x.text for x in vom_pm[:8]], p["name"]
+    return [], ""
+
+
 def _team_einstellung():
     try:
         return json.loads(lernen.wert("team_postfach") or "{}")
@@ -311,7 +337,15 @@ def mail_karte(m, e, auftrag):
             st.caption("Die KI liest den ganzen Verlauf und schlägt passende Antworten vor. Ein Klick öffnet das "
                        "Antwort- oder Weiterleiten-Fenster in Outlook – gesendet wird erst, wenn du dort auf "
                        "«Senden» drückst.")
-            h1, h2 = st.columns([3, 1], vertical_alignment="bottom")
+            optionen = stil_optionen()
+            gemerkt = lernen.wert("stil_wahl")
+            h0, h1, h2 = st.columns([2, 2, 1], vertical_alignment="bottom")
+            stil_wahl = h0.selectbox("Schreiben wie", optionen, key=f"stil_{k}",
+                                     index=optionen.index(gemerkt) if gemerkt in optionen else 0,
+                                     help="Die KI schaut sich echte Mails an und übernimmt Ton, Anrede und typische "
+                                          "Formulierungen – z.B. wie dein PM schreibt, wenn du für ihn antwortest.")
+            if stil_wahl != gemerkt:
+                lernen.wert_setzen("stil_wahl", stil_wahl)
             hinweis = h1.text_input("Hinweis an die KI (optional)", key=f"hinweis_{k}",
                                     placeholder="z.B. Teillieferung ja, Rest im Januar")
             if h2.button("Antworten vorschlagen", type="primary", icon=":material/auto_awesome:", key=f"vorschlag_{k}",
@@ -319,7 +353,13 @@ def mail_karte(m, e, auftrag):
                 with st.spinner("Die KI liest den Verlauf und schreibt Vorschläge (grosses Modell, kann dauern) …"):
                     try:
                         verlauf = mail_logik.verlauf_fuer_ki(m)          # Texte hier lesen (Outlook-Thread)
-                        liste, info = mail_logik.antwort_vorschlaege(m, kat, verlauf, hinweis)
+                        try:
+                            vorbilder, stil_name = stil_texte(stil_wahl, m)
+                        except Exception:  # noqa: BLE001 – ohne Vorbilder weiter
+                            vorbilder, stil_name = [], ""
+                        liste, info = mail_logik.antwort_vorschlaege(m, kat, verlauf, hinweis, vorbilder, stil_name)
+                        info = dict(info or {}, stil=f"{len(mail_logik.stil_beispiele(vorbilder))} Vorbild-Mails"
+                                    if vorbilder else "")
                         zustand["entwuerfe"][m.id] = {"liste": liste, "info": info}
                         for i, v in enumerate(liste):
                             st.session_state[f"text_{k}_{i}"] = v["text"]
@@ -331,7 +371,8 @@ def mail_karte(m, e, auftrag):
                         st.error(f"Keine Vorschläge möglich: {f}", icon=":material/error:")
             entwurf = zustand["entwuerfe"].get(m.id)
             if entwurf and entwurf.get("liste"):
-                st.caption(f":material/smart_toy: {ki_leiste.info_text(entwurf['info'])}")
+                st.caption(f":material/smart_toy: {ki_leiste.info_text(entwurf['info'])}"
+                           + (f" · Stil aus {entwurf['info']['stil']}" if entwurf["info"].get("stil") else ""))
                 ART_TEXT = {"antworten": ("Antworten", ":material/reply:"),
                             "allen_antworten": ("Allen antworten", ":material/reply_all:"),
                             "weiterleiten": ("Weiterleiten", ":material/forward:")}
