@@ -64,6 +64,8 @@ Schritt durch:
 - «Artikel eröffnen» → Datenblatt schicken → technische Daten als Tabelle.
 - «Was ist heute dringend?», «Was ist für Ben offen?» → Antwort aus «Was steht an».
 - «Erinnere mich: Muster an Meier senden» → neue Aufgabe in «Was steht an».
+- «Was habe ich heute im Kalender?», «Termine morgen», «Meetings diese Woche» → Termine aus Outlook.
+  «Was hat Ben morgen im Kalender?» geht, wenn Ben seinen Kalender in Outlook für dich freigegeben hat.
 - Fragen zu Mails und zu deinen Dokumenten beantwortet der Assistent wie im Chat.
 
 Darunter siehst du, was heute fällig ist, bei welchen Mails du dran bist, welche Mails seit mehr als zwei
@@ -155,6 +157,13 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
    die dieser PM dir geschrieben hat – praktisch, wenn du in seinem Namen antwortest. Die KI übernimmt Anrede,
    Gruss, Ton und typische Formulierungen, nicht den Inhalt. Die Vorbild-Mails werden nur für diese eine Anfrage
    gelesen und nirgends gespeichert. «Neutral» schreibt ohne Vorbild.
+   **Anhänge:** «Anhänge lesen und auswerten» liest PDF, Excel/CSV, Word und PowerPoint der Mail. Pro Anhang
+   siehst du eine kurze Zusammenfassung mit den wichtigsten Fakten (Preise, Fristen, Konditionen). Eine
+   Preisliste wird erkannt (Anzahl Artikel, Währung) und lässt sich direkt als Excel umwandeln. Unter «Frage zu
+   diesem Anhang» stellst du Fragen dazu, z.B. «Bis wann gilt das Angebot?». «Zu Dokumenten fragen hinzufügen»
+   legt den Anhang im Wissens-Ordner ab – danach können alle Fragen dazu stellen, auch über die Startseite.
+   Die ausgewerteten Anhänge fliessen auch in die Antwort-Vorschläge ein. Ohne diesen Knopf wird nichts
+   gespeichert.
 8. Auf **Was steht an** hat jeder PM eine eigene Spalte. Darin gibt es eine quadratische Kachel je Kategorie
    (Mails beantworten, Artikel eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung,
    Präsentation, Aufträge, Eigene) – aber nur, wenn dort etwas offen ist. Die Zahl an der Ecke zeigt, wie

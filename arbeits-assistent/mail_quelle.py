@@ -165,7 +165,7 @@ def _text_lesen(entry_id, store_id):
 
 
 class OutlookQuelle:
-    POSTEINGANG, GESENDET = 6, 5
+    POSTEINGANG, GESENDET, KALENDER = 6, 5, 9
     OL_MAIL = 43             # olMail
 
     def __init__(self):
@@ -551,9 +551,42 @@ class OutlookQuelle:
         antwort.Save()                    # nur speichern – niemals .Send()
         return antwort.Subject
 
-    def antwort_fenster(self, entry_id, text, art="antworten", store_id="", an="", betreff=None, datum=None):
-        """Öffnet in Outlook ein Antwort-, Allen-antworten- oder Weiterleiten-Fenster mit dem Text oben drin.
-        Die Signatur und der Verlauf bleiben darunter. Gesendet wird NICHTS – das macht man selbst in Outlook."""
+    def termine(self, von=None, tage=1, person=None, max_anzahl=200):
+        """Kalendertermine von `von` (Standard: heute 00:00) über `tage` Tage, Serien eingeschlossen.
+        Mit `person` (Name oder Adresse): freigegebener Kalender dieser Person – braucht ihre Freigabe in Outlook.
+        Rückgabe: [{start, ende, betreff, ort, ganztag, organisator, absage}], nach Beginn sortiert."""
+        von = von or dt.datetime.combine(dt.date.today(), dt.time())
+        bis = von + dt.timedelta(days=tage)
+        ordner = self._standardordner(adresse=person, art=self.KALENDER) if person else \
+            self.ns.GetDefaultFolder(self.KALENDER)
+        items = ordner.Items
+        items.IncludeRecurrences = True                   # Serientermine einzeln liefern
+        items.Sort("[Start]")
+        gefiltert = None
+        for fmt in ("%d.%m.%Y %H:%M", "%m/%d/%Y %I:%M %p"):  # Outlook will das Datum im Format der Spracheinstellung
+            try:
+                gefiltert = items.Restrict(f"[Start] < '{bis.strftime(fmt)}' AND [End] > '{von.strftime(fmt)}'")
+                break
+            except Exception:  # noqa: BLE001
+                continue
+        quelle = gefiltert if gefiltert is not None else items
+        liste = []
+        for i, t in enumerate(quelle):
+            if i >= max_anzahl:
+                break
+            start, ende = _zeit(t.Start), _zeit(t.End)
+            if not start or start >= bis or (ende and ende <= von):
+                if start and start >= bis and gefiltert is None:
+                    break                                  # ohne Filter: sortiert, also fertig
+                continue
+            liste.append({"start": start, "ende": ende, "betreff": t.Subject or "(ohne Titel)",
+                          "ort": getattr(t, "Location", "") or "", "ganztag": bool(getattr(t, "AllDayEvent", False)),
+                          "organisator": getattr(t, "Organizer", "") or "",
+                          "absage": (t.Subject or "").lower().startswith(("abgesagt", "canceled", "cancelled"))})
+        return sorted(liste, key=lambda x: x["start"])
+
+    def _item_sicher(self, entry_id, store_id="", betreff=None, datum=None):
+        """Mail über die ID holen; passt sie nicht (verschoben), über Betreff und Datum suchen."""
         item = None
         try:
             item = self._item(entry_id, store_id)
@@ -565,6 +598,34 @@ class OutlookQuelle:
             item = self._suchen(betreff, datum, store_id)
         if item is None:
             raise RuntimeError("Mail in Outlook nicht gefunden (verschoben oder gelöscht?)")
+        return item
+
+    def anhaenge(self, entry_id, store_id="", betreff=None, datum=None, max_mb=25):
+        """Anhänge einer Mail als [(name, bytes)]. Eingebettete Bilder (Logos in Signaturen) und eingebettete
+        Mails werden übersprungen. Die Dateien liegen nur kurz in einem temporären Ordner."""
+        import tempfile
+        item = self._item_sicher(entry_id, store_id, betreff, datum)
+        liste = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(1, item.Attachments.Count + 1):
+                a = item.Attachments.Item(i)
+                name = a.FileName or f"Anhang {i}"
+                if getattr(a, "Type", 1) != 1:                       # 1 = normale Datei
+                    continue
+                if Path(name).suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".bmp") and a.Size < 60_000:
+                    continue                                            # Logos und Signatur-Bilder
+                if a.Size > max_mb * 1e6:
+                    liste.append((name, None))
+                    continue
+                pfad = Path(tmp) / f"{i}_{Path(name).name}"
+                a.SaveAsFile(str(pfad))
+                liste.append((name, pfad.read_bytes()))
+        return liste
+
+    def antwort_fenster(self, entry_id, text, art="antworten", store_id="", an="", betreff=None, datum=None):
+        """Öffnet in Outlook ein Antwort-, Allen-antworten- oder Weiterleiten-Fenster mit dem Text oben drin.
+        Die Signatur und der Verlauf bleiben darunter. Gesendet wird NICHTS – das macht man selbst in Outlook."""
+        item = self._item_sicher(entry_id, store_id, betreff, datum)
         neu = {"allen_antworten": item.ReplyAll, "weiterleiten": item.Forward}.get(art, item.Reply)()
         if art == "weiterleiten" and an:
             neu.To = an

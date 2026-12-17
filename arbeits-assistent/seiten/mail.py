@@ -13,6 +13,7 @@ Gespeichert wird nur Mail-ID, Betreff, Absender, Datum, Einordnung und Aufgaben 
 import hashlib
 import json
 import time
+from pathlib import Path
 
 import streamlit as st
 
@@ -20,7 +21,10 @@ import ki
 import lernen
 import mail_arbeit
 import mail_logik
+import anhang
+import assistent
 import mail_quelle
+import wissen
 import pendenzen
 from seiten import ki_leiste, stil
 
@@ -332,6 +336,93 @@ def mail_karte(m, e, auftrag):
                     e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
                     st.rerun()
 
+            # Anhänge: lesen, zusammenfassen, Preislisten erkennen, Fragen beantworten
+            if m.quelle == "outlook":
+                st.markdown("**Anhänge**")
+                analysen = zustand.setdefault("anhaenge", {}).get(m.id)
+                if analysen is None:
+                    if st.button("Anhänge lesen und auswerten", icon=":material/attach_file:", key=f"anh_{k}"):
+                        with st.spinner("Anhänge werden gelesen und ausgewertet …"):
+                            try:
+                                dateien = mail_quelle.outlook().anhaenge(m.id, m.store_id, m.betreff, m.datum)
+                            except Exception as f:  # noqa: BLE001 – Outlook-Fehler verständlich zeigen
+                                st.error(f"Anhänge konnten nicht gelesen werden: {f}", icon=":material/error:")
+                                dateien = None
+                        if dateien is not None:
+                            erg = []
+                            for name, inhalt in dateien:
+                                if inhalt is None:
+                                    erg.append({"name": name, "fehler": "Zu gross – bitte direkt in Outlook öffnen."})
+                                    continue
+                                with st.spinner(f"Werte {name} aus …"):
+                                    a = anhang.analysieren(name, inhalt, betreff=m.betreff)
+                                a["inhalt"] = inhalt              # nur in dieser Sitzung, für Excel/Wissen
+                                erg.append(a)
+                            zustand["anhaenge"][m.id] = erg
+                            st.rerun()
+                elif not analysen:
+                    st.caption("Diese Mail hat keine Anhänge (Logos in der Signatur zählen nicht).")
+                else:
+                    for i, a in enumerate(analysen):
+                        with st.container(border=True):
+                            if a.get("fehler"):
+                                st.markdown(f":material/description: **{a['name']}**  \n:gray[{a['fehler']}]")
+                                continue
+                            umfang = (f"{a['seiten']} Seite(n)" if not a.get("tabellen") else
+                                      " · ".join(f"{b['blatt']}: {b['zeilen']} Zeilen" for b in a["tabellen"][:3]))
+                            st.markdown(f":material/description: **{a['name']}** · :blue-badge[{a['art']}] "
+                                        f":gray[{umfang} · {a['groesse_kb']} KB]")
+                            st.markdown(a["zusammenfassung"])
+                            if a.get("wichtig"):
+                                st.markdown("\n".join(f"- {w}" for w in a["wichtig"]))
+                            if a.get("tabellen"):
+                                for b in a["tabellen"][:3]:
+                                    if b["spalten"]:
+                                        st.caption(f"{b['blatt']} – Spalten: {', '.join(b['spalten'])}")
+                            p = a.get("preisliste")
+                            if p:
+                                st.success(f"Preisliste erkannt: **{p['artikel']} Artikel** ({p['waehrung']})"
+                                           + (f", {p['hinweise']} zum Prüfen" if p["hinweise"] else ""),
+                                           icon=":material/sell:")
+                            b1, b2 = st.columns(2)
+                            if p:
+                                if "excel" not in a:
+                                    if b1.button("Als Excel umwandeln", icon=":material/table_view:",
+                                                 key=f"anh_xl_{k}_{i}", width="stretch"):
+                                        with st.spinner("Preisliste wird umgewandelt …"):
+                                            a["excel"] = assistent.preisliste(a["name"], a["inhalt"])[0]
+                                        st.rerun()
+                                else:
+                                    b1.download_button("Excel herunterladen", a["excel"], width="stretch",
+                                                       file_name=Path(a["name"]).stem + "_bereinigt.xlsx",
+                                                       icon=":material/download:", key=f"anh_dl_{k}_{i}",
+                                                       mime="application/vnd.openxmlformats-officedocument."
+                                                            "spreadsheetml.sheet")
+                            if b2.button("Zu «Dokumente fragen» hinzufügen", icon=":material/menu_book:",
+                                         key=f"anh_wissen_{k}_{i}", width="stretch",
+                                         help="Speichert den Anhang im Wissens-Ordner auf diesem Laptop. Danach "
+                                              "können alle Fragen dazu gestellt werden, auch über die Startseite."):
+                                wissen.datei_speichern(a["name"], a["inhalt"])
+                                if not (st.session_state.get("wissen_auftrag") and
+                                        st.session_state["wissen_auftrag"].laeuft):
+                                    st.session_state["wissen_auftrag"] = wissen.EinleseAuftrag().starten()
+                                st.toast("Wird eingelesen – danach kannst du überall Fragen dazu stellen.",
+                                         icon=":material/menu_book:")
+                            frage = st.text_input("Frage zu diesem Anhang", key=f"anh_frage_{k}_{i}",
+                                                  placeholder="z.B. Welche Preise haben sich geändert? Bis wann gilt das Angebot?")
+                            if frage and st.button("Fragen", icon=":material/auto_awesome:", key=f"anh_q_{k}_{i}"):
+                                with st.spinner("Die KI liest den Anhang …"):
+                                    try:
+                                        antwort, _ = ki.json_anfrage(
+                                            "wissen_antwort", wissen.SYSTEM,
+                                            f"Auszüge:\n\n[1] Quelle: {a['name']}\n{a['text'][:5000]}\n\nFrage: {frage}",
+                                            wissen.SCHEMA_ANTWORT)
+                                        a.setdefault("antworten", []).append((frage, antwort.get("antwort", "")))
+                                    except ki.KiNichtVerfuegbar as f:
+                                        st.error(f"Die KI ist gerade nicht verfügbar: {f}", icon=":material/error:")
+                            for fr, an_ in a.get("antworten", [])[-3:]:
+                                st.markdown(f"**{fr}**  \n{an_}")
+
             # Antwort-Vorschläge: KI liest den ganzen Verlauf, Klick öffnet das Fenster in Outlook
             st.markdown("**Antwort-Vorschläge**")
             st.caption("Die KI liest den ganzen Verlauf und schlägt passende Antworten vor. Ein Klick öffnet das "
@@ -353,6 +444,9 @@ def mail_karte(m, e, auftrag):
                 with st.spinner("Die KI liest den Verlauf und schreibt Vorschläge (grosses Modell, kann dauern) …"):
                     try:
                         verlauf = mail_logik.verlauf_fuer_ki(m)          # Texte hier lesen (Outlook-Thread)
+                        anh_text = anhang.fuer_ki(zustand.get("anhaenge", {}).get(m.id) or [])
+                        if anh_text:
+                            verlauf += "\n\n" + anh_text                  # ausgewertete Anhänge mitgeben
                         try:
                             vorbilder, stil_name = stil_texte(stil_wahl, m)
                         except Exception:  # noqa: BLE001 – ohne Vorbilder weiter

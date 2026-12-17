@@ -28,11 +28,13 @@ WERKZEUGE = {
                 "muster": r"artikel.*(eröffn|anleg|erfass)|(eröffn|anleg).*artikel|datenblatt|technische daten"},
     "trends": {"name": "Trends", "seite": None, "muster": r"\btrends?\b|bestseller|meistverkauft|neue produkte"},
     "aufgaben": {"name": "Was steht an", "seite": "seiten/aufgaben.py", "muster": ""},
+    "kalender": {"name": "Kalender", "seite": None,
+                 "muster": r"kalender|termin|meeting|sitzung|besprechung|agenda"},
     "aufgabe_neu": {"name": "Neue Aufgabe", "seite": "seiten/aufgaben.py",
                     "muster": r"^(erinnere mich|neue aufgabe|aufgabe:|notier|merk dir)"},
 }
 # Reihenfolge wichtig: «Preislisten vergleichen» vor «Preisliste», «Artikel aus Datenblatt» vor allem anderen
-REIHENFOLGE = ("aufgabe_neu", "vergleich", "praesentation", "artikel", "preisliste", "trends", "aufgaben")
+REIHENFOLGE = ("aufgabe_neu", "kalender", "vergleich", "praesentation", "artikel", "preisliste", "trends", "aufgaben")
 AUFGABEN_MUSTER = r"dringend|was steht an|aufgabe|\boffen\b|zu tun|erledigen|fällig|faellig|frist|überfällig"
 
 SCHRITTE = {
@@ -56,6 +58,58 @@ def erkennen(text):
         elif re.search(WERKZEUGE[key]["muster"], t):
             return key
     return None
+
+
+WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+def kalender_zeitraum(frage, heute=None):
+    """(von, tage, text) aus der Frage: heute / morgen / übermorgen / diese Woche / nächste Woche / Wochentag."""
+    import datetime as dt
+    t = frage.lower()
+    heute = heute or dt.date.today()
+    tag0 = dt.datetime.combine(heute, dt.time())
+    if "nächste woche" in t or "naechste woche" in t:
+        montag = tag0 + dt.timedelta(days=7 - heute.weekday())
+        return montag, 5, "nächste Woche"
+    if "woche" in t:
+        montag = tag0 - dt.timedelta(days=heute.weekday())
+        return max(montag, tag0), 5 - min(heute.weekday(), 4), "diese Woche"
+    if "übermorgen" in t or "uebermorgen" in t:
+        return tag0 + dt.timedelta(days=2), 1, "übermorgen"
+    if "morgen" in t:
+        return tag0 + dt.timedelta(days=1), 1, "morgen"
+    for i, name in enumerate(WOCHENTAGE):
+        if name.lower() in t:
+            abstand = (i - heute.weekday()) % 7
+            return tag0 + dt.timedelta(days=abstand), 1, f"am {name}"
+    return tag0, 1, "heute"
+
+
+def kalender_antwort(frage, termine_holen, pms):
+    """Antwort auf «Was habe ich heute im Kalender?» oder «Welche Termine hat Ben morgen?».
+    termine_holen(von, tage, person) liefert die Termine (Outlook)."""
+    t = frage.lower()
+    pm = next((p for p in pms if any(w.lower() in t for w in [p["name"], p["name"].split()[0], *p.get("kurz", [])]
+                                     if len(w) >= 2)), None)
+    von, tage, wann = kalender_zeitraum(frage)
+    try:
+        termine = termine_holen(von, tage, pm["name"] if pm else None)
+    except Exception as fehler:  # noqa: BLE001 – Outlook fehlt oder keine Freigabe
+        if pm:
+            return (f"Auf den Kalender von {pm['name']} habe ich keinen Zugriff. {pm['name'].split()[0]} müsste ihn "
+                    "in Outlook für dich freigeben (Kalender › Freigeben › mindestens «Alle Details»).")
+        return f"Ich komme gerade nicht an den Outlook-Kalender ({fehler})."
+    wer = f"{pm['name']} hat" if pm else "Du hast"
+    termine = [x for x in termine if not x["absage"]]
+    if not termine:
+        return f"{wer} {wann} keine Termine im Kalender."
+    zeilen = []
+    for x in termine[:12]:
+        tag = f"{WOCHENTAGE[x['start'].weekday()][:2]} " if tage > 1 else ""
+        zeit = "ganztägig" if x["ganztag"] else f"{x['start']:%H:%M}–{x['ende']:%H:%M}" if x["ende"] else f"{x['start']:%H:%M}"
+        zeilen.append(f"- {tag}{zeit} · **{x['betreff']}**" + (f" · {x['ort']}" if x["ort"] else ""))
+    return f"{wer} {wann} **{len(termine)} Termin{'e' if len(termine) != 1 else ''}**:\n\n" + "\n".join(zeilen)
 
 
 def aufgaben_antwort(frage, offen, pms):

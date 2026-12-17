@@ -37,6 +37,7 @@ AUFGABEN = {
     "text_aus_pdf": ("Artikel aus PDF-Text lesen", "gross"),
     "datenblatt": ("Datenblatt auswerten", "gross"),
     "wissen_antwort": ("Wissen: Frage zu Dokumenten", "gross"),
+    "anhang_zusammenfassen": ("Mail-Anhang zusammenfassen", "klein"),
 }
 
 # Einbettungsmodell für die Suche in eigenen Dokumenten (mehrsprachig, gut für Deutsch); optional
@@ -49,7 +50,8 @@ GRENZEN = {
     "mail_zusammenfassen": {"num_ctx": 3072, "num_predict": 300},
     "chat_verstehen": {"num_ctx": 2048, "num_predict": 200},
     "wissen_antwort": {"num_ctx": 4096, "num_predict": 500},
-    "antwort_entwurf": {"num_ctx": 6144, "num_predict": 1000},   # ganzer Verlauf + bis zu 3 Vorschläge      # 6 Auszüge à ~1000 Zeichen + Antwort
+    "antwort_entwurf": {"num_ctx": 6144, "num_predict": 1000},
+    "anhang_zusammenfassen": {"num_ctx": 4096, "num_predict": 400},   # ganzer Verlauf + bis zu 3 Vorschläge      # 6 Auszüge à ~1000 Zeichen + Antwort
 }
 
 # Zeitlimit pro Modellgrösse (Sekunden). Erster Aufruf lädt das Modell (ohne Grafikkarte langsam).

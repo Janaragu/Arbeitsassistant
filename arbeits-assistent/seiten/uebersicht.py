@@ -26,8 +26,8 @@ ORDNER = Path(__file__).resolve().parent.parent
 VORLAGEN = ORDNER / "vorlagen"
 WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 PM_FARBEN = ("#FF8AB0", "#7FA8FF", "#F5B56B", "#4ADE80", "#C4B5FD", "#7DD3FC")
-CHIPS = ("Was ist heute dringend?", "Erstelle eine PowerPoint", "Preisliste umwandeln", "Artikel eröffnen",
-         "Preislisten vergleichen")
+CHIPS = ("Was ist heute dringend?", "Was habe ich heute im Kalender?", "Erstelle eine PowerPoint",
+         "Preisliste umwandeln", "Artikel eröffnen", "Preislisten vergleichen")
 
 
 # -----------------------------------------------------------------------------
@@ -155,6 +155,12 @@ def frage_stellen(frage):
     if key == "trends":
         zustand["verlauf"].append(("ki", "Der Trend-Radar ist noch in Arbeit. Sobald er fertig ist, zeige ich dir "
                                          "hier die neuen Produkt-Ideen für jeden PM."))
+    elif key == "kalender":
+        def termine_holen(von, tage, person):
+            import mail_quelle
+            return mail_quelle.outlook().termine(von, tage, person)
+        with st.spinner("Ich schaue in den Kalender …"):
+            zustand["verlauf"].append(("ki", assistent.kalender_antwort(frage, termine_holen, pendenzen.pms())))
     elif key == "aufgaben":
         zustand["verlauf"].append(("ki", assistent.aufgaben_antwort(frage, offen, pendenzen.pms())))
     elif key == "aufgabe_neu":
