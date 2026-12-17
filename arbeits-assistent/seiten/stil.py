@@ -158,16 +158,22 @@ h1 {{ letter-spacing: -0.02em; }}
 }}
 [data-testid="stBaseButton-primary"]:hover {{ background: linear-gradient(135deg, #06B6D4, #2563EB) !important; }}
 /* Menü links: gross und gut lesbar */
-[data-testid="stSidebarNav"] a span {{ font-size: 17px !important; }}
+[data-testid="stSidebarNav"] a span {{ font-size: 16px !important; }}
 [data-testid="stSidebarNav"] a {{ padding-top: 6px !important; padding-bottom: 6px !important; }}
 [data-testid="stSidebarNavLink"][aria-current="page"] {{ background: rgba(34,211,238,0.12) !important;
   box-shadow: inset 4px 0 0 #22D3EE; }}
-[data-testid="stSidebarNavLink"][aria-current="page"] span {{ color: #67E8F9 !important; font-weight: 700 !important; }}
+[data-testid="stSidebarNavLink"][aria-current="page"] span {{ color: #67E8F9 !important; font-weight: 600 !important; }}
 [data-testid="stNavSectionHeader"] {{ font-size: 13px !important; letter-spacing: .06em; text-transform: uppercase; }}
 /* Menü: jedes Werkzeug mit eigenem, farbigem Symbol in einem Feld */
-[data-testid="stSidebarNavLink"] {{ gap: 12px !important; align-items: center !important; }}
+[data-testid="stSidebarNavLink"] {{ gap: 10px !important; align-items: center !important; padding-left: 9px !important; padding-right: 6px !important;
+  border-radius: 12px !important; }}
+/* Streamlit gibt dem Symbol nur 16 px – das Feld ist 36 px breit, sonst ragt es links heraus */
+[data-testid="stSidebarNavLink"] span:has(> [data-testid="stIconMaterial"]),
+[data-testid="stSidebarNavLink"] span:has(> span > [data-testid="stIconMaterial"]) {{
+  width: 36px !important; min-width: 36px !important; height: 36px !important; flex: none !important;
+  display: inline-flex !important; align-items: center; justify-content: center; }}
 [data-testid="stSidebarNavLink"] [data-testid="stIconMaterial"] {{
-  width: 36px; height: 36px; min-width: 36px; margin-right: 12px; border-radius: 10px; display: inline-flex !important;
+  width: 36px; height: 36px; min-width: 36px; margin: 0 !important; border-radius: 10px; display: inline-flex !important;
   align-items: center; justify-content: center; font-size: 22px !important;
   color: #67E8F9 !important; background: rgba(34,211,238,0.13) !important; }}
 [data-testid="stSidebarNavLink"][href$="/mail"] [data-testid="stIconMaterial"] {{ color: #7FA8FF !important; background: #7FA8FF22 !important; }}
