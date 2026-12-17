@@ -18,6 +18,7 @@ import email
 import email.policy
 import email.utils
 import functools
+import html
 import re
 import threading
 import time
@@ -549,6 +550,40 @@ class OutlookQuelle:
         antwort.Body = text.rstrip() + "\n\n" + (antwort.Body or "")
         antwort.Save()                    # nur speichern – niemals .Send()
         return antwort.Subject
+
+    def antwort_fenster(self, entry_id, text, art="antworten", store_id="", an="", betreff=None, datum=None):
+        """Öffnet in Outlook ein Antwort-, Allen-antworten- oder Weiterleiten-Fenster mit dem Text oben drin.
+        Die Signatur und der Verlauf bleiben darunter. Gesendet wird NICHTS – das macht man selbst in Outlook."""
+        item = None
+        try:
+            item = self._item(entry_id, store_id)
+            if betreff is not None and (item.Subject or "") != betreff:
+                item = None
+        except Exception:  # noqa: BLE001 – ID ungültig (z.B. Mail verschoben)
+            item = None
+        if item is None and betreff is not None:
+            item = self._suchen(betreff, datum, store_id)
+        if item is None:
+            raise RuntimeError("Mail in Outlook nicht gefunden (verschoben oder gelöscht?)")
+        neu = {"allen_antworten": item.ReplyAll, "weiterleiten": item.Forward}.get(art, item.Reply)()
+        if art == "weiterleiten" and an:
+            neu.To = an
+            try:
+                neu.Recipients.ResolveAll()          # Name -> Adresse aus dem Adressbuch, wenn eindeutig
+            except Exception:  # noqa: BLE001
+                pass
+        neu.Display()                                 # erst anzeigen: dann fügt Outlook die Signatur ein
+        absaetze = "".join(f"<p style=\"margin:0 0 10px\">{html.escape(z).replace(chr(10), '<br>')}</p>"
+                           for z in re.split(r"\n\s*\n", text.strip()))
+        block = f'<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt">{absaetze}</div>'
+        alt = neu.HTMLBody or ""
+        treffer = re.search(r"<body[^>]*>", alt, re.IGNORECASE)
+        neu.HTMLBody = alt[:treffer.end()] + block + alt[treffer.end():] if treffer else block + alt
+        try:
+            neu.GetInspector.Activate()               # Fenster nach vorne
+        except Exception:  # noqa: BLE001
+            pass
+        return neu.Subject
 
     def msg_lesen(self, pfad):
         item = self.ns.OpenSharedItem(str(Path(pfad).resolve()))

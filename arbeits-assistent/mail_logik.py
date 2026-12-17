@@ -393,6 +393,52 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
     return ohne_kopien((erg.get("antwort") or "").replace("ß", "ss").strip(), mail.text), info
 
 
+ARTEN = ("antworten", "allen_antworten", "weiterleiten")
+
+
+def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis=""):
+    """2–3 Antwort-Vorschläge mit Blick auf den ganzen Verlauf (nur Text, nie gesendet).
+
+    Jeder Vorschlag: {art: antworten|allen_antworten|weiterleiten, titel, an, text}.
+    «weiterleiten» nur, wenn die Mail eigentlich zu jemand anderem gehört (z.B. zum PM oder zur Logistik).
+    Rückgabe: (vorschlaege, ki_info). Wirft KiNichtVerfuegbar."""
+    beispiele = lernen.antwort_beispiele(kategorie)
+    stil = "\n\n".join(f"Beispiel ({b['kategorie']}, Betreff «{b['betreff']}»):\n{b['entwurf']}" for b in beispiele)
+    schema = {"type": "object", "properties": {"vorschlaege": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
+        "type": "object", "properties": {
+            "art": {"enum": list(ARTEN)},
+            "titel": {"type": "string"},
+            "an": {"type": "string"},
+            "text": {"type": "string"}},
+        "required": ["art", "titel", "text"]}}}, "required": ["vorschlaege"]}
+    verlauf = verlauf or (f"NEUESTE NACHRICHT von {mail.absender}:\n" + (text_fuer_ki(mail.text, 2200) or mail.text[:2200]))
+    prompt = (
+        "Ich bin Product Manager Assistant (Licht & Haustechnik) und muss auf diese Mail reagieren. Lies den GANZEN "
+        "Verlauf und verstehe, worum es geht, was schon besprochen wurde und was jetzt von mir erwartet wird.\n"
+        "Schlage 2 bis 3 unterschiedliche, sinnvolle Reaktionen vor, z.B. zusagen/bestätigen, eine gezielte Rückfrage, "
+        "oder – nur wenn die Sache eigentlich jemand anderen betrifft – weiterleiten (dann in «an» an wen, z.B. den "
+        "zuständigen PM, und im Text eine kurze Notiz an diese Person). Keine Standardfloskeln, sondern konkret auf "
+        "den Inhalt eingehen; offene Angaben als [Platzhalter]. Nichts erfinden, nichts versprechen, was nicht im "
+        "Verlauf oder in meinem Hinweis steht. Schweizer Rechtschreibung (ss statt ß). Anrede wie im Verlauf (Sie/Du); "
+        "Grussformel «Freundliche Grüsse», ohne Namen. «titel» = 1–3 Wörter, was der Vorschlag macht. "
+        "«allen_antworten» nur, wenn weitere Personen beteiligt sind und informiert sein sollten.\n"
+        + (f"\nHinweis von mir: {hinweis}\n" if hinweis else "")
+        + (f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
+        + f"\nBetreff: {mail.betreff}\n\n{verlauf}"
+    )
+    erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",
+                                                                  "Du entwirfst Antworten auf Geschäftsmails."),
+                                prompt, schema)
+    vorschlaege = []
+    for v in (erg.get("vorschlaege") or [])[:3]:
+        text = ohne_kopien((v.get("text") or "").replace("ß", "ss").strip(), mail.text)
+        if text:
+            vorschlaege.append({"art": v.get("art") if v.get("art") in ARTEN else "antworten",
+                                "titel": (v.get("titel") or "Vorschlag").strip()[:40],
+                                "an": (v.get("an") or "").strip()[:80], "text": text})
+    return vorschlaege, info
+
+
 def _saetze(text):
     return [s for s in re.split(r"(?<=[.!?])\s+|\n", text) if s.strip()]
 

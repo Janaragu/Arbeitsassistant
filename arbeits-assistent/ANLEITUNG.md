@@ -143,9 +143,13 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
    Antwortet eine Kollegin aus ihrem eigenen Postfach (nicht aus dem Team-Postfach), sieht das Tool das nicht.
 5. **Klick auf den Betreff** öffnet die Mail direkt in Outlook.
 6. Korrigierst du Kategorie/Priorität oder löschst eine Aufgabe, merkt sich das Tool das als Beispiel.
-7. **Antwortentwurf:** optional Hinweis eingeben, «Entwurf erstellen», bearbeiten, «Als Entwurf in Outlook
-   speichern». Er liegt dann im Ordner Entwürfe; **gesendet wird nie automatisch**. Deine Änderungen
-   werden als Stilvorlage für spätere Entwürfe gemerkt.
+7. **Antwort-Vorschläge:** In der aufgeklappten Mail «Antworten vorschlagen» drücken (optional vorher einen
+   Hinweis eingeben, z.B. «Teillieferung ja, Rest im Januar»). Die KI liest den ganzen Verlauf – frühere Mails,
+   deine und die Antworten des Teams – und schlägt 2–3 passende Reaktionen vor, z.B. «Bestätigen», «Rückfrage»
+   oder «An PM weiterleiten». Text bei Bedarf anpassen, dann «In Outlook: Antworten», «Allen antworten» oder
+   «Weiterleiten» drücken: Outlook öffnet das passende Fenster, dein Text steht oben, Signatur und Verlauf
+   darunter. **Gesendet wird erst, wenn du in Outlook selbst auf «Senden» drückst.** «Als Entwurf» legt die
+   Antwort still im Ordner «Entwürfe» ab. Deine Änderungen am Text merkt sich das Tool als Schreibstil.
 8. Auf **Was steht an** hat jeder PM eine eigene Spalte. Darin gibt es eine quadratische Kachel je Kategorie
    (Mails beantworten, Artikel eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung,
    Präsentation, Aufträge, Eigene) – aber nur, wenn dort etwas offen ist. Die Zahl an der Ecke zeigt, wie

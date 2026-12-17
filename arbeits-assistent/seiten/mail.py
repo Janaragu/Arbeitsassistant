@@ -306,38 +306,74 @@ def mail_karte(m, e, auftrag):
                     e["aufgaben"] = pendenzen.aufgaben_der_mail(m.id)
                     st.rerun()
 
-            # Antwortentwurf
-            st.markdown("**Antwortentwurf**")
-            hinweis = st.text_input("Hinweis für den Entwurf (optional)", key=f"hinweis_{k}",
+            # Antwort-Vorschläge: KI liest den ganzen Verlauf, Klick öffnet das Fenster in Outlook
+            st.markdown("**Antwort-Vorschläge**")
+            st.caption("Die KI liest den ganzen Verlauf und schlägt passende Antworten vor. Ein Klick öffnet das "
+                       "Antwort- oder Weiterleiten-Fenster in Outlook – gesendet wird erst, wenn du dort auf "
+                       "«Senden» drückst.")
+            h1, h2 = st.columns([3, 1], vertical_alignment="bottom")
+            hinweis = h1.text_input("Hinweis an die KI (optional)", key=f"hinweis_{k}",
                                     placeholder="z.B. Teillieferung ja, Rest im Januar")
-            if st.button("Entwurf erstellen", icon=":material/edit_note:", key=f"entwurf_{k}"):
-                with st.spinner("Lokale KI schreibt den Entwurf (grosses Modell, kann dauern) …"):
+            if h2.button("Antworten vorschlagen", type="primary", icon=":material/auto_awesome:", key=f"vorschlag_{k}",
+                         width="stretch"):
+                with st.spinner("Die KI liest den Verlauf und schreibt Vorschläge (grosses Modell, kann dauern) …"):
                     try:
-                        text, info = mail_logik.antwort_entwurf(m, kat, hinweis)
-                        zustand["entwuerfe"][m.id] = {"ki": text, "info": info}
-                        st.session_state[f"text_{k}"] = text
+                        verlauf = mail_logik.verlauf_fuer_ki(m)          # Texte hier lesen (Outlook-Thread)
+                        liste, info = mail_logik.antwort_vorschlaege(m, kat, verlauf, hinweis)
+                        zustand["entwuerfe"][m.id] = {"liste": liste, "info": info}
+                        for i, v in enumerate(liste):
+                            st.session_state[f"text_{k}_{i}"] = v["text"]
+                            st.session_state[f"an_{k}_{i}"] = v["an"]
+                        if not liste:
+                            st.warning("Die KI hat keinen brauchbaren Vorschlag geliefert. Mit einem Hinweis nochmals "
+                                       "versuchen.", icon=":material/info:")
                     except ki.KiNichtVerfuegbar as f:
-                        st.error(f"Kein Entwurf möglich: {f}", icon=":material/error:")
+                        st.error(f"Keine Vorschläge möglich: {f}", icon=":material/error:")
             entwurf = zustand["entwuerfe"].get(m.id)
-            if entwurf:
+            if entwurf and entwurf.get("liste"):
                 st.caption(f":material/smart_toy: {ki_leiste.info_text(entwurf['info'])}")
-                endfassung = st.text_area("Entwurf bearbeiten", key=f"text_{k}", height=220)
-                if m.quelle == "outlook":
-                    if st.button("Als Entwurf in Outlook speichern", type="primary", icon=":material/drafts:",
-                                 key=f"speichern_{k}", help="Wird im Ordner «Entwürfe» abgelegt, nicht gesendet."):
-                        try:
-                            mail_quelle.outlook().entwurf_anlegen(m.id, endfassung, m.store_id)
-                            gelernt = lernen.antwort_merken(m.betreff, kat, entwurf["ki"], endfassung)
-                            st.success("Entwurf in Outlook gespeichert (nicht gesendet)."
-                                       + (" Deine Änderungen werden als Stil gemerkt." if gelernt else ""),
-                                       icon=":material/drafts:")
-                        except Exception as f:  # noqa: BLE001
-                            st.error(f"Entwurf konnte nicht gespeichert werden: {f}", icon=":material/error:")
-                else:
-                    st.caption("Diese Mail stammt aus einer Datei: Entwurf hier kopieren.")
-                    if st.button("Fassung als Stil merken", icon=":material/school:", key=f"stil_{k}"):
-                        gemerkt = lernen.antwort_merken(m.betreff, kat, entwurf["ki"], endfassung)
-                        st.toast("Gemerkt" if gemerkt else "Unverändert – nichts zu lernen", icon=":material/school:")
+                ART_TEXT = {"antworten": ("Antworten", ":material/reply:"),
+                            "allen_antworten": ("Allen antworten", ":material/reply_all:"),
+                            "weiterleiten": ("Weiterleiten", ":material/forward:")}
+                for i, v in enumerate(entwurf["liste"]):
+                    with st.container(border=True):
+                        st.markdown(f"**{i + 1}. {v['titel']}** · :gray[{ART_TEXT[v['art']][0]}"
+                                    + (f" an {v['an']}" if v["art"] == "weiterleiten" and v["an"] else "") + "]")
+                        endfassung = st.text_area("Text bearbeiten", key=f"text_{k}_{i}", height=180,
+                                                  label_visibility="collapsed")
+                        if m.quelle != "outlook":
+                            st.caption("Diese Mail stammt aus einer Datei: Text hier kopieren.")
+                            continue
+                        an = ""
+                        if v["art"] == "weiterleiten":
+                            an = st.text_input("Weiterleiten an", key=f"an_{k}_{i}",
+                                               placeholder="Name oder Mail-Adresse")
+                        knoepfe = st.columns(4)
+                        reihenfolge = [v["art"]] + [a for a in ART_TEXT if a != v["art"]]
+                        for spalte, art in zip(knoepfe, reihenfolge):
+                            name, icon = ART_TEXT[art]
+                            if spalte.button(f"In Outlook: {name}" if art == v["art"] else name, icon=icon,
+                                             type="primary" if art == v["art"] else "secondary",
+                                             key=f"fenster_{k}_{i}_{art}", width="stretch"):
+                                try:
+                                    mail_quelle.outlook().antwort_fenster(m.id, endfassung, art, m.store_id,
+                                                                          an if art == "weiterleiten" else "",
+                                                                          m.betreff, m.datum)
+                                    gelernt = lernen.antwort_merken(m.betreff, kat, v["text"], endfassung)
+                                    st.toast("In Outlook geöffnet – prüfen und dort selbst senden."
+                                             + (" Deine Änderungen werden als Stil gemerkt." if gelernt else ""),
+                                             icon=":material/open_in_new:")
+                                except Exception as f:  # noqa: BLE001 – Outlook-Fehler verständlich zeigen
+                                    st.error(f"Outlook-Fenster konnte nicht geöffnet werden: {f}",
+                                             icon=":material/error:")
+                        if knoepfe[3].button("Als Entwurf", icon=":material/drafts:", key=f"speichern_{k}_{i}",
+                                             width="stretch", help="Still im Ordner «Entwürfe» ablegen, ohne Fenster"):
+                            try:
+                                mail_quelle.outlook().entwurf_anlegen(m.id, endfassung, m.store_id)
+                                lernen.antwort_merken(m.betreff, kat, v["text"], endfassung)
+                                st.toast("Entwurf in Outlook gespeichert (nicht gesendet).", icon=":material/drafts:")
+                            except Exception as f:  # noqa: BLE001
+                                st.error(f"Entwurf konnte nicht gespeichert werden: {f}", icon=":material/error:")
 
 
 # -----------------------------------------------------------------------------
