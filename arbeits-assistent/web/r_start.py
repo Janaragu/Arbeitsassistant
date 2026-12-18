@@ -1,0 +1,489 @@
+"""
+web/r_start.py – Start, Aufgaben («Was steht an»), PMs, Zuständigkeiten, KI, Gelerntes, Hintergrund,
+Assistent («Frag mich etwas») und Chat.
+"""
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+
+from fastapi import APIRouter, Body, File, Form, UploadFile
+
+import assistent
+import chat
+import hintergrund
+import ki
+import lernen
+import mail_quelle
+import pendenzen
+import zustaendigkeit
+from web.gemeinsam import (AUFTRAEGE, DATEIEN, DOWNLOADS, PPTX, XLSX, datei_antwort, download_merken, fehler,
+                           im_outlook_thread, outlook, sauber)
+
+router = APIRouter(prefix="/api")
+ORDNER = Path(__file__).resolve().parent.parent
+VORLAGEN = ORDNER / "vorlagen"
+PM_FARBEN = ("#FF8A94", "#8FB0FF", "#F5B56B", "#6EE7A0", "#C4B5FD", "#7DD3FC", "#F9A8D4")
+EINSTELLUNGEN_ERLAUBT = ("eigene_firma", "name")
+
+
+def ki_info_text(info):
+    if not info:
+        return ""
+    if "fehler" in info:
+        return f"Regeln statt KI: {info['fehler']}"
+    return f"{info.get('modell', '')} · {info.get('sekunden', 0):.0f} s · {info.get('hinweis', '')}"
+
+
+def pm_farben():
+    return {p["name"]: PM_FARBEN[i % len(PM_FARBEN)] for i, p in enumerate(pendenzen.pms())}
+
+
+# -----------------------------------------------------------------------------
+#  Allgemein: Downloads, Aufträge, Outlook öffnen
+# -----------------------------------------------------------------------------
+@router.get("/download/{token}")
+def download(token: str):
+    d = DOWNLOADS.get(token)
+    return datei_antwort(d["inhalt"], d["name"], d["mime"])
+
+
+@router.get("/auftrag/{auftrag_id}")
+def auftrag_stand(auftrag_id: str):
+    return AUFTRAEGE.get(auftrag_id).json()
+
+
+@router.post("/auftrag/{auftrag_id}/abbrechen")
+def auftrag_abbrechen(auftrag_id: str):
+    AUFTRAEGE.get(auftrag_id).abbruch = True
+    return {"ok": True}
+
+
+@router.post("/outlook/oeffnen")
+def mail_in_outlook(d: dict = Body(...)):
+    if not mail_quelle.outlook_vorhanden():
+        fehler("Outlook ist auf diesem Rechner nicht verfügbar.")
+    try:
+        outlook("mail_oeffnen", d["mail_id"], d.get("store_id") or "", d.get("betreff"), d.get("datum"))
+    except Exception as f:  # noqa: BLE001
+        fehler(f"Konnte die Mail nicht öffnen: {f}")
+    return {"ok": True}
+
+
+@router.get("/app")
+def app_info():
+    """Was die Oberfläche beim Start braucht."""
+    return {"name": lernen.wert("name").strip(), "outlook": mail_quelle.outlook_vorhanden(),
+            "pms": pendenzen.pms(), "pm_farben": pm_farben()}
+
+
+# -----------------------------------------------------------------------------
+#  Start
+# -----------------------------------------------------------------------------
+@router.get("/start")
+def start():
+    offen = pendenzen.offene_aufgaben()
+    heute = dt.date.today()
+    montag = heute - dt.timedelta(days=heute.weekday())
+    heute_faellig = [a for a in offen if a["gruppe"] in ("Überfällig", "Heute")]
+    pro_mail = {}
+    for a in offen:
+        if a.get("mail_id"):
+            pro_mail.setdefault(a["mail_id"], []).append(a)
+    mails_dran = []
+    for mid, liste in pro_mail.items():
+        if liste[0].get("quelle") == "mail":
+            mails_dran.append({**liste[0], "anzahl": len(liste)})
+    woche = []
+    for i in range(5):
+        tag = montag + dt.timedelta(days=i)
+        gruppen = {}
+        for a in offen:
+            if a.get("frist") == tag.isoformat():
+                gruppen.setdefault(a.get("mail_id") or f"a{a['id']}", []).append(a)
+        woche.append({"datum": tag.isoformat(), "heute": tag == heute,
+                      "eintraege": [{**liste[0], "anzahl": len(liste)} for liste in gruppen.values()]})
+    return sauber({"name": lernen.wert("name").strip(), "heute_faellig": heute_faellig,
+                   "ueberfaellig": sum(1 for a in offen if a["gruppe"] == "Überfällig"),
+                   "mails_dran": mails_dran, "warten": pendenzen.warten_auf_antwort(), "woche": woche,
+                   "pm_farben": pm_farben(), "hintergrund": hintergrund.status_text(), "offen": len(offen)})
+
+
+# -----------------------------------------------------------------------------
+#  Aufgaben
+# -----------------------------------------------------------------------------
+@router.get("/aufgaben")
+def aufgaben():
+    return sauber({"aufgaben": pendenzen.offene_aufgaben(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+                   "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
+                   "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
+                   "outlook": mail_quelle.outlook_vorhanden()})
+
+
+@router.get("/aufgaben/der_mail")
+def aufgaben_der_mail(mail_id: str):
+    return sauber(pendenzen.aufgaben_der_mail(mail_id))
+
+
+@router.post("/aufgaben")
+def aufgabe_neu(d: dict = Body(...)):
+    text = (d.get("text") or "").strip()
+    if not text:
+        fehler("Bitte einen Text eingeben.")
+    pendenzen.aufgabe_neu(text, d.get("frist") or None, d.get("pm") or None, bereich=d.get("kachel") or None)
+    return {"ok": True}
+
+
+@router.post("/aufgaben/{aufgabe_id}/erledigt")
+def aufgabe_erledigt(aufgabe_id: int, d: dict = Body(default={})):
+    pendenzen.aufgabe_erledigt(aufgabe_id, d.get("erledigt", True))
+    return {"ok": True}
+
+
+@router.post("/aufgaben/{aufgabe_id}/pm")
+def aufgabe_pm(aufgabe_id: int, d: dict = Body(...)):
+    pendenzen.aufgabe_pm_setzen(aufgabe_id, d.get("pm") or None, lernen_von=d.get("lernen_von") or None)
+    return {"ok": True}
+
+
+@router.post("/aufgaben/{aufgabe_id}/kachel")
+def aufgabe_kachel(aufgabe_id: int, d: dict = Body(...)):
+    pendenzen.aufgabe_bereich_setzen(aufgabe_id, d["kachel"])
+    return {"ok": True}
+
+
+@router.delete("/aufgaben/{aufgabe_id}")
+def aufgabe_loeschen(aufgabe_id: int):
+    pendenzen.aufgabe_loeschen(aufgabe_id)
+    return {"ok": True}
+
+
+@router.get("/aufgaben/export")
+def aufgaben_export(format: str = "json", quellen: str = ""):
+    gewaehlt = set(quellen.split(",")) if quellen else set(pendenzen.QUELLEN)
+    liste = [a for a in pendenzen.offene_aufgaben() if a["quelle"] in gewaehlt]
+    if format == "csv":
+        return datei_antwort(pendenzen.export_csv(liste), "aufgaben.csv", "text/csv")
+    return datei_antwort(pendenzen.export_json(liste), "aufgaben.json", "application/json")
+
+
+@router.get("/pms")
+def pms():
+    return pendenzen.pms()
+
+
+@router.post("/pms")
+def pms_setzen(liste: list = Body(...)):
+    pendenzen.pms_setzen([{"name": p.get("name", ""), "kurz": p.get("kurz", [])} for p in liste])
+    return pendenzen.pms()
+
+
+# -----------------------------------------------------------------------------
+#  Zuständigkeiten
+# -----------------------------------------------------------------------------
+@router.get("/zustaendigkeiten")
+def zustaendigkeiten():
+    n = zustaendigkeit.anzahl()
+    return sauber({"anzahl": n, "uebersicht": zustaendigkeit.uebersicht() if n else [],
+                   "unbekannt": zustaendigkeit.unbekannte_kuerzel() if n else []})
+
+
+@router.post("/zustaendigkeiten/pruefen")
+async def zustaendigkeiten_pruefen(datei: UploadFile = File(...)):
+    inhalt = await datei.read()
+    try:
+        gelesen = zustaendigkeit.lesen(inhalt, datei.filename)
+    except Exception as f:  # noqa: BLE001
+        fehler(f"Liste nicht lesbar: {f}")
+    token = DATEIEN.neu({"zust": gelesen})
+    unbekannt = zustaendigkeit.unbekannte_kuerzel(gelesen["zeilen"]) if not gelesen["fehlende_spalten"] else []
+    return sauber({"token": token, "zeilen": len(gelesen["zeilen"]), "fehlende_spalten": gelesen["fehlende_spalten"],
+                   "erkannte_spalten": list(gelesen["erkannte_spalten"].values()), "unbekannt": unbekannt})
+
+
+@router.post("/zustaendigkeiten/uebernehmen")
+def zustaendigkeiten_uebernehmen(d: dict = Body(...)):
+    zustaendigkeit.speichern(DATEIEN.get(d["token"])["zust"]["zeilen"])
+    return {"ok": True}
+
+
+@router.post("/zustaendigkeiten/kuerzel")
+def kuerzel_zuordnen(d: dict = Body(...)):
+    zustaendigkeit.kuerzel_zuordnen(d["kuerzel"], d["pm"])
+    return {"ok": True}
+
+
+@router.get("/zustaendigkeiten/test")
+def zustaendigkeit_test(text: str):
+    pm, hersteller = zustaendigkeit.pm_fuer_text(text)
+    return {"pm": pm, "hersteller": hersteller}
+
+
+@router.delete("/zustaendigkeiten")
+def zustaendigkeiten_loeschen():
+    zustaendigkeit.loeschen()
+    return {"ok": True}
+
+
+# -----------------------------------------------------------------------------
+#  KI
+# -----------------------------------------------------------------------------
+@router.get("/ki")
+def ki_zustand():
+    status = ki.status()
+    return sauber({"status": status, "frei_gb": ki.freier_ram_gb(), "letzter": ki.letzter_aufruf(),
+                   "letzter_text": ki_info_text(ki.letzter_aufruf()), "einstellungen": ki.einstellungen(),
+                   "modelle": ki.MODELLE, "aufgaben": {k: v[0] for k, v in ki.AUFGABEN.items()},
+                   "cpu_kerne": os.cpu_count() or 4})
+
+
+@router.post("/ki/einstellungen")
+def ki_einstellungen(d: dict = Body(...)):
+    alt = ki.einstellungen()
+    neu = dict(alt, **{k: v for k, v in d.items() if k in alt})
+    ki.einstellungen_speichern(neu)
+    return ki.einstellungen()
+
+
+@router.post("/ki/entladen")
+def ki_entladen():
+    return {"entladen": ki.alle_entladen()}
+
+
+# -----------------------------------------------------------------------------
+#  Gelerntes und Einstellungen
+# -----------------------------------------------------------------------------
+@router.get("/gelerntes")
+def gelerntes():
+    mails = []
+    for z in lernen.eintraege("mail"):
+        mails.append({"id": z["id"], "Art": "Einordnung geändert" if z["art"] == "einordnung" else "Keine Aufgabe",
+                      "Betreff": z["betreff"], "Absender": z["absender"],
+                      "Änderung": (f"{z['kategorie_alt']}/{z['prio_alt']} → {z['kategorie_neu']}/{z['prio_neu']}"
+                                   if z["art"] == "einordnung" else z["aufgabe"]), "Zeit": z["zeit"]})
+    antworten = [{"id": z["id"], "Betreff": z["betreff"], "Kategorie": z["kategorie"], "Deine Fassung": z["entwurf"],
+                  "Zeit": z["zeit"]} for z in lernen.eintraege("antwort")]
+    return sauber({"anzahl": lernen.anzahl(), "profile": lernen.profile(), "mail": mails, "antwort": antworten,
+                   "eigene_firma": lernen.wert("eigene_firma"), "name": lernen.wert("name")})
+
+
+@router.post("/gelerntes/loeschen")
+def gelerntes_loeschen(d: dict = Body(...)):
+    lernen.loeschen(d["art"], [int(i) for i in d["ids"]])
+    return {"ok": True}
+
+
+@router.post("/gelerntes/zuruecksetzen")
+def gelerntes_zuruecksetzen():
+    lernen.alles_zuruecksetzen()
+    return {"ok": True}
+
+
+@router.post("/einstellung")
+def einstellung(d: dict = Body(...)):
+    if d.get("schluessel") not in EINSTELLUNGEN_ERLAUBT:
+        fehler("Diese Einstellung gibt es nicht.")
+    lernen.wert_setzen(d["schluessel"], (d.get("wert") or "").strip())
+    return {"ok": True}
+
+
+# -----------------------------------------------------------------------------
+#  Mails automatisch im Hintergrund
+# -----------------------------------------------------------------------------
+@router.get("/hintergrund")
+def hintergrund_zustand():
+    d = hintergrund.dienst()
+    return sauber({"einstellungen": hintergrund.einstellungen(), "status": hintergrund.status_text(),
+                   "laeuft": bool(d and d.laeuft), "fehler": d.fehler if d else None,
+                   "neu": d.neu[:10] if d else [], "outlook": mail_quelle.outlook_vorhanden()})
+
+
+@router.post("/hintergrund")
+def hintergrund_setzen(d: dict = Body(...)):
+    erlaubt = {k: v for k, v in d.items() if k in hintergrund.STANDARD}
+    hintergrund.einstellungen_setzen(**erlaubt)
+    return hintergrund_zustand()
+
+
+@router.post("/hintergrund/jetzt")
+def hintergrund_jetzt():
+    d = hintergrund.dienst() or hintergrund.starten()
+    d.jetzt_pruefen()
+    return {"ok": True}
+
+
+# -----------------------------------------------------------------------------
+#  Assistent «Frag mich etwas»
+# -----------------------------------------------------------------------------
+ASSISTENT = {"letzte": None}
+
+
+@router.get("/vorlagen")
+def vorlagen():
+    return [p.name for p in sorted(VORLAGEN.glob("*.pptx"))] if VORLAGEN.exists() else []
+
+
+@router.post("/assistent/frage")
+def assistent_frage(d: dict = Body(...)):
+    frage = (d.get("frage") or "").strip()
+    if not frage:
+        fehler("Bitte eine Frage eingeben.")
+    key = assistent.erkennen(frage)
+    if key in assistent.SCHRITTE:
+        w = assistent.WERKZEUGE[key]
+        return {"text": f"Gern, ich helfe dir: **{w['name']}**. " + assistent.SCHRITTE[key][0][1],
+                "werkzeug": {"key": key, "name": w["name"],
+                             "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in assistent.SCHRITTE[key]]}}
+    if key == "trends":
+        return {"text": "Der Trend-Radar ist noch in Arbeit. Sobald er fertig ist, zeige ich dir hier die neuen "
+                        "Produkt-Ideen für jeden PM."}
+    if key == "kalender":
+        def termine_holen(von, tage, person):
+            return outlook("termine", von, tage, person)
+        return {"text": assistent.kalender_antwort(frage, termine_holen, pendenzen.pms())}
+    if key == "aufgaben":
+        return {"text": assistent.aufgaben_antwort(frage, pendenzen.offene_aufgaben(), pendenzen.pms())}
+    if key == "aufgabe_neu":
+        text = assistent.aufgabe_text(frage)
+        pendenzen.aufgabe_neu(text, quelle="manuell")
+        return {"text": f"Notiert: **{text}**. Du findest es unter «Was steht an» bei «Ohne PM» – dort kannst du "
+                        "einen PM und eine Frist setzen."}
+    return chat_antwort(frage, ASSISTENT)
+
+
+@router.post("/assistent/ausfuehren")
+async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: str = Form(""),
+                               vorlage_merken: bool = Form(False), dateien: list[UploadFile] = File(default=[]),
+                               schluessel: list[str] = Form(default=[])):
+    """Letzter Schritt erledigt: Werkzeug laufen lassen. dateien[i] gehört zu schluessel[i] (z.B. «excel»)."""
+    daten = {}
+    for k, f in zip(schluessel, dateien):
+        daten[k] = (f.filename, await f.read())
+    if vorlage_gespeichert:
+        pfad = VORLAGEN / Path(vorlage_gespeichert).name
+        if pfad.exists():
+            daten["vorlage"] = (pfad.name, pfad.read_bytes())
+    elif vorlage_merken and daten.get("vorlage"):
+        VORLAGEN.mkdir(exist_ok=True)
+        (VORLAGEN / Path(daten["vorlage"][0]).name).write_bytes(daten["vorlage"][1])
+    try:
+        if werkzeug == "praesentation":
+            vorlage = daten.get("vorlage")
+            muster = next(iter(sorted(VORLAGEN.glob("*.pptx"))), None) if VORLAGEN.exists() else None
+            pptx, folien, hinweise, art = assistent.praesentation(
+                daten["excel"][0], daten["excel"][1], vorlage[1] if vorlage else None,
+                muster.read_bytes() if muster else None)
+            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch' if art == 'Jahresgespräch' else 'Tabelle auf Folien'}"
+                    f"{', Vorlage ' + vorlage[0] if vorlage else ', schlichtes Design'}).")
+            if hinweise:
+                text += "\n\nHinweise: " + "; ".join(hinweise[:4])
+            name = Path(daten["excel"][0]).stem + ".pptx"
+            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}}
+        if werkzeug == "preisliste":
+            excel, n, hinweise, waehrung = assistent.preisliste(*daten["pdf"])
+            text = (f"Fertig: **{n} Artikel** gelesen ({waehrung})"
+                    + (f", **{hinweise}** davon bitte kurz prüfen (in der Excel gelb)." if hinweise else ".")
+                    + "\n\nMit Spalten-Prüfung und KI geht es genauer auf der Seite «Preisliste umwandeln».")
+            name = Path(daten["pdf"][0]).stem + "_bereinigt.xlsx"
+            return {"text": text, "download": {"token": download_merken(excel, name, XLSX), "name": name}}
+        if werkzeug == "vergleich":
+            excel, k = assistent.vergleichen(*daten["alt"], *daten["neu"])
+            text = (f"Fertig: **{k.get('gefunden', 0)}** Artikel verglichen – **{k.get('erhoehungen', 0)}** teurer, "
+                    f"**{k.get('senkungen', 0)}** günstiger, **{k.get('neu', 0)}** neu, "
+                    f"**{k.get('weggefallen', 0)}** weggefallen.")
+            return {"text": text, "download": {"token": download_merken(excel, "Preisvergleich.xlsx", XLSX),
+                                               "name": "Preisvergleich.xlsx"}}
+        if werkzeug == "artikel":
+            zeilen = assistent.artikel_daten(daten["pdf"][1])
+            if not zeilen:
+                return {"text": "Im Datenblatt habe ich keine technischen Daten gefunden."}
+            tabelle_md = "\n".join(f"| {f} | {str(v).replace('|', '/')} |" for f, v, _ in zeilen)
+            return {"text": f"Diese Daten habe ich im Datenblatt gefunden:\n\n| Merkmal | Wert |\n|---|---|\n{tabelle_md}"
+                            "\n\nFür die Eröffnungs-Excel mit eurer Vorlage öffne die Seite «Artikel eröffnen»."}
+    except KeyError as f:
+        fehler(f"Es fehlt noch eine Datei ({f}).")
+    except Exception as f:  # noqa: BLE001 – im Gespräch verständlich melden
+        return {"text": f"Das hat nicht geklappt: {f}"}
+    fehler("Das Werkzeug kenne ich noch nicht.")
+
+
+# -----------------------------------------------------------------------------
+#  Chat (schwebendes Fenster und Fragen, die kein Werkzeug sind)
+# -----------------------------------------------------------------------------
+CHAT = {"letzte": None}
+
+
+class OutlookAnbieter:
+    """Mail-Quelle für den Chat: Outlook, gewählte Postfächer, 2 Minuten zwischengespeichert."""
+    _speicher = {}
+
+    def __init__(self, postfaecher):
+        self.postfaecher = postfaecher or None
+
+    def mails(self, tage, stichwort=None):
+        import time
+        schluessel = (tage, stichwort, tuple(self.postfaecher or ()))
+        if schluessel in self._speicher and time.time() - self._speicher[schluessel][0] < 120:
+            return self._speicher[schluessel][1]
+        mails = mail_quelle.outlook().mails_ueberall(tage, self.postfaecher, stichwort)
+        self._speicher[schluessel] = (time.time(), mails)
+        return mails
+
+
+def chat_antwort(frage, zustand):
+    def lauf():
+        anbieter = OutlookAnbieter(json.loads(lernen.wert("chat_postfaecher") or "[]")) \
+            if mail_quelle.outlook_vorhanden() else None
+        return chat.beantworten(frage, anbieter, zustand.get("letzte"))
+    try:
+        antwort = im_outlook_thread(lauf)      # der Chat liest Mails aus Outlook
+    except Exception as f:  # noqa: BLE001
+        return {"text": f"Das konnte ich gerade nicht beantworten ({f})."}
+    if antwort.get("treffer"):
+        zustand["letzte"] = antwort["treffer"]
+    erg = {"text": antwort.get("text") or "Dazu habe ich nichts gefunden.", "info": ki_info_text(antwort.get("ki"))}
+    if antwort.get("entwurf"):
+        mail, text = antwort["entwurf"]
+        erg["entwurf"] = {"mail_id": mail.id, "store_id": getattr(mail, "store_id", ""), "quelle": mail.quelle,
+                          "text": text}
+    return erg
+
+
+@router.post("/chat")
+def chat_frage(d: dict = Body(...)):
+    frage = (d.get("frage") or "").strip()
+    if not frage:
+        fehler("Bitte eine Frage eingeben.")
+    return chat_antwort(frage, CHAT)
+
+
+@router.post("/chat/leeren")
+def chat_leeren():
+    CHAT["letzte"] = None
+    return {"ok": True}
+
+
+@router.post("/chat/entwurf")
+def chat_entwurf(d: dict = Body(...)):
+    try:
+        outlook("entwurf_anlegen", d["mail_id"], d["text"], d.get("store_id") or "")
+    except Exception as f:  # noqa: BLE001
+        fehler(f"Entwurf konnte nicht gespeichert werden: {f}")
+    return {"ok": True}
+
+
+@router.get("/chat/postfaecher")
+def chat_postfaecher():
+    gewaehlt = json.loads(lernen.wert("chat_postfaecher") or "[]")
+    try:
+        alle = [p["name"] for p in outlook("postfach_info")] if mail_quelle.outlook_vorhanden() else []
+    except Exception:  # noqa: BLE001
+        alle = []
+    return {"alle": alle, "gewaehlt": gewaehlt}
+
+
+@router.post("/chat/postfaecher")
+def chat_postfaecher_setzen(liste: list = Body(...)):
+    lernen.wert_setzen("chat_postfaecher", json.dumps(liste, ensure_ascii=False))
+    return {"ok": True}

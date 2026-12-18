@@ -1,20 +1,20 @@
 # Arbeits-Assistent (lokal)
 
-Die App startet mit der **Übersicht**: Status der lokalen KI und der Muster-Präsentation sowie
-Kacheln für alle Werkzeuge. Links in der Seitenleiste umschalten:
+Der Arbeits-Assistent ist eine **Website, die nur auf deinem Laptop läuft** (http://localhost:8502). Links im
+Menü wählst du die Seite:
 
-- **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM als Kacheln je Kategorie.
-- **Mail-Assistent:** Outlook-Mails einordnen, Aufgaben erkennen, Antwortentwürfe als Outlook-Entwurf.
-- **Preislisten → Excel:** Lieferanten-Preislisten und Angebote (PDF) in eine saubere Excel umwandeln.
-- **Preislisten-Vergleich:** alte und neue Preisliste (PDF oder Excel) abgleichen.
-- **Wissen:** eigene Dokumente (Datenblätter, Preislisten, Konditionen, Abläufe) lokal fragen, mit Quellen.
-- **Artikeleröffnung:** technische Daten aus Datenblättern, Titel und Kurzbeschreibung im Zielformat.
-- **Jahresgespräch-Präsentation:** ausgefüllte Eingabe-Excel hochladen, fertige PowerPoint herunterladen.
-- **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat (ansehen, löschen).
+- **Start:** KI-Kugel, «Frag mich etwas» für alle Werkzeuge, heute fällig, du bist dran, wartet auf Antwort,
+  diese Woche fällig – alles anklickbar.
+- **Mails:** Outlook-Mails einordnen, Aufgaben erkennen, Anhänge auswerten, Antworten vorschlagen und das
+  Antwort-Fenster in Outlook öffnen (gesendet wird nie automatisch).
+- **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM als Kacheln oder nach Frist.
+- **Preisliste umwandeln, Preislisten vergleichen, Artikel eröffnen, Präsentation erstellen:** Dateien einfach
+  auf die grosse Fläche ziehen.
+- **Dokumente fragen:** eigene Dokumente (Datenblätter, Preislisten, Konditionen, Abläufe) lokal fragen, mit Quellen.
+- **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat, dein Name für die Begrüssung.
 
-Design «Glas dunkel»: Navigation oben, Glaskarten auf dunklem Grund. Die Seitenleiste mit den
-KI-Einstellungen ist eingeklappt (Pfeil » oben links). Deinen Namen für die Begrüssung trägst du unter
-Gelerntes → Einstellungen ein.
+Unten im Menü: **Dunkel / Hell** umschalten (wird gemerkt), Zustand der lokalen KI und die KI-Einstellungen.
+Auf allen Seiten ausser Start gibt es unten rechts den Chat für Fragen zu Mails, Aufgaben und Dokumenten.
 
 Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 
@@ -36,7 +36,9 @@ Alles läuft auf deinem Laptop, keine Daten gehen ins Internet.
 
 ## Starten
 
-Doppelklick auf **start.bat**. Der Browser öffnet sich mit dem Tool (http://localhost:8501).
+Doppelklick auf **start.bat** (oder das Desktop-Symbol). Der Browser öffnet sich mit dem Tool (http://localhost:8502). Beim ersten Start nach dem Update installiert start.bat die neuen Pakete für die Website selbst (fastapi, uvicorn) – das dauert einmal kurz.
+
+Das alte Tool (Streamlit) startet weiterhin mit **start-alt.bat** (http://localhost:8501), falls etwas auf der Website noch nicht klappt. Beide nutzen dieselben Daten.
 Beenden: das schwarze Fenster schliessen. Läuft das Tool schon, öffnet ein zweiter Klick nur den Browser.
 
 **Symbol auf dem Desktop:** einmal **Desktop-Symbol-anlegen.bat** doppelklicken. Danach liegt auf dem
@@ -300,3 +302,11 @@ Beispielmails zum Ausprobieren. Alle Namen und Zahlen sind erfunden.
 4. **«Präsentation erstellen»** → PowerPoint herunterladen.
 
 Das Script `jahresgespraech_generator.py` funktioniert weiterhin auch allein im Terminal.
+
+## Für Entwickler: Website ändern
+
+Die Oberfläche ist eine React-App in `web/frontend` (Vite). Der Python-Server `web/server.py` (FastAPI) liefert
+die fertig gebaute Oberfläche aus `web/dist` aus und stellt unter `/api` alle Funktionen bereit – die Logik
+sind die bestehenden Module (pendenzen, mail_quelle, ki, kern, …). Auf dem Arbeitslaptop braucht es dafür
+**kein Node.js**: `web/dist` ist im Repository. Nach Änderungen an der Oberfläche (nur auf einem Rechner mit
+Node.js): `cd web/frontend`, `npm install`, `npm run build`.

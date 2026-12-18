@@ -1,4 +1,8 @@
-# Oberfläche (Hell-/Dunkelmodus, Badges, gruppierte Navigation brauchen eine neue Version)
+# Website (neue Oberfläche): lokaler Server, die fertige React-Oberfläche liegt in web/dist
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+# Altes Tool (start-alt.bat), bleibt als Reserve
 streamlit>=1.67
 # PDF lesen, Tabellen, Excel
 pdfplumber>=0.11
