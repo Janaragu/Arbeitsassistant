@@ -10,6 +10,7 @@ Menü wählst du die Seite:
 - **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM als Kacheln oder nach Frist.
 - **Preisliste umwandeln, Preislisten vergleichen, Artikel eröffnen, Präsentation erstellen:** Dateien einfach
   auf die grosse Fläche ziehen.
+- **Trend-Radar:** neue Produkte, Themen im Aufwind und neue Matter-Geräte, dem richtigen PM zugeordnet.
 - **Dokumente fragen:** eigene Dokumente (Datenblätter, Preislisten, Konditionen, Abläufe) lokal fragen, mit Quellen.
 - **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat, dein Name für die Begrüssung.
 
@@ -137,6 +138,24 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 3. Kennzahlen, grösste Erhöhung/Senkung, Filter (ab X %, Erhöhungen/Senkungen, Preisfeld).
 4. Excel mit den Blättern Übersicht, Preisänderungen, Neu, Weggefallen und «Zu ändern» (was im System
    angepasst werden muss).
+
+## Trend-Radar
+
+Seite «Trend-Radar» im Menü. Beim ersten Mal «Trend-Radar einschalten». Danach liest das Tool einmal am Tag
+(ab 7 Uhr, solange es läuft) und bei «Aktualisieren» öffentliche Quellen:
+
+- Fach-News als RSS-Feeds: smarthomeassistent.de, LED professional, Matter Alpha (Liste unter «Quellen und
+  Einstellungen» änderbar – eigene Feeds, z.B. von Herstellern oder Schweizer Fachseiten, mit https-Adresse ergänzen)
+- die Matter-Datenbank: neu zertifizierte Lampen, Schalter, Steckdosen, Sensoren, Thermostate, Beschattung …
+
+Auf dem Laptop wird daraus: Themen im Aufwind (mehr Meldungen in den letzten 30 Tagen als davor), neue Produkte
+und neue Hersteller – zugeordnet zum PM über die Zuständigkeitsliste (Hersteller -> PM, sonst Warengruppe -> PM).
+«Hersteller schon bei uns» heisst: der Hersteller steht in der Zuständigkeitsliste. «Für … vormerken» legt beim
+PM die Aufgabe «Trend prüfen: …» in «Was steht an» an. «Ausblenden», wenn etwas nicht interessiert.
+Auf der Startseite beantwortet der Assistent «Was gibt es Neues bei den Trends?».
+
+Es werden nur öffentliche Seiten gelesen, nichts gesendet. Gespeichert in daten/trends.sqlite. Meldet eine Quelle
+«Keine Internetverbindung», blockiert vermutlich das Firmen-Netz den Zugriff aus Python – dann die IT fragen.
 
 ## Mails bleiben nach dem Schliessen da
 

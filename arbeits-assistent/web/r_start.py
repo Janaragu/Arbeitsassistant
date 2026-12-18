@@ -336,8 +336,8 @@ def assistent_frage(d: dict = Body(...)):
                 "werkzeug": {"key": key, "name": w["name"],
                              "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in assistent.SCHRITTE[key]]}}
     if key == "trends":
-        return {"text": "Der Trend-Radar ist noch in Arbeit. Sobald er fertig ist, zeige ich dir hier die neuen "
-                        "Produkt-Ideen für jeden PM."}
+        import trends
+        return {"text": trends.kurzfassung()}
     if key == "kalender":
         def termine_holen(von, tage, person):
             return outlook("termine", von, tage, person)

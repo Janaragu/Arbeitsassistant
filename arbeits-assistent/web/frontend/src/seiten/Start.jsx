@@ -8,7 +8,7 @@ import { Ablage, Karte, Knopf, Md, Schalter, useAktion, useDaten } from '../ui'
 import Detail from '../Detail'
 
 const CHIPS = ['Was ist heute dringend?', 'Was habe ich heute im Kalender?', 'Erstelle eine PowerPoint',
-  'Preisliste umwandeln', 'Artikel eröffnen', 'Preislisten vergleichen']
+  'Preisliste umwandeln', 'Artikel eröffnen', 'Preislisten vergleichen', 'Was gibt es Neues bei den Trends?']
 const WOCHENTAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag']
 
 function Kugel({ denkt }) {

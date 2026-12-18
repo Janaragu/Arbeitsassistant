@@ -23,7 +23,8 @@ from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 import hintergrund  # noqa: E402
-from web import r_mail, r_start, r_werkzeuge, r_wissen  # noqa: E402
+import trends  # noqa: E402
+from web import r_mail, r_start, r_trends, r_werkzeuge, r_wissen  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
 
@@ -32,11 +33,13 @@ DIST = Path(__file__).resolve().parent / "dist"
 async def lebenszyklus(app):
     if hintergrund.einstellungen()["an"]:        # Mails automatisch prüfen, falls eingeschaltet
         hintergrund.starten()
+    if trends.einstellungen()["an"]:             # Trend-Radar täglich aktualisieren, falls eingeschaltet
+        trends.dienst_starten()
     yield
 
 
 app = FastAPI(title="Arbeits-Assistent", docs_url=None, redoc_url=None, lifespan=lebenszyklus)
-for r in (r_start.router, r_mail.router, r_werkzeuge.router, r_wissen.router):
+for r in (r_start.router, r_mail.router, r_werkzeuge.router, r_wissen.router, r_trends.router):
     app.include_router(r)
 
 
