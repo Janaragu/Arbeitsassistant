@@ -138,6 +138,16 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 4. Excel mit den Blättern Übersicht, Preisänderungen, Neu, Weggefallen und «Zu ändern» (was im System
    angepasst werden muss).
 
+## Mails bleiben nach dem Schliessen da
+
+Einmal synchronisierte Mails bleiben stehen: Schliesst du das Tool und öffnest es wieder, zeigt die Seite «Mails»
+sofort den letzten Stand («Stand vom …»), ohne neu zu laden. «Aktualisieren» holt neue Mails mit den gleichen
+Einstellungen wie zuletzt; bekannte Mails gehen dabei nicht nochmals an die KI. Quelle, Postfach und Zeitraum
+änderst du im Kasten darunter.
+
+Gemerkt wird in daten/mail_stand.json nur die Liste (Betreff, Absender, Datum, Status, Einordnung) – kein
+Mailtext und keine Anhänge. Den Text holt das Tool beim Aufklappen wie bisher direkt aus Outlook.
+
 ## Mails automatisch prüfen (im Hintergrund)
 
 Auf der Seite «Mails» oben «Mails automatisch prüfen» einschalten. Solange das Tool läuft, schaut der Assistent

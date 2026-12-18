@@ -418,7 +418,25 @@ export default function Mails() {
             </Karte>
           )}
       <AutoKarte />
-      {info && <QuelleKarte info={info} setInfo={setInfo} laden={laden} laeuft={laden_} />}
+      {liste?.geladen && liste.stand && (
+        <Karte style={{ marginTop: 18 }}>
+          <div className="zeile-zwischen">
+            <div>
+              <div className="karte-titel"><Clock size={20} style={{ color: 'var(--akzent-text)' }} />Stand vom {datumText(liste.stand.zeit)}</div>
+              <div className="karte-unter">
+                {liste.nur_gemerkt ? 'Aus dem letzten Abgleich gemerkt – du musst nicht neu synchronisieren.' : 'Zuletzt mit Outlook abgeglichen.'}
+                {liste.stand.tage ? ` Zeitraum ${liste.stand.tage} Tag${liste.stand.tage === 1 ? '' : 'e'}, höchstens ${liste.stand.anzahl} Mails.` : ''}
+              </div>
+              {liste.neu_seit_stand > 0 && <div style={{ marginTop: 8 }}><Badge farbe="akzent" icon={Mail}>{liste.neu_seit_stand} neue Mail{liste.neu_seit_stand === 1 ? '' : 's'} seither (im Hintergrund schon eingeordnet)</Badge></div>}
+            </div>
+            {info?.outlook && <Knopf art="haupt" icon={RefreshCw} laeuft={laden_} title="Neue Mails holen. Bekannte Mails gehen nicht nochmals an die KI."
+              onClick={async () => { const r = await los(() => post('/mail/aktualisieren')); if (r) setListe(r) }}>Aktualisieren</Knopf>}
+          </div>
+        </Karte>
+      )}
+      {info && (liste?.geladen
+        ? <div style={{ marginTop: 14 }}><Klapp titel="Quelle, Postfach oder Zeitraum ändern" icon={Inbox}><QuelleKarte info={info} setInfo={setInfo} laden={laden} laeuft={laden_} /></Klapp></div>
+        : <QuelleKarte info={info} setInfo={setInfo} laden={laden} laeuft={laden_} />)}
       {laden_ && <Karte><Laedt text="Mails werden gelesen und eingeordnet …" /><Balken unbestimmt /></Karte>}
       <div className="abstand" />
       {liste?.ki?.laeuft && (

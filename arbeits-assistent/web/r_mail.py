@@ -6,6 +6,7 @@ Gesendet wird nie etwas. Gespeichert wird wie bisher nur die Einordnung und die 
 Alle Outlook-Aufrufe laufen über den einen Outlook-Thread (web.gemeinsam.im_outlook_thread).
 """
 
+import datetime as dt
 import json
 import time
 from pathlib import Path
@@ -24,7 +25,7 @@ import pendenzen
 import wissen
 from web.gemeinsam import XLSX, download_merken, fehler, im_outlook_thread, outlook, sauber
 from web.r_start import ki_info_text
-from web import r_wissen
+from web import mail_stand, r_wissen
 
 router = APIRouter(prefix="/api/mail")
 
@@ -36,7 +37,25 @@ STIL_ICH = "Wie ich (meine gesendeten Mails)"
 STIL_NEUTRAL = "Neutral"
 
 Z = {"bereiche": {}, "einordnung": {}, "auftrag": None, "uebernommen": set(), "dauer": {}, "team_name": "",
-     "postfaecher": None, "anhaenge": {}, "entwuerfe": {}, "warnung": None}
+     "postfaecher": None, "anhaenge": {}, "entwuerfe": {}, "warnung": None,
+     "stand_zeit": None, "einstellungen": {}, "versucht": False}
+
+
+def _wiederherstellen():
+    """Nach einem Neustart: zuletzt synchronisierte Mail-Liste zeigen, statt neu zu laden."""
+    if Z["bereiche"] or Z["versucht"]:
+        return
+    Z["versucht"] = True
+    stand = mail_stand.laden()
+    if stand:
+        Z.update(stand, auftrag=None, uebernommen=set())
+
+
+def _merken():
+    try:
+        mail_stand.speichern(Z)
+    except Exception:  # noqa: BLE001 – Merken ist Komfort, darf nie stören
+        pass
 
 
 def _alle():
@@ -70,6 +89,7 @@ def stil_optionen():
 # -----------------------------------------------------------------------------
 @router.get("/info")
 def info():
+    _wiederherstellen()
     return sauber({"outlook": mail_quelle.outlook_vorhanden(), "postfaecher": Z["postfaecher"],
                    "team": _team_einstellung(), "kategorien": mail_logik.KATEGORIEN, "prios": mail_logik.PRIOS,
                    "stil_optionen": stil_optionen(), "stil_wahl": lernen.wert("stil_wahl") or STIL_ICH,
@@ -82,6 +102,8 @@ def verbinden():
         Z["postfaecher"] = outlook("postfach_info")
     except Exception as f:  # noqa: BLE001
         fehler(f"Outlook nicht erreichbar: {f}")
+    if Z["bereiche"]:
+        _merken()
     return sauber(Z["postfaecher"])
 
 
@@ -128,13 +150,15 @@ def _einordnen_und_merken(bereiche, neu_einordnen, dauer, team_name):
     if alt:
         alt.abbrechen = True
     Z.update(bereiche=bereiche, einordnung=einordnung, uebernommen=set(), dauer=dauer, entwuerfe={},
-             auftrag=mail_arbeit.KiAuftrag(auftraege).starten(), team_name=team_name)
+             auftrag=mail_arbeit.KiAuftrag(auftraege).starten(), team_name=team_name, stand_zeit=dt.datetime.now())
+    _merken()
 
 
 @router.post("/laden")
 def laden(d: dict = Body(...)):
     tage, anzahl = int(d.get("tage", 3)), int(d.get("anzahl", 30))
     unterordner, neu_einordnen = bool(d.get("unterordner")), bool(d.get("neu_einordnen"))
+    Z["einstellungen"] = {"tage": tage, "anzahl": anzahl, "unterordner": unterordner}
     team = _team_einstellung()
     team_name, team_adresse = team.get("name", ""), team.get("adresse", "")
     Z["warnung"] = None
@@ -169,6 +193,13 @@ async def laden_dateien(dateien: list[UploadFile] = File(...), neu_einordnen: bo
     Z["warnung"] = None
     im_outlook_thread(_einordnen_und_merken, {"dateien": mails}, neu_einordnen, {}, "")
     return liste()
+
+
+@router.post("/aktualisieren")
+def aktualisieren():
+    """Mit den Einstellungen vom letzten Mal neu abgleichen (bekannte Mails gehen nicht nochmals an die KI)."""
+    e = {"tage": 3, "anzahl": 30, "unterordner": False, **(Z.get("einstellungen") or {})}
+    return laden({**e, "neu_einordnen": False})
 
 
 @router.post("/ki_anhalten")
@@ -209,12 +240,22 @@ def _mail_json(m, e, auftrag):
 
 @router.get("/liste")
 def liste():
+    _wiederherstellen()
     auftrag, einordnung = Z["auftrag"], Z["einordnung"]
     if auftrag:
+        neu = False
         for mail_id, e in list(auftrag.ergebnisse.items()):
             if mail_id not in Z["uebernommen"]:
                 einordnung[mail_id] = e
                 Z["uebernommen"].add(mail_id)
+                neu = True
+        if neu:
+            _merken()
+    neu_seit = 0
+    d_hg = hintergrund.dienst()
+    if d_hg and Z.get("stand_zeit"):
+        bekannt = {m.id for m in _alle()}
+        neu_seit = sum(1 for x in d_hg.neu if x["zeit"] > Z["stand_zeit"] and x["id"] not in bekannt)
     bereiche = []
     for b, mails in Z["bereiche"].items():
         sortiert = sorted(mails, key=lambda m: (WER_RANG.get(einordnung[m.id].get("wer", "ich"), 0),
@@ -229,7 +270,9 @@ def liste():
     if auftrag and auftrag.schnitt:
         dauer.append(f"KI Ø {auftrag.schnitt} s pro Mail ({len(auftrag.sekunden)} Mails)")
     return sauber({
-        "geladen": bool(Z["bereiche"]), "bereiche": bereiche, "warnung": Z["warnung"], "ki_fehler": ki_fehler,
+        "geladen": bool(Z["bereiche"]), "bereiche": bereiche,
+        "stand": {"zeit": Z.get("stand_zeit"), **(Z.get("einstellungen") or {})} if Z.get("stand_zeit") else None,
+        "neu_seit_stand": neu_seit, "nur_gemerkt": Z["auftrag"] is None and bool(Z["bereiche"]), "warnung": Z["warnung"], "ki_fehler": ki_fehler,
         "dauer": " · ".join(dauer),
         "ki": {"laeuft": bool(auftrag and auftrag.laeuft), "erledigt": auftrag.erledigt if auftrag else 0,
                "gesamt": auftrag.gesamt if auftrag else 0, "aktuell": auftrag.aktuell if auftrag else "",
@@ -270,6 +313,7 @@ def ki_einordnen(d: dict = Body(...)):
         pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"))
         Z["einordnung"][m.id] = neu
     im_outlook_thread(lauf)
+    _merken()
     return {"ok": True}
 
 
@@ -282,6 +326,7 @@ def einordnung_aendern(d: dict = Body(...)):
         lernen.mail_korrektur(m.betreff, m.absender, e["kategorie"], kat, e["prio"], prio)
         pendenzen.einordnung_aendern(m.id, kat, prio)
         e.update(kategorie=kat, prio=prio)
+        _merken()
     return {"ok": True}
 
 
