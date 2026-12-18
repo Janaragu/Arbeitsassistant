@@ -451,3 +451,20 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
   .menue .txt, .menue-gruppe, .logo span, .menue-unten .ki-kasten { display: none; }
   .raster-2, .raster-3, .raster-4, .raster-5 { grid-template-columns: 1fr; }
 }
+
+/* ---------- Screenshots an Aufgaben ---------- */
+.einfuegen { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; cursor: pointer;
+  border: 2px dashed color-mix(in srgb, var(--akzent) 45%, transparent); background: var(--feld); transition: all .15s; outline: none; }
+.einfuegen:hover, .einfuegen:focus, .einfuegen.drueber { border-color: var(--akzent); box-shadow: 0 0 0 4px var(--akzent-weich); }
+.einfuegen .ic { width: 44px; height: 44px; border-radius: 13px; flex: none; display: flex; align-items: center; justify-content: center; color: #FFFFFF; background: linear-gradient(135deg, #22D3EE, #1D4ED8); }
+.einfuegen kbd { font-family: inherit; font-size: 13px; font-weight: 700; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--feld-rand); background: var(--hover); }
+.bilder-leiste { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.bild-mini { position: relative; width: 76px; height: 56px; border-radius: 10px; overflow: hidden; border: 1px solid var(--karte-rand); cursor: zoom-in; padding: 0; background: var(--hover); }
+.bild-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bild-mini .mehr { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: #FFF; font-weight: 800; }
+.galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+.galerie-bild { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--karte-rand); background: var(--hover); aspect-ratio: 4 / 3; }
+.galerie-bild img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
+.galerie-bild .weg { position: absolute; right: 6px; top: 6px; }
+.lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(4,6,10,.88); display: flex; align-items: center; justify-content: center; padding: 30px; cursor: zoom-out; animation: einblenden .15s ease; }
+.lightbox img { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: var(--schatten-gross); }

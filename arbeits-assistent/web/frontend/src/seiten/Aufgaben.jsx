@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import {
   Box, Calendar, Check, ClipboardList, Download, ExternalLink, FlaskConical, Flag, LayoutGrid, ListChecks, Mail,
   Megaphone, Monitor, MoreHorizontal, Network, Package, Pencil, Plus, Save, ShoppingCart, Star, Tag, Trash2, Undo2,
-  User, Users, ArrowRight,
+  User, Users, ArrowRight, ImagePlus,
 } from 'lucide-react'
 import { del, get, hochladen, linkHerunterladen, post } from '../api'
 import {
@@ -11,6 +11,7 @@ import {
   Segmente, Tabelle, useAktion, useDaten, useMeldung,
 } from '../ui'
 import Detail, { istOutlookMail } from '../Detail'
+import { BilderLeiste, BilderSammeln, Screenshots } from '../Bilder'
 import { useThema } from '../Layout'
 
 const OHNE_PM = 'Ohne PM'
@@ -73,12 +74,17 @@ function NeueAufgabe({ d, zu, fertig }) {
   const [pm, setPm] = useState(d.pms[0]?.name || '')
   const [frist, setFrist] = useState('')
   const [kachel, setKachel] = useState('')
+  const [bilder, setBilder] = useState([])
   const [laeuft, los] = useAktion()
   return (
-    <Fenster titel="Neue Aufgabe" zu={zu} schmal>
+    <Fenster titel="Neue Aufgabe" zu={zu}>
       <form className="spalte" style={{ marginTop: 14 }} onSubmit={async (e) => {
         e.preventDefault()
-        const r = await los(() => post('/aufgaben', { text, pm: pm === OHNE_PM ? null : pm, frist: frist || null, kachel: kachel || null }), 'Aufgabe hinzugefügt')
+        const r = await los(async () => {
+          const neu = await post('/aufgaben', { text, pm: pm === OHNE_PM ? null : pm, frist: frist || null, kachel: kachel || null })
+          if (bilder.length && neu.id) await hochladen(`/aufgaben/${neu.id}/bilder`, { dateien: bilder })
+          return neu
+        }, bilder.length ? 'Aufgabe mit Screenshot hinzugefügt' : 'Aufgabe hinzugefügt')
         if (r) { fertig(); zu() }
       }}>
         <Feld titel="Aufgabe"><input className="feld" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="z.B. Muster an Kunde senden" /></Feld>
@@ -87,6 +93,7 @@ function NeueAufgabe({ d, zu, fertig }) {
         <Feld titel="Kachel" hilfe="Automatisch: aus Stichworten im Text (z.B. «Preis», «WEP», «Präsentation»)">
           <Auswahl wert={kachel} leer="Automatisch" optionen={d.kacheln} onChange={setKachel} />
         </Feld>
+        <BilderSammeln bilder={bilder} setBilder={setBilder} />
         <Knopf art="haupt" type="submit" icon={Plus} laeuft={laeuft} disabled={!text.trim()}>Hinzufügen</Knopf>
       </form>
     </Fenster>
@@ -112,7 +119,7 @@ function Bearbeiten({ a, d, zu, fertig }) {
   )
 }
 
-function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten }) {
+function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshots }) {
   const [laeuft, los] = useAktion()
   const melden = useMeldung()
   const ist_mail = a.quelle === 'mail' && istOutlookMail(a.mail_id)
@@ -133,6 +140,7 @@ function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten }) {
           <ArrowRight className="pfeil" size={18} />
         </button>
       ) : (a.auftraggeber || a.absender) ? <div className="sehr-leise" style={{ marginTop: 6 }}>{a.auftraggeber || a.absender}</div> : null}
+      <BilderLeiste a={a} oeffnen={() => screenshots(a)} />
       {!a.pm && (
         <div style={{ marginTop: 10 }}>
           <Auswahl wert="" leer="PM zuordnen …" optionen={d.pms.map((p) => p.name)} onChange={async (pm) => {
@@ -149,6 +157,7 @@ function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten }) {
           <Knopf className="klein rund" icon={ExternalLink} title="Mail in Outlook öffnen"
             onClick={() => los(() => post('/outlook/oeffnen', { mail_id: a.mail_id, store_id: a.store_id, betreff: a.betreff, datum: a.datum }), 'In Outlook geöffnet')} />
         )}
+        <Knopf className="klein rund" icon={ImagePlus} title="Screenshot anhängen (Strg+V)" onClick={() => screenshots(a)} />
         <Knopf className="klein rund" icon={MoreHorizontal} title="PM ändern, Kachel ändern, löschen" onClick={() => bearbeiten(a)} />
       </div>
     </Karte>
@@ -265,10 +274,11 @@ export default function Aufgaben() {
   const [neuOffen, setNeuOffen] = useState(false)
   const [detail, setDetail] = useState(null)
   const [bearbeiten, setBearbeiten] = useState(null)
+  const [screenshots, setScreenshots] = useState(null)
   const gewaehlt = quellen || (d ? Object.keys(d.quellen) : [])
   const gefiltert = useMemo(() => (d ? d.aufgaben.filter((a) => gewaehlt.includes(a.quelle)) : []), [d, gewaehlt])
   if (!d) return <Laedt />
-  const karteProps = { fertig: neu, zeigeDetail: (a) => setDetail({ art: 'mail', mail_id: a.mail_id, betreff: a.betreff, absender: a.absender, datum: a.datum, kategorie: a.kategorie, store_id: a.store_id, pm: a.pm }), bearbeiten: setBearbeiten }
+  const karteProps = { fertig: neu, zeigeDetail: (a) => setDetail({ art: 'mail', mail_id: a.mail_id, betreff: a.betreff, absender: a.absender, datum: a.datum, kategorie: a.kategorie, store_id: a.store_id, pm: a.pm }), bearbeiten: setBearbeiten, screenshots: setScreenshots }
   const zaehler = (g) => d.aufgaben.filter((a) => a.gruppe === g).length
 
   return (
@@ -329,6 +339,7 @@ export default function Aufgaben() {
       )}
       {neuOffen && <NeueAufgabe d={d} zu={() => setNeuOffen(false)} fertig={neu} />}
       {bearbeiten && <Bearbeiten a={bearbeiten} d={d} zu={() => setBearbeiten(null)} fertig={neu} />}
+      {screenshots && <Screenshots a={screenshots} zu={() => setScreenshots(null)} geaendert={neu} />}
       {detail && <Detail daten={detail} outlook={d.outlook} zu={() => setDetail(null)} geaendert={neu} />}
     </div>
   )

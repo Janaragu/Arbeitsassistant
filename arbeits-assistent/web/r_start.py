@@ -9,7 +9,9 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, UploadFile
+from fastapi.responses import FileResponse
 
+import aufgaben_bilder
 import assistent
 import chat
 import hintergrund
@@ -115,7 +117,9 @@ def start():
 # -----------------------------------------------------------------------------
 @router.get("/aufgaben")
 def aufgaben():
-    return sauber({"aufgaben": pendenzen.offene_aufgaben(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+    bilder = aufgaben_bilder.alle()
+    liste = [dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()]
+    return sauber({"aufgaben": liste, "pms": pendenzen.pms(), "pm_farben": pm_farben(),
                    "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
                    "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
                    "outlook": mail_quelle.outlook_vorhanden()})
@@ -131,8 +135,8 @@ def aufgabe_neu(d: dict = Body(...)):
     text = (d.get("text") or "").strip()
     if not text:
         fehler("Bitte einen Text eingeben.")
-    pendenzen.aufgabe_neu(text, d.get("frist") or None, d.get("pm") or None, bereich=d.get("kachel") or None)
-    return {"ok": True}
+    neu_id = pendenzen.aufgabe_neu(text, d.get("frist") or None, d.get("pm") or None, bereich=d.get("kachel") or None)
+    return {"ok": True, "id": neu_id}
 
 
 @router.post("/aufgaben/{aufgabe_id}/erledigt")
@@ -156,7 +160,38 @@ def aufgabe_kachel(aufgabe_id: int, d: dict = Body(...)):
 @router.delete("/aufgaben/{aufgabe_id}")
 def aufgabe_loeschen(aufgabe_id: int):
     pendenzen.aufgabe_loeschen(aufgabe_id)
+    aufgaben_bilder.loeschen(aufgabe_id)
     return {"ok": True}
+
+
+# Screenshots an Aufgaben (nur auf diesem Laptop, daten/bilder)
+@router.get("/aufgaben/{aufgabe_id}/bilder")
+def bilder_liste(aufgabe_id: int):
+    return aufgaben_bilder.liste(aufgabe_id)
+
+
+@router.post("/aufgaben/{aufgabe_id}/bilder")
+async def bilder_hochladen(aufgabe_id: int, dateien: list[UploadFile] = File(...)):
+    for f in dateien:
+        try:
+            aufgaben_bilder.speichern(aufgabe_id, f.filename or "screenshot.png", await f.read())
+        except ValueError as e:
+            fehler(f"{f.filename}: {e}")
+    return aufgaben_bilder.liste(aufgabe_id)
+
+
+@router.get("/aufgaben/{aufgabe_id}/bilder/{name}")
+def bild(aufgabe_id: int, name: str):
+    p = aufgaben_bilder.pfad(aufgabe_id, name)
+    if not p:
+        fehler("Bild nicht gefunden.", 404)
+    return FileResponse(p, media_type=aufgaben_bilder.ENDUNGEN[p.suffix.lower()],
+                        headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.delete("/aufgaben/{aufgabe_id}/bilder/{name}")
+def bild_loeschen(aufgabe_id: int, name: str):
+    return {"ok": aufgaben_bilder.loeschen(aufgabe_id, name)}
 
 
 @router.get("/aufgaben/export")

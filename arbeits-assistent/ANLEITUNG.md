@@ -139,6 +139,14 @@ Darunter steht, welches Modell zuletzt verwendet wurde. Gespeichert wird in `dat
 4. Excel mit den Blättern Übersicht, Preisänderungen, Neu, Weggefallen und «Zu ändern» (was im System
    angepasst werden muss).
 
+## Screenshots an Aufgaben
+
+In «Was steht an» hat jede Aufgabe das Bild-Symbol (neben dem Haken). Es öffnet ein Fenster, in dem du einen
+Screenshot mit **Strg + V** einfügst – vorher z.B. mit **Win + Shift + S** einen Bildausschnitt machen. Bilder
+kannst du auch hineinziehen oder auswählen. Auf der Karte erscheint eine kleine Vorschau, ein Klick zeigt das
+Bild gross. Auch «Neue Aufgabe» nimmt gleich einen Screenshot mit. Die Bilder liegen nur auf diesem Laptop
+(daten/bilder) und werden mit der Aufgabe gelöscht.
+
 ## Trend-Radar
 
 Seite «Trend-Radar» im Menü. Beim ersten Mal «Trend-Radar einschalten». Danach liest das Tool einmal am Tag
