@@ -162,6 +162,10 @@ Feiertage im Aargau). Ab dann steht auf der Karte «PM erinnern», und wenn das 
 kommt einmal eine Windows-Meldung. Liest du dieselbe Liste später nochmals ein, werden bestehende Aufgaben
 aktualisiert statt doppelt angelegt. Ordnest du einen MPT-Namen einmal von Hand einem PM zu, merkt sich das Tool das.
 
+Status im MPT: «Frei» oder «Gebucht» heisst neu – der PM muss ausfüllen, daraus wird eine Aufgabe. «Produktion» bzw.
+«In Produktion» heisst, das Marketing produziert schon: Solche Einträge legt das Tool nicht an, und gibt es dazu
+noch eine offene Aufgabe, wird sie beim Einlesen als erledigt markiert.
+
 Gelesen wird mit der in Windows eingebauten Texterkennung (start.bat installiert die nötigen Python-Pakete
 einmalig). Der Screenshot bleibt auf dem Laptop und wird nicht gespeichert. Klappt die Texterkennung nicht, zeigt
 das Tool einen Hinweis – dann den Text-Weg (Strg + C) nehmen.

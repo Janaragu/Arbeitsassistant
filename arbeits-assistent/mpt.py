@@ -29,6 +29,14 @@ import unicodedata
 import pendenzen
 
 ERINNERN_ARBEITSTAGE = 3
+# Status im MPT: «Frei»/«Gebucht» = neu, PM muss ausfüllen. «Produktion»/«In Produktion» = Marketing produziert
+# schon – für den PM nichts mehr zu tun (wird nicht als Aufgabe übernommen, offene Aufgabe wird erledigt).
+STATUS_FERTIG = ("produktion",)
+
+
+def status_fertig(status):
+    s = _norm(status)
+    return any(w in s for w in STATUS_FERTIG)
 
 # Spalten im MPT: (Feld, Beschriftungen in der Kopfzeile)
 SPALTEN = (
@@ -518,7 +526,12 @@ def aufbereiten(roh, heute=None):
         z["text"] = aufgaben_text(z)
         bisher = pendenzen.aufgabe_per_ref(z["ref"])
         z["bekannt"] = None if not bisher else ("erledigt" if bisher["erledigt"] else "offen")
-        z["uebernehmen"] = z["bekannt"] != "erledigt"
+        z["in_produktion"] = status_fertig(z["status"])
+        if z["in_produktion"]:
+            # nur sinnvoll, wenn es dazu noch eine offene Aufgabe gibt: die wird dann erledigt
+            z["uebernehmen"] = z["bekannt"] == "offen"
+        else:
+            z["uebernehmen"] = z["bekannt"] != "erledigt"
     zeilen.sort(key=lambda z: (z["faellig"] or "9999", z["name"] or ""))
     return zeilen
 
@@ -555,8 +568,16 @@ def lesen(bilder=(), text=""):
 
 def uebernehmen(zeilen):
     """Ausgewählte Vorschau-Zeilen als Aufgaben anlegen bzw. bestehende aktualisieren."""
-    neu = aktualisiert = uebersprungen = 0
+    neu = aktualisiert = uebersprungen = erledigt = 0
     for z in zeilen:
+        if status_fertig(z.get("status")):          # Marketing produziert schon: offene Aufgabe abschliessen
+            bisher = pendenzen.aufgabe_per_ref(z.get("ref") or _schluessel(z))
+            if bisher and not bisher["erledigt"]:
+                pendenzen.aufgabe_erledigt(bisher["id"])
+                erledigt += 1
+            else:
+                uebersprungen += 1
+            continue
         if not z.get("faellig"):
             uebersprungen += 1
             continue
@@ -579,4 +600,4 @@ def uebernehmen(zeilen):
             pendenzen.aufgabe_neu(text, frist=z["faellig"], pm=z.get("pm") or None, quelle="mpt", ref=ref,
                                   auftraggeber=z.get("pm_mpt") or "MPT", bereich="MPT", erinnern=erinnern)
             neu += 1
-    return {"neu": neu, "aktualisiert": aktualisiert, "uebersprungen": uebersprungen}
+    return {"neu": neu, "aktualisiert": aktualisiert, "erledigt": erledigt, "uebersprungen": uebersprungen}
