@@ -43,7 +43,7 @@ class KiAuftrag:
                 self.aktuell = mail.betreff or "(ohne Betreff)"
                 start = time.time()
                 e = mail_logik.einordnen(mail, kontext)
-                pendenzen.mail_speichern(mail, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"))
+                pendenzen.mail_speichern(mail, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"), e.get("stichworte"))
                 e["aufgaben"] = pendenzen.aufgaben_der_mail(mail.id)
                 e["sekunden"] = round(time.time() - start, 1)
                 self.sekunden.append(e["sekunden"])

@@ -14,6 +14,7 @@ import Detail, { istOutlookMail } from '../Detail'
 import { BilderLeiste, BilderSammeln, Screenshots } from '../Bilder'
 import { useThema } from '../Layout'
 import MptEinlesen from '../Mpt'
+import { absenderName } from './Mails'
 
 const OHNE_PM = 'Ohne PM'
 const KACHEL_ICON = {
@@ -136,7 +137,12 @@ function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshot
   const QIcon = QUELLE_ICON[a.quelle] || Mail
   return (
     <Karte className="aufgabe">
-      <div className="text">{a.text}</div>
+      {a.mail_id && a.betreff ? (
+        <>
+          <div className="text"><MailTitel a={a} /></div>
+          <div className="a-aufgabe" style={{ fontSize: 15 }}>{a.text}</div>
+        </>
+      ) : <div className="text">{a.text}</div>}
       <div className="badges" style={{ marginTop: 8 }}>
         <Badge farbe={GRUPPE_FARBE[a.gruppe]} icon={Calendar}>{fristText(a)}</Badge>
         <Badge icon={QIcon}>{d.quellen[a.quelle] || 'Mail'}</Badge>
@@ -175,6 +181,17 @@ function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshot
   )
 }
 
+// Mail-Aufgabe: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
+function MailTitel({ a }) {
+  return (
+    <>
+      <Mail size={14} style={{ verticalAlign: -2, marginRight: 5, color: 'var(--akzent-text)' }} />
+      Mail von {absenderName(a.absender || a.auftraggeber)}
+      {a.stichworte?.length > 0 && <span className="a-stichworte"> – {a.stichworte.join(' · ')}</span>}
+    </>
+  )
+}
+
 // Kompakte Aufgaben-Zeile in einer Bereichs-Karte
 function AufgabeZeile({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshots }) {
   const [laeuft, los] = useAktion()
@@ -186,11 +203,15 @@ function AufgabeZeile({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshot
         onClick={async () => { const r = await los(() => post(`/aufgaben/${a.id}/erledigt`, {}), 'Erledigt'); if (r) fertig() }} />
       <button type="button" className="a-inhalt" onClick={() => (ist_mail ? zeigeDetail(a) : bearbeiten(a))}
         title={ist_mail ? 'Mail ansehen' : 'Bearbeiten'}>
-        <span className="a-text">{a.text}</span>
+        {ist_mail ? (
+          <>
+            <span className="a-text"><MailTitel a={a} /></span>
+            <span className="a-aufgabe">{a.text}</span>
+          </>
+        ) : <span className="a-text">{a.text}</span>}
         <span className="a-meta">
           <span style={{ color: FRIST_FARBE[a.gruppe], fontWeight: 650 }}>{fristText(a)}</span>
           {mitPm && <span>{a.pm || OHNE_PM}</span>}
-          {ist_mail && <span className="a-quelle"><Mail size={12} /> {a.auftraggeber || a.absender}</span>}
           {a.erinnern && <Erinnerung a={a} />}
           {a.bilder?.length > 0 && <span className="a-quelle"><ImagePlus size={12} /> {a.bilder.length}</span>}
         </span>

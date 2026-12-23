@@ -244,7 +244,7 @@ class Dienst:
                 else:
                     einordnung = e_regeln
                 pendenzen.mail_speichern(m, einordnung["kategorie"], einordnung["prio"], einordnung["aufgaben"],
-                                         einordnung.get("wer"))
+                                         einordnung.get("wer"), einordnung.get("stichworte"))
                 eintrag = {"zeit": dt.datetime.now(), "id": m.id, "betreff": m.betreff, "absender": m.absender,
                            "kategorie": einordnung["kategorie"], "prio": einordnung["prio"],
                            "anhaenge": [a["name"] for a in analysen if not a.get("fehler")]}

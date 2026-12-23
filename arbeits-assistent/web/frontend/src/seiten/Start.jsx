@@ -6,6 +6,7 @@ import { ArrowRight, Bookmark, Bot, Clock, Download, ListChecks, Mail, Presentat
 import { get, hochladen, post, tokenLaden } from '../api'
 import { Ablage, Karte, Knopf, Md, Schalter, useAktion, useDaten } from '../ui'
 import Detail from '../Detail'
+import { absenderName } from './Mails'
 
 const CHIPS = ['Was ist heute dringend?', 'Was habe ich heute im Kalender?', 'Erstelle eine PowerPoint',
   'Preisliste umwandeln', 'Artikel eröffnen', 'Preislisten vergleichen', 'Was gibt es Neues bei den Trends?']
@@ -56,6 +57,8 @@ function KlickZeile({ titel, unter, farbe, onClick }) {
   )
 }
 
+// Mail-Einträge wie im Mail-Assistenten: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
+const mailTitel = (a) => `Mail von ${absenderName(a.absender || a.auftraggeber)}${a.stichworte?.length ? ` – ${a.stichworte.join(' · ')}` : ''}`
 const mailDaten = (a) => ({ art: 'mail', mail_id: a.mail_id || a.id, betreff: a.betreff, absender: a.absender,
   datum: a.datum, kategorie: a.kategorie, store_id: a.store_id, pm: a.pm })
 
@@ -219,8 +222,8 @@ export default function Start() {
           <div className="karte-unter" style={{ color: daten?.ueberfaellig ? 'var(--rot)' : undefined, marginBottom: 6 }}>
             {daten?.ueberfaellig ? `${daten.ueberfaellig} davon überfällig` : 'Was heute erledigt sein muss'}</div>
           {heute.slice(0, 4).map((a) => (
-            <KlickZeile key={a.id} titel={a.text} farbe={farben[a.pm]}
-              unter={<>{a.gruppe === 'Überfällig' ? <b>{fristKurz(a)}</b> : fristKurz(a)}{(a.betreff || a.auftraggeber) ? ` · ${a.betreff || a.auftraggeber}` : ''}</>}
+            <KlickZeile key={a.id} titel={a.mail_id && a.betreff ? mailTitel(a) : a.text} farbe={farben[a.pm]}
+              unter={<>{a.gruppe === 'Überfällig' ? <b>{fristKurz(a)}</b> : fristKurz(a)}{a.mail_id && a.betreff ? ` · ${a.text}` : a.auftraggeber ? ` · ${a.auftraggeber}` : ''}</>}
               onClick={() => setDetail({ ...mailDaten(a), art: 'aufgabe', mail_id: a.mail_id, text: a.text, id: a.id, frist: a.frist })} />
           ))}
           {daten && !heute.length && <div className="klickzeile" style={{ cursor: 'default' }}>Nichts Dringendes – schön!</div>}
@@ -233,8 +236,8 @@ export default function Start() {
             <span className="zahl-gross" style={{ color: 'var(--blau)' }}>{daten?.mails_dran?.length ?? ''}</span></div>
           <div className="karte-unter" style={{ marginBottom: 6 }}>Mails, bei denen du etwas tun musst</div>
           {(daten?.mails_dran || []).slice(0, 4).map((a) => (
-            <KlickZeile key={a.id} titel={a.betreff || a.text} farbe={farben[a.pm]}
-              unter={`${(a.absender || '').slice(0, 40)}${a.anzahl > 1 ? ` · ${a.anzahl} Aufgaben` : ''}`}
+            <KlickZeile key={a.id} titel={a.betreff ? mailTitel(a) : a.text} farbe={farben[a.pm]}
+              unter={a.anzahl > 1 ? `${a.anzahl} Aufgaben · ${a.text}` : a.text}
               onClick={() => setDetail(mailDaten(a))} />
           ))}
           {daten && !daten.mails_dran.length && <div className="klickzeile" style={{ cursor: 'default' }}>Alles beantwortet.</div>}
@@ -248,7 +251,7 @@ export default function Start() {
           <div className="karte-unter" style={{ marginBottom: 6 }}>Seit mehr als 2 Tagen keine Antwort – nachfassen?</div>
           {(daten?.warten || []).slice(0, 4).map((m) => {
             const tage = m.datum ? Math.max(0, Math.floor((Date.now() - new Date(m.datum)) / 86400000)) : 0
-            return <KlickZeile key={m.id} titel={m.betreff || '(ohne Betreff)'} unter={`${(m.absender || '').slice(0, 30)} · seit ${tage} Tagen`}
+            return <KlickZeile key={m.id} titel={mailTitel(m)} unter={`Betreff: ${m.betreff || '(ohne)'} · seit ${tage} Tagen`}
               onClick={() => setDetail({ ...mailDaten(m), mail_id: m.id })} />
           })}
           {daten && !daten.warten.length && <div className="klickzeile" style={{ cursor: 'default' }}>Niemand lässt dich warten.</div>}
@@ -269,8 +272,8 @@ export default function Start() {
               {t.eintraege.slice(0, 4).map((a) => (
                 <button key={a.id} type="button" className="chip-karte"
                   onClick={() => setDetail(a.mail_id ? mailDaten(a) : { art: 'aufgabe', mail_id: null, text: a.text, id: a.id, frist: a.frist, pm: a.pm })}>
-                  <div className="t">{a.pm && <span className="punkt" style={{ background: farben[a.pm] }} />}{a.mail_id ? (a.betreff || a.text) : a.text}</div>
-                  {a.mail_id && <div className="u">{a.anzahl > 1 ? `${a.anzahl} Aufgaben` : (a.absender || '').slice(0, 28)}</div>}
+                  <div className="t">{a.pm && <span className="punkt" style={{ background: farben[a.pm] }} />}{a.mail_id && a.betreff ? `Mail von ${absenderName(a.absender)}` : a.text}</div>
+                  {a.mail_id && a.betreff && <div className="u">{a.stichworte?.length ? a.stichworte.join(' · ') : ''}{a.anzahl > 1 ? ` · ${a.anzahl} Aufgaben` : ''}</div>}
                 </button>
               ))}
               {t.eintraege.length > 4 && <div className="sehr-leise" style={{ paddingTop: 6 }}>+ {t.eintraege.length - 4} weitere</div>}

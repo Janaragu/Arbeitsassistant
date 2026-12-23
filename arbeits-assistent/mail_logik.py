@@ -289,8 +289,13 @@ def stichworte(betreff, text="", anzahl=3):
         woerter = [w for w in teil.split() if w.lower().strip(".,") not in _FUELL]
         if not woerter:
             continue
-        if len(woerter) > 4:                      # langer Teil: nur Nomen (gross) und Nummern behalten
-            woerter = [w for w in woerter if w[:1].isupper() or any(c.isdigit() for c in w)][:4] or woerter[:4]
+        wichtig = [w for w in woerter if w[:1].isupper() or any(c.isdigit() for c in w)]
+        if not wichtig and ergebnis:              # Teil ohne Nomen/Nummer (z.B. «bitte beachten»): weglassen
+            continue
+        if len(woerter) > 3:                      # langer Teil: nur Nomen (gross) und Nummern behalten
+            woerter = wichtig[:3] or woerter[:3]
+        if all(w.isdigit() and len(w) < 4 for w in woerter):   # nur «4» o.ä. sagt nichts
+            continue
         kurz = " ".join(woerter)
         if kurz.lower() not in (e.lower() for e in ergebnis):
             ergebnis.append(kurz[:40])

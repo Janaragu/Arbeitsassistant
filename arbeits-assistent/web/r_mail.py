@@ -142,7 +142,7 @@ def _einordnen_und_merken(bereiche, neu_einordnen, dauer, team_name):
                 auftraege.append((m, mail_logik.verlauf_fuer_ki(m)))
             else:
                 e["quelle"] = f"Regeln ({grund})"
-            pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"))
+            pendenzen.mail_speichern(m, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"), e.get("stichworte"))
             einordnung[m.id] = e
     dauer["Text lesen und Regeln"] = round(time.time() - start, 2)
     auftraege.sort(key=lambda a: _sortierschluessel(a[0]))
@@ -311,7 +311,7 @@ def ki_einordnen(d: dict = Body(...)):
 
     def lauf():
         neu = mail_logik.einordnen(m, mail_logik.verlauf_fuer_ki(m))
-        pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"))
+        pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"), neu.get("stichworte"))
         Z["einordnung"][m.id] = neu
     im_outlook_thread(lauf)
     _merken()

@@ -38,7 +38,8 @@ QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
               ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"),
-              ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"))
+              ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"),
+              ("mails", "stichworte", "TEXT"))
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -226,15 +227,17 @@ def mail_bekannt(mail_id):
     return dict(z) if z else None
 
 
-def mail_speichern(mail, kategorie, prio, aufgaben, wer=None):
-    """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail."""
+def mail_speichern(mail, kategorie, prio, aufgaben, wer=None, stichworte=None):
+    """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail.
+    stichworte: 2–3 Stichwörter für den Titel («Mail von X – …»), kein Mailtext."""
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
         adresse = (getattr(mail, "absender_adresse", "") or "")[:160]
         con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
-                    "store_id, absender_adresse, wer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "store_id, absender_adresse, wer, stichworte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
-                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse, wer))
+                     kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse, wer,
+                     json.dumps([str(s)[:40] for s in (stichworte or [])][:3], ensure_ascii=False) or None))
         # von Hand gesetzte PMs und Kacheln der bisherigen offenen Aufgaben behalten
         bisher = {z["text"]: (z["pm"], z["bereich"]) for z in con.execute(
             "SELECT text, pm, bereich FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))}
@@ -293,7 +296,8 @@ def offene_aufgaben(heute=None):
     """Offene Aufgaben mit Gruppe (Dringlichkeit) und PM, sortiert nach Gruppe, Frist, Priorität."""
     with closing(_verbindung()) as con:
         zeilen = [dict(z) for z in con.execute(
-            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse FROM aufgaben a "
+            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse, "
+            "m.stichworte FROM aufgaben a "
             "LEFT JOIN mails m ON m.id = a.mail_id WHERE a.erledigt=0")]
     gueltig = {p["name"] for p in pms()}
     for z in zeilen:
@@ -303,6 +307,14 @@ def offene_aufgaben(heute=None):
             z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"),
                               texte=(z.get("absender_adresse"), z.get("betreff")))
         z["kachel"] = kachel_fuer(z)
+        if z.get("betreff") is not None:              # Mail-Aufgabe: Stichwörter für «Mail von X – …»
+            try:
+                z["stichworte"] = json.loads(z.get("stichworte") or "[]")
+            except ValueError:
+                z["stichworte"] = []
+            if not z["stichworte"]:
+                import mail_logik
+                z["stichworte"] = mail_logik.stichworte(z["betreff"])
     zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
     return zeilen
 
@@ -325,6 +337,15 @@ def warten_auf_antwort(tage=2, anzahl=6):
     """Mails, bei denen andere dran sind (z.B. Lieferant soll antworten) und die älter als «tage» sind."""
     grenze = (dt.datetime.now() - dt.timedelta(days=tage)).isoformat(timespec="minutes")
     with closing(_verbindung()) as con:
-        return [dict(z) for z in con.execute(
-            "SELECT id, betreff, absender, datum, kategorie, store_id FROM mails WHERE wer='andere' AND datum<=? "
-            "ORDER BY datum LIMIT ?", (grenze, anzahl))]
+        zeilen = [dict(z) for z in con.execute(
+            "SELECT id, betreff, absender, datum, kategorie, store_id, stichworte FROM mails WHERE wer='andere' "
+            "AND datum<=? ORDER BY datum LIMIT ?", (grenze, anzahl))]
+    for m in zeilen:
+        try:
+            m["stichworte"] = json.loads(m.get("stichworte") or "[]")
+        except ValueError:
+            m["stichworte"] = []
+        if not m["stichworte"]:
+            import mail_logik
+            m["stichworte"] = mail_logik.stichworte(m["betreff"])
+    return zeilen

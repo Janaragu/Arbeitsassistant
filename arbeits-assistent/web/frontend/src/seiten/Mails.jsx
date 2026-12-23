@@ -312,7 +312,7 @@ function MailDetails({ m, info, geaendert }) {
 }
 
 // Titel: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
-function absenderName(a) {
+export function absenderName(a) {
   const n = (a || '').replace(/<[^>]*>/g, '').replace(/["']/g, '').trim()
   if (/^[^,@]+,\s*[^,@]+$/.test(n)) { const [nach, vor] = n.split(','); return `${vor.trim()} ${nach.trim()}` }   // «Gianola, Luciano»
   return n || 'unbekannt'
