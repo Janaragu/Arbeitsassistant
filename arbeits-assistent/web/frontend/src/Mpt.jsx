@@ -92,7 +92,7 @@ export default function MptEinlesen({ zu, fertig }) {
       ) : (
         <div className="spalte" style={{ marginTop: 10 }}>
           <div className="sehr-leise">
-            Gelesen mit {erg.motor} · {erg.kopf ? 'Kopfzeile erkannt' : 'ohne Kopfzeile'} · {zeilen.length} {zeilen.length === 1 ? 'Aufgabe' : 'Aufgaben'} · Erinnerung jeweils 3 Arbeitstage vor der Frist
+            Gelesen mit {erg.motor} · {erg.kopf ? 'Kopfzeile erkannt' : 'ohne Kopfzeile'} · {erg.gelesen} MPT-Zeilen → {zeilen.length} {zeilen.length === 1 ? 'Aufgabe' : 'Aufgaben'} (gleiche zusammengefasst) · Erinnerung jeweils 3 Arbeitstage vor der Frist
           </div>
           {erg.hinweise.map((h) => <Hinweis key={h} art="warnung">{h}</Hinweis>)}
           {!erg.pms.length && zeilen.length > 0 && <Hinweis art="info">Tipp: Unter «PMs verwalten» deine PMs erfassen – dann werden die MPT-Einträge automatisch zugeordnet.</Hinweis>}

@@ -58,6 +58,17 @@ class KeineTexterkennung(RuntimeError):
     pass
 
 
+_NICHT_ERKANNT = []          # Zeilen des letzten Durchgangs, die nach MPT aussehen, aber nicht lesbar waren
+
+
+def _pm_in_zeile(text):
+    """Bekannten PM irgendwo in der Zeile finden (falls die PM-Spalte verrutscht gelesen wurde).
+    Der Teil des Category Managers «Name (Kategorie)» zählt nicht. Nur eindeutige Treffer."""
+    ohne_cm = re.sub(r"\S+\s+\S+\s*\([^()]*\)?", " ", text or "")
+    treffer = [p["name"] for p in pendenzen.pms() if pendenzen._passt(ohne_cm, p)]
+    return treffer[0] if len(treffer) == 1 else None
+
+
 # -----------------------------------------------------------------------------
 #  Hilfen
 # -----------------------------------------------------------------------------
@@ -369,8 +380,12 @@ def _zeilen_aus_woertern(bilder_woerter):
                 werte = {}
         if not werte:
             werte = nach_reihenfolge
+        zeilentext = " ".join(w[0] for w in z)
         if _datum(werte.get("faellig", "")) or (_datum(werte.get("start", "")) and werte.get("name")):
+            werte["_zeile"] = zeilentext
             ergebnis.append(werte)
+        elif len(DATUM.findall(zeilentext)) >= 2:          # sieht nach MPT-Zeile aus, aber nicht lesbar
+            _NICHT_ERKANNT.append(zeilentext[:200])
     return ergebnis, bool(kopf)
 
 
@@ -483,6 +498,10 @@ def aufbereiten(roh, heute=None):
                             _norm(z["budget"]).startswith(_norm(z["pm_mpt"]).rstrip(". "))):
             z["pm_mpt"] = ""                        # Spalte verrutscht: lieber leer als falsch
         z["pm"] = pendenzen.pm_fuer(z["pm_mpt"]) if z["pm_mpt"] else None
+        if not z["pm"] and r.get("_zeile"):
+            z["pm"] = _pm_in_zeile(r["_zeile"])
+            if z["pm"] and not z["pm_mpt"]:
+                z["pm_mpt"] = z["pm"]
         if z["faellig"]:
             z["erinnern"] = arbeitstage_vorher(dt.date.fromisoformat(z["faellig"])).isoformat()
             z["vorbei"] = z["faellig"] < heute.isoformat()
@@ -507,6 +526,7 @@ def aufbereiten(roh, heute=None):
 def lesen(bilder=(), text=""):
     """Screenshots (Bytes) und/oder kopierten Text lesen -> {"zeilen", "kopf", "motor", "hinweise"}."""
     hinweise, motor, roh, kopf = [], None, [], False
+    _NICHT_ERKANNT.clear()
     if bilder:
         bilder_woerter = []
         for b in bilder:
@@ -525,7 +545,12 @@ def lesen(bilder=(), text=""):
     if not roh:
         hinweise.append("Keine MPT-Zeilen erkannt. Am besten die ganze Liste mit Kopfzeile (Status, Start Datum, "
                         "… Fälligkeitsdatum …) aufnehmen.")
-    return {"zeilen": zeilen, "kopf": kopf, "motor": motor, "hinweise": hinweise}
+    if _NICHT_ERKANNT:
+        hinweise.append(f"{len(_NICHT_ERKANNT)} Zeile(n) im Bild sehen nach MPT aus, konnten aber nicht gelesen "
+                        "werden – bitte im MPT nachschauen oder den Text-Weg (Strg + C) nehmen.")
+    gelesen = sum(z["anzahl"] for z in zeilen)
+    return {"zeilen": zeilen, "kopf": kopf, "motor": motor, "hinweise": hinweise, "gelesen": gelesen,
+            "nicht_erkannt": list(_NICHT_ERKANNT)}
 
 
 def uebernehmen(zeilen):
