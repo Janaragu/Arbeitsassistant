@@ -14,3 +14,12 @@ python-pptx>=1.0
 lxml>=5.0
 # Mail-Assistent: Zugriff auf das lokal installierte klassische Outlook über COM (nur Windows, keine Cloud)
 pywin32>=306; sys_platform == "win32"
+# MPT einlesen: Screenshots lesen mit der in Windows eingebauten Texterkennung (lokal, ohne Cloud)
+pillow>=10.0
+winrt-runtime>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation>=2.0; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
+winrt-Windows.Globalization>=2.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging>=2.0; sys_platform == "win32"
+winrt-Windows.Media.Ocr>=2.0; sys_platform == "win32"
+winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"

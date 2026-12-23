@@ -15,9 +15,9 @@ if exist "..\.venv\Scripts\python.exe" set "PY=..\.venv\Scripts\python.exe"
 if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
 
 REM Fehlen die Pakete fuer die Website? Dann einmal nachinstallieren.
-"%PY%" -c "import fastapi, uvicorn, multipart" 2>nul
+"%PY%" -c "import fastapi, uvicorn, multipart, PIL, winrt.windows.media.ocr" 2>nul
 if errorlevel 1 (
-  echo Einmalig: Pakete fuer die Website werden installiert ...
+  echo Einmalig: fehlende Pakete werden installiert ...
   "%PY%" -m pip install -r requirements.txt
 )
 

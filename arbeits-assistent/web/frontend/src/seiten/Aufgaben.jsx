@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import {
   Box, Calendar, Check, ClipboardList, Download, ExternalLink, FlaskConical, Flag, LayoutGrid, ListChecks, Mail,
   Megaphone, Monitor, MoreHorizontal, Network, Package, Pencil, Plus, Save, ShoppingCart, Star, Tag, Trash2, Undo2,
-  User, Users, ArrowRight, ImagePlus,
+  User, Users, ArrowRight, ImagePlus, Bell,
 } from 'lucide-react'
 import { del, get, hochladen, linkHerunterladen, post } from '../api'
 import {
@@ -13,6 +13,7 @@ import {
 import Detail, { istOutlookMail } from '../Detail'
 import { BilderLeiste, BilderSammeln, Screenshots } from '../Bilder'
 import { useThema } from '../Layout'
+import MptEinlesen from '../Mpt'
 
 const OHNE_PM = 'Ohne PM'
 const KACHEL_ICON = {
@@ -119,6 +120,15 @@ function Bearbeiten({ a, d, zu, fertig }) {
   )
 }
 
+// MPT: Erinnerung 3 Arbeitstage vor der Frist – ab dem Tag hervorgehoben
+function Erinnerung({ a }) {
+  const heute = new Date().toLocaleDateString('sv-SE')   // JJJJ-MM-TT in Ortszeit
+  const t = new Date(`${a.erinnern}T00:00:00`)
+  const kurz = `${WT[t.getDay()]} ${t.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit' })}`
+  const jetzt = a.erinnern <= heute
+  return <Badge farbe={jetzt ? 'gelb' : ''} icon={Bell} title="Erinnerung 3 Arbeitstage vor der Frist – PM ans Ausfüllen erinnern">{jetzt ? 'PM erinnern' : `Erinnerung ${kurz}`}</Badge>
+}
+
 function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshots }) {
   const [laeuft, los] = useAktion()
   const melden = useMeldung()
@@ -132,6 +142,7 @@ function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshot
         <Badge icon={QIcon}>{d.quellen[a.quelle] || 'Mail'}</Badge>
         {a.prio === 'hoch' && <Badge farbe="rot" icon={Flag}>hoch</Badge>}
         {mitPm && <Badge farbe={a.pm ? 'akzent' : 'gelb'} icon={User}>{a.pm || OHNE_PM}</Badge>}
+        {a.erinnern && <Erinnerung a={a} />}
       </div>
       {a.mail_id && a.betreff ? (
         <button type="button" className="klickzeile" style={{ marginTop: 8 }} onClick={() => zeigeDetail(a)}>
@@ -272,6 +283,7 @@ export default function Aufgaben() {
   const [ansicht, setAnsicht] = useState('pm')
   const [quellen, setQuellen] = useState(null)
   const [neuOffen, setNeuOffen] = useState(false)
+  const [mptOffen, setMptOffen] = useState(false)
   const [detail, setDetail] = useState(null)
   const [bearbeiten, setBearbeiten] = useState(null)
   const [screenshots, setScreenshots] = useState(null)
@@ -294,7 +306,10 @@ export default function Aufgaben() {
               <Segmente optionen={[['pm', 'Nach PM'], ['frist', 'Nach Frist']]} wert={ansicht} onChange={setAnsicht} />
               <Pillen optionen={Object.entries(d.quellen)} gewaehlt={gewaehlt} onChange={setQuellen} />
             </div>
-            <Knopf icon={Plus} onClick={() => setNeuOffen(true)}>Neue Aufgabe</Knopf>
+            <div className="zeile">
+              <Knopf icon={Megaphone} onClick={() => setMptOffen(true)}>MPT einlesen</Knopf>
+              <Knopf icon={Plus} onClick={() => setNeuOffen(true)}>Neue Aufgabe</Knopf>
+            </div>
           </div>
           {!d.aufgaben.length && <Karte><Leer icon={ListChecks}>Keine offenen Aufgaben. Im Mail-Assistenten Mails einordnen oder MPT einlesen, dann erscheinen sie hier.</Leer></Karte>}
           {ansicht === 'pm' ? (
@@ -338,6 +353,7 @@ export default function Aufgaben() {
         </>
       )}
       {neuOffen && <NeueAufgabe d={d} zu={() => setNeuOffen(false)} fertig={neu} />}
+      {mptOffen && <MptEinlesen zu={() => setMptOffen(false)} fertig={neu} />}
       {bearbeiten && <Bearbeiten a={bearbeiten} d={d} zu={() => setBearbeiten(null)} fertig={neu} />}
       {screenshots && <Screenshots a={screenshots} zu={() => setScreenshots(null)} geaendert={neu} />}
       {detail && <Detail daten={detail} outlook={d.outlook} zu={() => setDetail(null)} geaendert={neu} />}

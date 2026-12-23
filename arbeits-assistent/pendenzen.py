@@ -37,7 +37,8 @@ GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Fr
 QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
-              ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"))
+              ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"),
+              ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"))
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -177,14 +178,46 @@ def aufgabe_bereich_setzen(aufgabe_id, bereich):
         con.execute("UPDATE aufgaben SET bereich=? WHERE id=?", (bereich, aufgabe_id))
 
 
-def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber="", bereich=None):
+def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber="", bereich=None,
+                erinnern=None):
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
         cur = con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, ref, "
-                          "bereich) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          "bereich, erinnern) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                           (text.strip()[:300], frist or None, auftraggeber[:120], prio, jetzt, pm, quelle, ref,
-                           bereich))
+                           bereich, erinnern or None))
         return cur.lastrowid
+
+
+def aufgabe_per_ref(ref):
+    """Aufgabe mit dieser Referenz (z.B. MPT-Eintrag), offen oder erledigt – sonst None."""
+    with closing(_verbindung()) as con:
+        z = con.execute("SELECT * FROM aufgaben WHERE ref=? ORDER BY id DESC", (ref,)).fetchone()
+    return dict(z) if z else None
+
+
+def aufgabe_aktualisieren(aufgabe_id, text, frist, erinnern, pm=None):
+    """Bestehende Aufgabe neu einlesen (z.B. MPT-Frist hat sich geändert); ein von Hand gesetzter PM bleibt."""
+    with closing(_verbindung()) as con, con:
+        alt = con.execute("SELECT frist, erinnern FROM aufgaben WHERE id=?", (aufgabe_id,)).fetchone()
+        neu_erinnern = alt and (alt["erinnern"] or "") != (erinnern or "")
+        con.execute("UPDATE aufgaben SET text=?, frist=?, erinnern=?, pm=COALESCE(pm, ?)"
+                    + (", erinnert=0" if neu_erinnern else "") + " WHERE id=?",
+                    (text.strip()[:300], frist or None, erinnern or None, pm, aufgabe_id))
+
+
+def faellige_erinnerungen(heute=None):
+    """Offene Aufgaben, deren Erinnerungstag erreicht ist und die noch nicht gemeldet wurden."""
+    heute = (heute or dt.date.today()).isoformat()
+    with closing(_verbindung()) as con:
+        return [dict(z) for z in con.execute(
+            "SELECT * FROM aufgaben WHERE erledigt=0 AND erinnern IS NOT NULL AND erinnern<=? AND "
+            "COALESCE(erinnert, 0)=0 ORDER BY frist", (heute,))]
+
+
+def als_erinnert(ids):
+    with closing(_verbindung()) as con, con:
+        con.executemany("UPDATE aufgaben SET erinnert=1 WHERE id=?", [(i,) for i in ids])
 
 
 def mail_bekannt(mail_id):

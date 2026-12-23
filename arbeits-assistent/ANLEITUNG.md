@@ -147,6 +147,25 @@ kannst du auch hineinziehen oder auswählen. Auf der Karte erscheint eine kleine
 Bild gross. Auch «Neue Aufgabe» nimmt gleich einen Screenshot mit. Die Bilder liegen nur auf diesem Laptop
 (daten/bilder) und werden mit der Aufgabe gelöscht.
 
+## MPT einlesen
+
+In «Was steht an» oben rechts auf **MPT einlesen** klicken. Im MPT einen Screenshot der Liste machen
+(**Win + Shift + S**), am besten mit der Kopfzeile (Status, Start Datum, … Fälligkeitsdatum …), und im Fenster mit
+**Strg + V** einfügen. Kopfzeile und Zeilen dürfen auch auf zwei Screenshots sein. Noch genauer: im MPT die Zeilen
+markieren, Strg + C und als Text einfügen.
+
+Das Tool liest Status, Aktionsdaten, Fälligkeitsdatum, Kanal, Gefäss, Name und PM, ergänzt abgeschnittene Begriffe
+(«Lighting & Home Automatio…» → «Lighting & Home Automation») und fasst gleiche Zeilen zusammen. In der Vorschau
+kannst du Fälligkeit und PM korrigieren und einzelne Einträge abwählen. Pro Eintrag entsteht eine Aufgabe
+(Kachel «MPT») mit Frist = Fälligkeitsdatum und einer **Erinnerung 3 Arbeitstage vorher** (ohne Wochenenden und
+Feiertage im Aargau). Ab dann steht auf der Karte «PM erinnern», und wenn das automatische Mail-Prüfen läuft,
+kommt einmal eine Windows-Meldung. Liest du dieselbe Liste später nochmals ein, werden bestehende Aufgaben
+aktualisiert statt doppelt angelegt. Ordnest du einen MPT-Namen einmal von Hand einem PM zu, merkt sich das Tool das.
+
+Gelesen wird mit der in Windows eingebauten Texterkennung (start.bat installiert die nötigen Python-Pakete
+einmalig). Der Screenshot bleibt auf dem Laptop und wird nicht gespeichert. Klappt die Texterkennung nicht, zeigt
+das Tool einen Hinweis – dann den Text-Weg (Strg + C) nehmen.
+
 ## Trend-Radar
 
 Seite «Trend-Radar» im Menü. Beim ersten Mal «Trend-Radar einschalten». Danach liest das Tool einmal am Tag

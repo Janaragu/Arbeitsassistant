@@ -301,6 +301,7 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
 .overlay { position: fixed; inset: 0; background: var(--overlay); backdrop-filter: blur(4px); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 20px; overflow-y: auto; animation: einblenden .15s ease; }
 .fenster { width: min(820px, 100%); background: var(--karte-voll); border: 1px solid var(--karte-rand); border-radius: 22px; box-shadow: var(--schatten-gross); padding: 26px 28px; position: relative; animation: hoch .2s ease; }
 .fenster.schmal { width: min(520px, 100%); }
+.fenster.breit { width: min(1120px, 100%); }
 .fenster-zu { position: absolute; right: 16px; top: 16px; }
 .fenster h2 { font-size: 24px; font-weight: 800; padding-right: 40px; }
 @keyframes einblenden { from { opacity: 0; } }
@@ -468,3 +469,14 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
 .galerie-bild .weg { position: absolute; right: 6px; top: 6px; }
 .lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(4,6,10,.88); display: flex; align-items: center; justify-content: center; padding: 30px; cursor: zoom-out; animation: einblenden .15s ease; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: var(--schatten-gross); }
+
+/* MPT einlesen */
+.mpt-text summary { cursor: pointer; padding: 4px 0; }
+.mpt-text textarea { margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.mpt-liste { display: flex; flex-direction: column; gap: 10px; max-height: 58vh; overflow-y: auto; padding-right: 4px; }
+.mpt-zeile { display: grid; grid-template-columns: 28px minmax(0, 1fr) 210px 230px; gap: 16px; align-items: start; padding: 14px 16px; border: 1px solid var(--karte-rand); border-radius: 16px; background: var(--karte); transition: opacity .15s; }
+.mpt-zeile.aus { opacity: .5; }
+.mpt-haken { padding-top: 2px; cursor: pointer; }
+.mpt-haken input { width: 18px; height: 18px; accent-color: var(--akzent); cursor: pointer; }
+.mpt-feld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+@media (max-width: 900px) { .mpt-zeile { grid-template-columns: 28px minmax(0, 1fr); } .mpt-feld { grid-column: 2; } }

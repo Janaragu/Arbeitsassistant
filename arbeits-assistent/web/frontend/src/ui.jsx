@@ -244,7 +244,7 @@ export function Schritte({ aktiv, erledigt, namen = ['Datei hineinziehen', 'Prü
 // ---------------------------------------------------------------------------
 //  Fenster
 // ---------------------------------------------------------------------------
-export function Fenster({ titel, children, zu, schmal }) {
+export function Fenster({ titel, children, zu, schmal, breit }) {
   useEffect(() => {
     const taste = (e) => { if (e.key === 'Escape') zu() }
     window.addEventListener('keydown', taste)
@@ -252,7 +252,7 @@ export function Fenster({ titel, children, zu, schmal }) {
   }, [zu])
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) zu() }}>
-      <div className={`fenster ${schmal ? 'schmal' : ''}`} role="dialog" aria-modal="true" aria-label={titel}>
+      <div className={`fenster ${schmal ? 'schmal' : ''} ${breit ? 'breit' : ''}`} role="dialog" aria-modal="true" aria-label={titel}>
         <Knopf art="leise" className="rund fenster-zu" icon={X} onClick={zu} aria-label="Schliessen" />
         {titel && <h2>{titel}</h2>}
         {children}

@@ -99,7 +99,7 @@ export function Screenshots({ a, zu, geaendert }) {
 }
 
 // Für «Neue Aufgabe»: Bilder sammeln, bevor es die Aufgabe gibt
-export function BilderSammeln({ bilder, setBilder }) {
+export function BilderSammeln({ bilder, setBilder, text = 'Screenshot dazu (optional)' }) {
   const [urls, setUrls] = useState([])
   useEffect(() => {
     const u = bilder.map((b) => URL.createObjectURL(b))
@@ -108,7 +108,7 @@ export function BilderSammeln({ bilder, setBilder }) {
   }, [bilder])
   return (
     <div>
-      <Einfuegen onBilder={(b) => setBilder((x) => [...x, ...b])} text="Screenshot dazu (optional)" />
+      <Einfuegen onBilder={(b) => setBilder((x) => [...x, ...b])} text={text} />
       {bilder.length > 0 && (
         <div className="bilder-leiste">
           {urls.map((u, i) => (

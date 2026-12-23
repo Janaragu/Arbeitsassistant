@@ -118,6 +118,27 @@ def melden(titel, text):
         return False
 
 
+def erinnerungen_melden():
+    """Fällige Erinnerungen (z.B. MPT-Fristen) als Windows-Meldung, jede nur einmal."""
+    import pendenzen
+    try:
+        faellig = pendenzen.faellige_erinnerungen()
+        if not faellig:
+            return 0
+        if len(faellig) == 1:
+            a = faellig[0]
+            frist = dt.date.fromisoformat(a["frist"][:10]).strftime("%d.%m.") if a.get("frist") else ""
+            gesendet = melden(f"Erinnerung – fällig {frist}".strip(), f"{a.get('pm') or ''}: {a['text']}".strip(": "))
+        else:
+            gesendet = melden(f"{len(faellig)} Erinnerungen (MPT-Fristen)",
+                              " · ".join(a["text"].replace("MPT ausfüllen: ", "") for a in faellig[:3]))
+        if gesendet:
+            pendenzen.als_erinnert([a["id"] for a in faellig])
+        return len(faellig)
+    except Exception:  # noqa: BLE001 – Erinnerungen dürfen den Mail-Durchgang nie stören
+        return 0
+
+
 # -----------------------------------------------------------------------------
 #  Der Dienst
 # -----------------------------------------------------------------------------
@@ -192,6 +213,8 @@ class Dienst:
         e = e or einstellungen()
         self.laeuft, self.fehler = True, None
         dringend = []
+        if e.get("meldungen", True):
+            erinnerungen_melden()                   # z.B. MPT: 3 Arbeitstage vor der Frist
         try:
             self.aktuell = "Schaue in Outlook nach neuen Mails …"
             q = mail_quelle.outlook()                       # eigene Verbindung für diesen Thread
