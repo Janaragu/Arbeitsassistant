@@ -22,10 +22,12 @@ function Zeile({ z, pms, aendern }) {
         <input type="checkbox" checked={z.uebernehmen} onChange={(e) => aendern({ uebernehmen: e.target.checked })} />
       </label>
       <div className="mpt-eintrag">
-        <div className="fett">{z.name || z.gefaess || 'MPT-Eintrag'}</div>
-        <div className="sehr-leise">
-          {[z.kanal, z.gefaess !== z.name ? z.gefaess : null, z.status].filter(Boolean).join(' · ')}
-          {z.start && <> · Aktion {kurz(z.start)}–{kurz(z.ende)}</>}
+        <div className="fett">{z.name || z.gefaess || 'MPT-Eintrag'}{z.budget && <span className="a-stichworte"> – {z.budget}</span>}</div>
+        <div className="mpt-angaben" style={{ marginTop: 4 }}>
+          {z.status && <span className="mpt-status">{z.status}</span>}
+          {z.start && <span>Start {kurz(z.start, true)}</span>}
+          {z.ende && <span>Ende {kurz(z.ende, true)}</span>}
+          {(z.kanal || z.gefaess) && <span>{[z.kanal, z.gefaess !== z.name ? z.gefaess : null].filter(Boolean).join(' · ')}</span>}
         </div>
         <div className="badges" style={{ marginTop: 6 }}>
           {z.anzahl > 1 && <Badge icon={CopyCheck} title="Gleiche Zeilen im MPT – als eine Aufgabe zusammengefasst">{z.anzahl} Einträge</Badge>}

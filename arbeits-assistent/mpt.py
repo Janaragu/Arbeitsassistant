@@ -481,17 +481,18 @@ def _schluessel(z):
 
 
 def aufgaben_text(z):
+    """Titel: «MPT: Name – Budget» (so steht es auch in Meldungen und im Export)."""
     name = z.get("name") or z.get("gefaess") or "MPT-Eintrag"
-    teile = [f"MPT ausfüllen: {name}"]
-    if z.get("kanal"):
-        teile.append(z["kanal"])
-    if z.get("start") and z.get("ende"):
-        s, e = dt.date.fromisoformat(z["start"]), dt.date.fromisoformat(z["ende"])
-        teile.append(f"Aktion {s:%d.%m.}–{e:%d.%m.%Y}")
-    text = " · ".join(teile)
+    text = f"MPT: {name}" + (f" – {z['budget']}" if z.get("budget") else "")
     if z.get("anzahl", 1) > 1:
         text += f" ({z['anzahl']} Einträge)"
     return text
+
+
+def details(z):
+    """Was «Was steht an» zu einem MPT-Eintrag anzeigt (keine Preise, nur die Angaben aus den Spalten)."""
+    felder = ("name", "budget", "status", "start", "ende", "faellig", "kanal", "gefaess", "pm_mpt", "anzahl")
+    return {f: z.get(f) for f in felder if z.get(f) not in (None, "")}
 
 
 def aufbereiten(roh, heute=None):
@@ -604,10 +605,12 @@ def uebernehmen(zeilen):
         if bisher and bisher["erledigt"]:
             uebersprungen += 1
         elif bisher:
-            pendenzen.aufgabe_aktualisieren(bisher["id"], text, z["faellig"], erinnern, z.get("pm") or None, ref)
+            pendenzen.aufgabe_aktualisieren(bisher["id"], text, z["faellig"], erinnern, z.get("pm") or None, ref,
+                                            details(z))
             aktualisiert += 1
         else:
             pendenzen.aufgabe_neu(text, frist=z["faellig"], pm=z.get("pm") or None, quelle="mpt", ref=ref,
-                                  auftraggeber=z.get("pm_mpt") or "MPT", bereich="MPT", erinnern=erinnern)
+                                  auftraggeber=z.get("pm_mpt") or "MPT", bereich="MPT", erinnern=erinnern,
+                                  details=details(z))
             neu += 1
     return {"neu": neu, "aktualisiert": aktualisiert, "erledigt": erledigt, "uebersprungen": uebersprungen}

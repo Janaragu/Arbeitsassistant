@@ -565,8 +565,11 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
 .l-teil { display: inline-flex; align-items: center; gap: 6px; }
 .l-pm { color: var(--text); font-weight: 650; }
 .l-rechts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.l-frist { font-size: 13px; font-weight: 750; white-space: nowrap; }
+.l-frist { font-size: 14px; font-weight: 800; white-space: nowrap; }
 .l-zeile .a-knoepfe { opacity: .45; }
 .l-zeile:hover .a-knoepfe, .l-zeile:focus-within .a-knoepfe { opacity: 1; }
 .l-pm-wahl { grid-column: 2 / 4; max-width: 320px; }
 .l-pm-wahl select { padding-top: 6px; padding-bottom: 6px; font-size: 13.5px; }
+.mpt-angaben { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 13px; color: var(--text2); flex-basis: 100%; }
+.mpt-angaben b { color: var(--text); font-weight: 750; }
+.mpt-status { font-size: 12px; font-weight: 750; padding: 2px 9px; border-radius: 999px; background: var(--akzent-weich); color: var(--akzent-text); }

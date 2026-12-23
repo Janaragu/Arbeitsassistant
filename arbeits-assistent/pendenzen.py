@@ -39,7 +39,7 @@ NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT '
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
               ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"),
               ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"),
-              ("mails", "stichworte", "TEXT"))
+              ("mails", "stichworte", "TEXT"), ("aufgaben", "details", "TEXT"))
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -180,13 +180,14 @@ def aufgabe_bereich_setzen(aufgabe_id, bereich):
 
 
 def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber="", bereich=None,
-                erinnern=None):
+                erinnern=None, details=None):
+    """details: kleine Zusatzangaben für die Anzeige (z.B. MPT: Name, Budget, Status, Aktionsdaten)."""
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
         cur = con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, ref, "
-                          "bereich, erinnern) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          "bereich, erinnern, details) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                           (text.strip()[:300], frist or None, auftraggeber[:120], prio, jetzt, pm, quelle, ref,
-                           bereich, erinnern or None))
+                           bereich, erinnern or None, json.dumps(details, ensure_ascii=False) if details else None))
         return cur.lastrowid
 
 
@@ -205,14 +206,15 @@ def aufgabe_mpt_gleich(text, frist):
     return dict(z) if z else None
 
 
-def aufgabe_aktualisieren(aufgabe_id, text, frist, erinnern, pm=None, ref=None):
+def aufgabe_aktualisieren(aufgabe_id, text, frist, erinnern, pm=None, ref=None, details=None):
     """Bestehende Aufgabe neu einlesen (z.B. MPT-Frist hat sich geändert); ein von Hand gesetzter PM bleibt."""
     with closing(_verbindung()) as con, con:
         alt = con.execute("SELECT frist, erinnern FROM aufgaben WHERE id=?", (aufgabe_id,)).fetchone()
         neu_erinnern = alt and (alt["erinnern"] or "") != (erinnern or "")
-        con.execute("UPDATE aufgaben SET text=?, frist=?, erinnern=?, pm=COALESCE(pm, ?), ref=COALESCE(?, ref)"
-                    + (", erinnert=0" if neu_erinnern else "") + " WHERE id=?",
-                    (text.strip()[:300], frist or None, erinnern or None, pm, ref, aufgabe_id))
+        con.execute("UPDATE aufgaben SET text=?, frist=?, erinnern=?, pm=COALESCE(pm, ?), ref=COALESCE(?, ref), "
+                    "details=COALESCE(?, details)" + (", erinnert=0" if neu_erinnern else "") + " WHERE id=?",
+                    (text.strip()[:300], frist or None, erinnern or None, pm, ref,
+                     json.dumps(details, ensure_ascii=False) if details else None, aufgabe_id))
 
 
 def faellige_erinnerungen(heute=None):
@@ -315,6 +317,10 @@ def offene_aufgaben(heute=None):
             z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"),
                               texte=(z.get("absender_adresse"), z.get("betreff")))
         z["kachel"] = kachel_fuer(z)
+        try:
+            z["details"] = json.loads(z.get("details") or "null")
+        except ValueError:
+            z["details"] = None
         if z.get("betreff") is not None:              # Mail-Aufgabe: Stichwörter für «Mail von X – …»
             try:
                 z["stichworte"] = json.loads(z.get("stichworte") or "[]")

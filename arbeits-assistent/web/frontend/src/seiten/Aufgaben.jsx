@@ -147,19 +147,47 @@ function MailTitel({ a }) {
 const ALLE = '__alle__'
 const GRUPPE_PUNKT = { 'Überfällig': 'var(--rot)', Heute: 'var(--rot)', Morgen: 'var(--gelb)', 'Diese Woche': 'var(--gelb)', 'Später': 'var(--text3)', 'Ohne Frist': 'var(--text3)' }
 
+// MPT-Eintrag: Titel «Name – Budget», darunter Status, Fälligkeit und Aktionszeitraum auf einen Blick
+const kurzDatum = (iso, jahr = false) => {
+  if (!iso) return ''
+  const t = new Date(`${iso.slice(0, 10)}T00:00:00`)
+  return `${WT[t.getDay()]} ${t.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', ...(jahr ? { year: 'numeric' } : {}) })}`
+}
+function MptTitel({ m }) {
+  return (
+    <>
+      <span>{m.name || m.gefaess || 'MPT-Eintrag'}</span>
+      {m.budget && <span className="a-stichworte"> – {m.budget}</span>}
+      {m.anzahl > 1 && <span className="a-stichworte"> ({m.anzahl} Einträge)</span>}
+    </>
+  )
+}
+function MptAngaben({ m }) {
+  return (
+    <span className="mpt-angaben">
+      {m.status && <span className="mpt-status">{m.status}</span>}
+      {m.start && <span>Start {kurzDatum(m.start)}</span>}
+      {m.ende && <span>Ende {kurzDatum(m.ende)}</span>}
+      {(m.kanal || m.gefaess) && <span>{[m.kanal, m.gefaess !== m.name ? m.gefaess : null].filter(Boolean).join(' · ')}</span>}
+    </span>
+  )
+}
+
 function ListenZeile({ a, d, fertig, zeigeDetail, bearbeiten, screenshots }) {
   const [laeuft, los] = useAktion()
   const melden = useMeldung()
   const ist_mail = a.mail_id && a.betreff
+  const mpt = a.quelle === 'mpt' && a.details ? a.details : null
   const BIcon = KACHEL_ICON[a.kachel] || LayoutGrid
   return (
     <div className="l-zeile">
       <Knopf className="klein rund l-haken" icon={Check} title="Erledigt" laeuft={laeuft}
         onClick={async () => { const r = await los(() => post(`/aufgaben/${a.id}/erledigt`, {}), 'Erledigt'); if (r) fertig() }} />
       <button type="button" className="a-inhalt" onClick={() => (ist_mail ? zeigeDetail(a) : bearbeiten(a))} title={ist_mail ? 'Mail ansehen' : 'Bearbeiten'}>
-        <span className="l-titel">{ist_mail ? <MailTitel a={a} /> : a.text}</span>
+        <span className="l-titel">{ist_mail ? <MailTitel a={a} /> : mpt ? <MptTitel m={mpt} /> : a.text}</span>
         <span className="l-meta">
           {ist_mail && <span className="l-aufgabe">{a.text}</span>}
+          {mpt && <MptAngaben m={mpt} />}
           {!ist_mail && a.auftraggeber && a.quelle !== 'mpt' && <span>{a.auftraggeber}</span>}
           <span className="l-teil"><BIcon size={14} />{KACHEL_KURZ[a.kachel] || a.kachel}</span>
           {a.pm && <span className="l-teil l-pm"><span className="punkt" style={{ background: d.pm_farben[a.pm] }} />{a.pm}</span>}
@@ -169,7 +197,7 @@ function ListenZeile({ a, d, fertig, zeigeDetail, bearbeiten, screenshots }) {
         </span>
       </button>
       <div className="l-rechts">
-        <span className="l-frist" style={{ color: FRIST_FARBE[a.gruppe] }}>{fristText(a)}</span>
+        <span className="l-frist" style={{ color: FRIST_FARBE[a.gruppe] }}>{mpt ? `Fällig: ${fristText(a)}` : fristText(a)}</span>
         <div className="a-knoepfe">
           <Knopf className="klein rund" icon={ImagePlus} title="Screenshot anhängen (Strg+V)" onClick={() => screenshots(a)} />
           <Knopf className="klein rund" icon={MoreHorizontal} title="PM ändern, Bereich ändern, löschen" onClick={() => bearbeiten(a)} />
