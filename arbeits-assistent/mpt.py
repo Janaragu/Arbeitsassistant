@@ -419,8 +419,17 @@ def _zeilen_aus_text(text):
         if kopf:
             werte = {kopf[i]: x for i, x in enumerate(t) if i in kopf and x}
         else:
-            werte = _nach_reihenfolge([{"text": x} for x in t if x])
+            werte = {}
+            # Ohne Kopfzeile, aber mit Tabulatoren: Spalten stehen in der MPT-Reihenfolge (leere Zellen bleiben
+            # erhalten). Ab der ersten von drei Datums-Spalten zählen – davor kann eine Auswahl-Spalte stehen.
+            erstes = next((i for i, x in enumerate(t) if DATUM.fullmatch(x.strip() or "-")), None)
+            if trenner == "\t" and erstes and len(t) >= erstes + 3 and all(_datum(x) for x in t[erstes:erstes + 3]):
+                start = erstes - 1
+                werte = {f: x for f, x in zip(FELDER, t[start:]) if x}
+            if not _datum(werte.get("faellig", "")):
+                werte = _nach_reihenfolge([{"text": x} for x in t if x])
         if _datum(werte.get("faellig", "")):
+            werte["_zeile"] = " ".join(t)       # falls die PM-Spalte nicht passt: PM in der ganzen Zeile suchen
             ergebnis.append(werte)
     return ergebnis, kopf is not None
 
@@ -524,7 +533,7 @@ def aufbereiten(roh, heute=None):
     zeilen = list(gruppen.values())
     for z in zeilen:
         z["text"] = aufgaben_text(z)
-        bisher = pendenzen.aufgabe_per_ref(z["ref"])
+        bisher = pendenzen.aufgabe_per_ref(z["ref"]) or pendenzen.aufgabe_mpt_gleich(z["text"], z["faellig"])
         z["bekannt"] = None if not bisher else ("erledigt" if bisher["erledigt"] else "offen")
         z["in_produktion"] = status_fertig(z["status"])
         if z["in_produktion"]:
@@ -571,7 +580,8 @@ def uebernehmen(zeilen):
     neu = aktualisiert = uebersprungen = erledigt = 0
     for z in zeilen:
         if status_fertig(z.get("status")):          # Marketing produziert schon: offene Aufgabe abschliessen
-            bisher = pendenzen.aufgabe_per_ref(z.get("ref") or _schluessel(z))
+            bisher = (pendenzen.aufgabe_per_ref(z.get("ref") or _schluessel(z))
+                      or pendenzen.aufgabe_mpt_gleich(z.get("text") or aufgaben_text(z), z.get("faellig")))
             if bisher and not bisher["erledigt"]:
                 pendenzen.aufgabe_erledigt(bisher["id"])
                 erledigt += 1
@@ -590,11 +600,11 @@ def uebernehmen(zeilen):
             pendenzen.pm_lernen(z["pm_mpt"], z["pm"])      # von Hand gewählt: nächstes Mal automatisch
         text = z.get("text") or aufgaben_text(z)
         ref = z.get("ref") or _schluessel(z)
-        bisher = pendenzen.aufgabe_per_ref(ref)
+        bisher = pendenzen.aufgabe_per_ref(ref) or pendenzen.aufgabe_mpt_gleich(text, z["faellig"])
         if bisher and bisher["erledigt"]:
             uebersprungen += 1
         elif bisher:
-            pendenzen.aufgabe_aktualisieren(bisher["id"], text, z["faellig"], erinnern, z.get("pm") or None)
+            pendenzen.aufgabe_aktualisieren(bisher["id"], text, z["faellig"], erinnern, z.get("pm") or None, ref)
             aktualisiert += 1
         else:
             pendenzen.aufgabe_neu(text, frist=z["faellig"], pm=z.get("pm") or None, quelle="mpt", ref=ref,

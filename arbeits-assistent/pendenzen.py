@@ -197,14 +197,22 @@ def aufgabe_per_ref(ref):
     return dict(z) if z else None
 
 
-def aufgabe_aktualisieren(aufgabe_id, text, frist, erinnern, pm=None):
+def aufgabe_mpt_gleich(text, frist):
+    """Offene MPT-Aufgabe mit gleichem Text und gleicher Frist (falls die Referenz sich geändert hat)."""
+    with closing(_verbindung()) as con:
+        z = con.execute("SELECT * FROM aufgaben WHERE quelle='mpt' AND erledigt=0 AND text=? AND frist=? "
+                        "ORDER BY id DESC", (text.strip()[:300], frist)).fetchone()
+    return dict(z) if z else None
+
+
+def aufgabe_aktualisieren(aufgabe_id, text, frist, erinnern, pm=None, ref=None):
     """Bestehende Aufgabe neu einlesen (z.B. MPT-Frist hat sich geändert); ein von Hand gesetzter PM bleibt."""
     with closing(_verbindung()) as con, con:
         alt = con.execute("SELECT frist, erinnern FROM aufgaben WHERE id=?", (aufgabe_id,)).fetchone()
         neu_erinnern = alt and (alt["erinnern"] or "") != (erinnern or "")
-        con.execute("UPDATE aufgaben SET text=?, frist=?, erinnern=?, pm=COALESCE(pm, ?)"
+        con.execute("UPDATE aufgaben SET text=?, frist=?, erinnern=?, pm=COALESCE(pm, ?), ref=COALESCE(?, ref)"
                     + (", erinnert=0" if neu_erinnern else "") + " WHERE id=?",
-                    (text.strip()[:300], frist or None, erinnern or None, pm, aufgabe_id))
+                    (text.strip()[:300], frist or None, erinnern or None, pm, ref, aufgabe_id))
 
 
 def faellige_erinnerungen(heute=None):
