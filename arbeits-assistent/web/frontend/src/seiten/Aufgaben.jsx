@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import {
   Box, Calendar, Check, ClipboardList, Download, ExternalLink, FlaskConical, Flag, LayoutGrid, ListChecks, Mail,
   Megaphone, Monitor, MoreHorizontal, Network, Package, Pencil, Plus, Save, ShoppingCart, Star, Tag, Trash2, Undo2,
-  User, Users, ArrowRight, ImagePlus, Bell,
+  User, Users, ArrowRight, ImagePlus, Bell, Search,
 } from 'lucide-react'
 import { del, get, hochladen, linkHerunterladen, post } from '../api'
 import {
@@ -130,57 +130,6 @@ function Erinnerung({ a }) {
   return <Badge farbe={jetzt ? 'gelb' : ''} icon={Bell} title="Erinnerung 3 Arbeitstage vor der Frist – PM ans Ausfüllen erinnern">{jetzt ? 'PM erinnern' : `Erinnerung ${kurz}`}</Badge>
 }
 
-function AufgabeKarte({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshots }) {
-  const [laeuft, los] = useAktion()
-  const melden = useMeldung()
-  const ist_mail = a.quelle === 'mail' && istOutlookMail(a.mail_id)
-  const QIcon = QUELLE_ICON[a.quelle] || Mail
-  return (
-    <Karte className="aufgabe">
-      {a.mail_id && a.betreff ? (
-        <>
-          <div className="text"><MailTitel a={a} /></div>
-          <div className="a-aufgabe" style={{ fontSize: 15 }}>{a.text}</div>
-        </>
-      ) : <div className="text">{a.text}</div>}
-      <div className="badges" style={{ marginTop: 8 }}>
-        <Badge farbe={GRUPPE_FARBE[a.gruppe]} icon={Calendar}>{fristText(a)}</Badge>
-        <Badge icon={QIcon}>{d.quellen[a.quelle] || 'Mail'}</Badge>
-        {a.prio === 'hoch' && <Badge farbe="rot" icon={Flag}>hoch</Badge>}
-        {mitPm && <Badge farbe={a.pm ? 'akzent' : 'gelb'} icon={User}>{a.pm || OHNE_PM}</Badge>}
-        {a.erinnern && <Erinnerung a={a} />}
-      </div>
-      {a.mail_id && a.betreff ? (
-        <button type="button" className="klickzeile" style={{ marginTop: 8 }} onClick={() => zeigeDetail(a)}>
-          <Mail size={17} style={{ marginTop: 2, color: 'var(--akzent-text)', flex: 'none' }} />
-          <span className="txt"><span className="titel">{a.betreff}</span><span className="unter">{a.auftraggeber || a.absender}</span></span>
-          <ArrowRight className="pfeil" size={18} />
-        </button>
-      ) : (a.auftraggeber || a.absender) ? <div className="sehr-leise" style={{ marginTop: 6 }}>{a.auftraggeber || a.absender}</div> : null}
-      <BilderLeiste a={a} oeffnen={() => screenshots(a)} />
-      {!a.pm && (
-        <div style={{ marginTop: 10 }}>
-          <Auswahl wert="" leer="PM zuordnen …" optionen={d.pms.map((p) => p.name)} onChange={async (pm) => {
-            if (!pm) return
-            const r = await los(() => post(`/aufgaben/${a.id}/pm`, { pm, lernen_von: a.quelle === 'mail' ? a.absender : null }))
-            if (r) { if (a.quelle === 'mail' && a.absender) melden(`Gemerkt: Mails von ${a.absender} gehören zu ${pm}`); fertig() }
-          }} />
-        </div>
-      )}
-      <div className="aufgabe-knoepfe">
-        <Knopf className="klein rund" icon={Check} title="Erledigt" laeuft={laeuft}
-          onClick={async () => { const r = await los(() => post(`/aufgaben/${a.id}/erledigt`, {}), 'Erledigt'); if (r) fertig() }} />
-        {ist_mail && d.outlook && (
-          <Knopf className="klein rund" icon={ExternalLink} title="Mail in Outlook öffnen"
-            onClick={() => los(() => post('/outlook/oeffnen', { mail_id: a.mail_id, store_id: a.store_id, betreff: a.betreff, datum: a.datum }), 'In Outlook geöffnet')} />
-        )}
-        <Knopf className="klein rund" icon={ImagePlus} title="Screenshot anhängen (Strg+V)" onClick={() => screenshots(a)} />
-        <Knopf className="klein rund" icon={MoreHorizontal} title="PM ändern, Kachel ändern, löschen" onClick={() => bearbeiten(a)} />
-      </div>
-    </Karte>
-  )
-}
-
 // Mail-Aufgabe: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
 function MailTitel({ a }) {
   return (
@@ -192,36 +141,42 @@ function MailTitel({ a }) {
   )
 }
 
-// Kompakte Aufgaben-Zeile in einer Bereichs-Karte
-function AufgabeZeile({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshots }) {
+// ---------------------------------------------------------------------------
+//  Eine Liste nach Dringlichkeit, links filtern (PM, Bereich, Quelle), oben suchen
+// ---------------------------------------------------------------------------
+const ALLE = '__alle__'
+const GRUPPE_PUNKT = { 'Überfällig': 'var(--rot)', Heute: 'var(--rot)', Morgen: 'var(--gelb)', 'Diese Woche': 'var(--gelb)', 'Später': 'var(--text3)', 'Ohne Frist': 'var(--text3)' }
+
+function ListenZeile({ a, d, fertig, zeigeDetail, bearbeiten, screenshots }) {
   const [laeuft, los] = useAktion()
   const melden = useMeldung()
   const ist_mail = a.mail_id && a.betreff
+  const BIcon = KACHEL_ICON[a.kachel] || LayoutGrid
   return (
-    <div className="a-zeile">
-      <Knopf className="klein rund" icon={Check} title="Erledigt" laeuft={laeuft}
+    <div className="l-zeile">
+      <Knopf className="klein rund l-haken" icon={Check} title="Erledigt" laeuft={laeuft}
         onClick={async () => { const r = await los(() => post(`/aufgaben/${a.id}/erledigt`, {}), 'Erledigt'); if (r) fertig() }} />
-      <button type="button" className="a-inhalt" onClick={() => (ist_mail ? zeigeDetail(a) : bearbeiten(a))}
-        title={ist_mail ? 'Mail ansehen' : 'Bearbeiten'}>
-        {ist_mail ? (
-          <>
-            <span className="a-text"><MailTitel a={a} /></span>
-            <span className="a-aufgabe">{a.text}</span>
-          </>
-        ) : <span className="a-text">{a.text}</span>}
-        <span className="a-meta">
-          <span style={{ color: FRIST_FARBE[a.gruppe], fontWeight: 650 }}>{fristText(a)}</span>
-          {mitPm && <span>{a.pm || OHNE_PM}</span>}
+      <button type="button" className="a-inhalt" onClick={() => (ist_mail ? zeigeDetail(a) : bearbeiten(a))} title={ist_mail ? 'Mail ansehen' : 'Bearbeiten'}>
+        <span className="l-titel">{ist_mail ? <MailTitel a={a} /> : a.text}</span>
+        <span className="l-meta">
+          {ist_mail && <span className="l-aufgabe">{a.text}</span>}
+          {!ist_mail && a.auftraggeber && a.quelle !== 'mpt' && <span>{a.auftraggeber}</span>}
+          <span className="l-teil"><BIcon size={14} />{KACHEL_KURZ[a.kachel] || a.kachel}</span>
+          {a.pm && <span className="l-teil l-pm"><span className="punkt" style={{ background: d.pm_farben[a.pm] }} />{a.pm}</span>}
+          {a.prio === 'hoch' && <Badge farbe="rot" icon={Flag}>hoch</Badge>}
           {a.erinnern && <Erinnerung a={a} />}
-          {a.bilder?.length > 0 && <span className="a-quelle"><ImagePlus size={12} /> {a.bilder.length}</span>}
+          {a.bilder?.length > 0 && <span className="l-teil"><ImagePlus size={13} />{a.bilder.length}</span>}
         </span>
       </button>
-      <div className="a-knoepfe">
-        <Knopf className="klein rund" icon={ImagePlus} title="Screenshot anhängen (Strg+V)" onClick={() => screenshots(a)} />
-        <Knopf className="klein rund" icon={MoreHorizontal} title="PM ändern, Bereich ändern, löschen" onClick={() => bearbeiten(a)} />
+      <div className="l-rechts">
+        <span className="l-frist" style={{ color: FRIST_FARBE[a.gruppe] }}>{fristText(a)}</span>
+        <div className="a-knoepfe">
+          <Knopf className="klein rund" icon={ImagePlus} title="Screenshot anhängen (Strg+V)" onClick={() => screenshots(a)} />
+          <Knopf className="klein rund" icon={MoreHorizontal} title="PM ändern, Bereich ändern, löschen" onClick={() => bearbeiten(a)} />
+        </div>
       </div>
       {!a.pm && (
-        <div className="a-pm">
+        <div className="l-pm-wahl">
           <Auswahl wert="" leer="PM zuordnen …" optionen={d.pms.map((p) => p.name)} onChange={async (pm) => {
             if (!pm) return
             const r = await los(() => post(`/aufgaben/${a.id}/pm`, { pm, lernen_von: a.quelle === 'mail' ? a.absender : null }))
@@ -233,81 +188,80 @@ function AufgabeZeile({ a, d, mitPm, fertig, zeigeDetail, bearbeiten, screenshot
   )
 }
 
-// Grosse Karte pro Bereich (MPT, Aufträge, Artikel eröffnen …) mit den Aufgaben darin
-function BereichKarte({ name, liste, farbe, d, mitPm, karteProps }) {
-  const [alle, setAlle] = useState(false)
-  const { thema } = useThema()
-  const Icon = KACHEL_ICON[name] || LayoutGrid
-  const l = sortiert(liste, d.gruppen)
-  const dringend = l.filter((a) => a.gruppe === 'Überfällig' || a.gruppe === 'Heute').length
-  const zeigen = alle ? l : l.slice(0, 5)
+function Filter({ titel, optionen, wert, setWert }) {
   return (
-    <Karte className="bereich">
-      <div className="bereich-kopf">
-        <span className="bereich-icon" style={{ color: thema === 'hell' ? 'var(--text)' : farbe, background: `${farbe}22` }}><Icon size={20} /></span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="bereich-titel">{name}</div>
-          <div className="sehr-leise">
-            {l.length} offen{dringend ? <span style={{ color: 'var(--rot)', fontWeight: 650 }}> · {dringend} dringend</span> : ''}
-          </div>
-        </div>
-        <span className={`bereich-zahl ${dringend ? 'dringend' : ''}`}>{l.length}</span>
-      </div>
-      <div className="bereich-liste">
-        {zeigen.map((a) => <AufgabeZeile key={a.id} a={a} d={d} mitPm={mitPm} {...karteProps} />)}
-      </div>
-      {l.length > 5 && (
-        <button type="button" className="bereich-mehr" onClick={() => setAlle(!alle)}>
-          {alle ? 'Weniger anzeigen' : `Alle ${l.length} anzeigen`}
+    <div className="l-filter karte">
+      <div className="l-filter-titel">{titel}</div>
+      {optionen.map(([k, name, zahl, vorne]) => (
+        <button key={k} type="button" aria-pressed={wert === k} className={`l-chip ${wert === k ? 'an' : ''}`} onClick={() => setWert(k)}>
+          {vorne}<span className="nm">{name}</span><span className="zahl">{zahl}</span>
         </button>
-      )}
-    </Karte>
+      ))}
+    </div>
   )
 }
 
-const ALLE = '__alle__'
+function useMerken(schluessel, start) {
+  const [w, setW] = useState(() => { try { return localStorage.getItem(schluessel) || start } catch (e) { return start } })
+  return [w, (x) => { setW(x); try { localStorage.setItem(schluessel, x) } catch (e) { /* egal */ } }]
+}
 
-// PM wählen (oder alle), darunter die Bereiche dieses PMs als grosse Karten
-function NachPm({ d, gefiltert, karteProps }) {
-  const [pm, setPmRoh] = useState(() => { try { return localStorage.getItem('aufgaben_pm') || ALLE } catch (e) { return ALLE } })
-  const setPm = (x) => { setPmRoh(x); try { localStorage.setItem('aufgaben_pm', x) } catch (e) { /* egal */ } }
-  const ohne = gefiltert.filter((a) => !a.pm)
-  const wahl = [[ALLE, 'Alle PMs', 'var(--akzent)'], ...d.pms.map((p) => [p.name, p.name, d.pm_farben[p.name]]),
-    ...(ohne.length ? [[OHNE_PM, OHNE_PM, '#A9AEB8']] : [])]
-  const aktiv = wahl.some(([k]) => k === pm) ? pm : ALLE
-  const liste = aktiv === ALLE ? gefiltert : gefiltert.filter((a) => (aktiv === OHNE_PM ? !a.pm : a.pm === aktiv))
-  const farbe = wahl.find(([k]) => k === aktiv)[2]
-  const gruppen = {}
-  liste.forEach((a) => { (gruppen[a.kachel] = gruppen[a.kachel] || []).push(a) })
-  const dringlichkeit = (l) => Math.min(...l.map((a) => d.gruppen.indexOf(a.gruppe)))
-  const bereiche = Object.keys(gruppen).sort((x, y) => dringlichkeit(gruppen[x]) - dringlichkeit(gruppen[y])
-    || ((d.kacheln.indexOf(x) + 1 || 99) - (d.kacheln.indexOf(y) + 1 || 99)))
-  const kategorien = aktiv !== ALLE && aktiv !== OHNE_PM ? d.pm_kategorien[aktiv] : null
+function Liste({ d, quelle, setQuelle, karteProps }) {
+  const [pm, setPm] = useMerken('aufgaben_filter_pm', ALLE)
+  const [bereich, setBereich] = useMerken('aufgaben_filter_bereich', ALLE)
+  const [suche, setSuche] = useState('')
+  const passtPm = (a, k = pm) => k === ALLE || (k === OHNE_PM ? !a.pm : a.pm === k)
+  const passtBereich = (a, k = bereich) => k === ALLE || a.kachel === k
+  const passtQuelle = (a, k = quelle) => k === ALLE || a.quelle === k
+  const q = suche.trim().toLowerCase()
+  const passtSuche = (a) => !q || [a.text, a.betreff, a.absender, a.auftraggeber, a.pm, a.kachel, ...(a.stichworte || [])]
+    .some((x) => (x || '').toLowerCase().includes(q))
+  const alle = d.aufgaben
+  const sichtbar = alle.filter((a) => passtPm(a) && passtBereich(a) && passtQuelle(a) && passtSuche(a))
+  // Zahlen je Filter: mit den anderen Filtern, damit man sieht, was übrig bleibt
+  const zahlPm = (k) => alle.filter((a) => passtPm(a, k) && passtBereich(a) && passtQuelle(a)).length
+  const zahlBereich = (k) => alle.filter((a) => passtPm(a) && passtBereich(a, k) && passtQuelle(a)).length
+  const zahlQuelle = (k) => alle.filter((a) => passtPm(a) && passtBereich(a) && passtQuelle(a, k)).length
+  const bereiche = d.kacheln.filter((k) => alle.some((a) => a.kachel === k))
+  const punkt = (f) => <span className="punkt" style={{ background: f }} />
+  const pmOpt = [[ALLE, 'Alle PMs', zahlPm(ALLE)], ...d.pms.map((p) => [p.name, p.name, zahlPm(p.name), punkt(d.pm_farben[p.name])]),
+    ...(alle.some((a) => !a.pm) ? [[OHNE_PM, OHNE_PM, zahlPm(OHNE_PM), punkt('#A9AEB8')]] : [])]
+  const bOpt = [[ALLE, 'Alle Bereiche', zahlBereich(ALLE)], ...bereiche.map((k) => {
+    const I = KACHEL_ICON[k] || LayoutGrid
+    return [k, KACHEL_KURZ[k] || k, zahlBereich(k), <I key="i" size={15} className="ic" />]
+  })]
+  const qOpt = [[ALLE, 'Alle Quellen', zahlQuelle(ALLE)], ...Object.entries(d.quellen).map(([k, name]) => {
+    const I = QUELLE_ICON[k] || Mail
+    return [k, name, zahlQuelle(k), <I key="i" size={15} className="ic" />]
+  })]
+  const gefiltert = pm !== ALLE || bereich !== ALLE || quelle !== ALLE || q
   return (
-    <>
-      <div className="pm-wahl">
-        {wahl.map(([k, name, f]) => {
-          const l = k === ALLE ? gefiltert : gefiltert.filter((a) => (k === OHNE_PM ? !a.pm : a.pm === k))
-          const dr = l.filter((a) => a.gruppe === 'Überfällig' || a.gruppe === 'Heute').length
+    <div className="l-raster">
+      <aside className="l-seite" aria-label="Filter">
+        <Filter titel="PM" optionen={pmOpt} wert={pmOpt.some(([k]) => k === pm) ? pm : ALLE} setWert={setPm} />
+        <Filter titel="Bereich" optionen={bOpt} wert={bOpt.some(([k]) => k === bereich) ? bereich : ALLE} setWert={setBereich} />
+        <Filter titel="Quelle" optionen={qOpt} wert={quelle} setWert={setQuelle} />
+      </aside>
+      <div className="l-haupt">
+        <label className="l-suche">
+          <Search size={18} />
+          <span className="nur-vorlesen">Aufgaben suchen</span>
+          <input type="search" value={suche} onChange={(e) => setSuche(e.target.value)} placeholder="Suchen – z.B. «Lumina», «MPT», «WEP 4711» …" />
+          {gefiltert && <button type="button" className="l-zurueck" onClick={() => { setPm(ALLE); setBereich(ALLE); setQuelle(ALLE); setSuche('') }}>Filter zurücksetzen</button>}
+        </label>
+        {!sichtbar.length && <Karte><Leer icon={ListChecks}>{alle.length ? 'Mit diesen Filtern ist nichts offen.' : 'Keine offenen Aufgaben. Im Mail-Assistenten Mails einordnen oder MPT einlesen, dann erscheinen sie hier.'}</Leer></Karte>}
+        {d.gruppen.map((g) => {
+          const l = sortiert(sichtbar.filter((a) => a.gruppe === g), d.gruppen)
+          if (!l.length) return null
           return (
-            <button key={k} type="button" className={`pm-knopf ${k === aktiv ? 'aktiv' : ''}`} onClick={() => setPm(k)}
-              style={k === aktiv ? { boxShadow: `inset 0 0 0 2px ${f}` } : undefined}>
-              <span className="name"><span className="punkt" style={{ background: f }} />{name}</span>
-              <span className="zahl">{l.length} offen{dr ? <span style={{ color: 'var(--rot)' }}> · {dr} dringend</span> : ''}</span>
-            </button>
+            <section key={g} className="karte l-gruppe" aria-label={g}>
+              <h2 className="l-gruppe-titel"><span className="punkt" style={{ background: GRUPPE_PUNKT[g] }} />{g}<span className="zahl">{l.length}</span></h2>
+              {l.map((a) => <ListenZeile key={a.id} a={a} d={d} {...karteProps} />)}
+            </section>
           )
         })}
       </div>
-      {kategorien?.length > 0 && <div className="sehr-leise" style={{ margin: '-6px 0 16px' }}>Zuständig für: {kategorien.slice(0, 6).join(' · ')}</div>}
-      {aktiv === OHNE_PM && <div className="sehr-leise" style={{ margin: '-6px 0 16px' }}>Einmal einem PM zuordnen – Mails desselben Absenders kommen danach automatisch dorthin.</div>}
-      {!liste.length ? (
-        <Karte><Leer icon={ListChecks}>Für {aktiv === ALLE ? 'niemanden' : aktiv} ist gerade nichts offen.</Leer></Karte>
-      ) : (
-        <div className="bereiche">
-          {bereiche.map((k) => <BereichKarte key={k} name={k} liste={gruppen[k]} farbe={farbe} d={d} mitPm={aktiv === ALLE} karteProps={karteProps} />)}
-        </div>
-      )}
-    </>
+    </div>
   )
 }
 
@@ -369,52 +323,32 @@ function Zustaendigkeiten({ pms }) {
 export default function Aufgaben() {
   const { farbe } = useThema()
   const [d, neu] = useDaten(() => get('/aufgaben'))
-  const [ansicht, setAnsicht] = useState('pm')
-  const [quellen, setQuellen] = useState(null)
+  const [quelle, setQuelle] = useMerken('aufgaben_filter_quelle', ALLE)
   const [neuOffen, setNeuOffen] = useState(false)
   const [mptOffen, setMptOffen] = useState(false)
   const [detail, setDetail] = useState(null)
   const [bearbeiten, setBearbeiten] = useState(null)
   const [screenshots, setScreenshots] = useState(null)
-  const gewaehlt = quellen || (d ? Object.keys(d.quellen) : [])
-  const gefiltert = useMemo(() => (d ? d.aufgaben.filter((a) => gewaehlt.includes(a.quelle)) : []), [d, gewaehlt])
   if (!d) return <Laedt />
+  const gewaehlt = quelle === ALLE ? Object.keys(d.quellen) : [quelle]
   const karteProps = { fertig: neu, zeigeDetail: (a) => setDetail({ art: 'mail', mail_id: a.mail_id, betreff: a.betreff, absender: a.absender, datum: a.datum, kategorie: a.kategorie, store_id: a.store_id, pm: a.pm }), bearbeiten: setBearbeiten, screenshots: setScreenshots }
   const zaehler = (g) => d.aufgaben.filter((a) => a.gruppe === g).length
 
   return (
     <div>
-      <Kopf titel="Was steht an" icon={ListChecks} farbe={farbe('aufgaben')} text="Alle offenen Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM oder nach Frist." />
+      <Kopf titel="Was steht an" icon={ListChecks} farbe={farbe('aufgaben')} text="Alle offenen Aufgaben aus Mails, MPT und eigenen Einträgen – nach Dringlichkeit. Links filtern nach PM oder Bereich." />
       {!d.pms.length ? (
         <Karte><div className="karte-titel" style={{ marginBottom: 12 }}><Users size={20} />Zuerst: deine PMs</div><PmFormular bisher={[]} gespeichert={neu} /></Karte>
       ) : (
         <>
           <Kennzahlen liste={[['Offen', d.aufgaben.length], ['Überfällig', zaehler('Überfällig')], ['Heute', zaehler('Heute')], ['Diese Woche', zaehler('Morgen') + zaehler('Diese Woche')]]} />
-          <div className="zeile-zwischen" style={{ marginBottom: 22 }}>
-            <div className="zeile" style={{ gap: 18 }}>
-              <Segmente optionen={[['pm', 'Nach PM'], ['frist', 'Nach Frist']]} wert={ansicht} onChange={setAnsicht} />
-              <Pillen optionen={Object.entries(d.quellen)} gewaehlt={gewaehlt} onChange={setQuellen} />
-            </div>
+          <div className="zeile-zwischen" style={{ marginBottom: 18, justifyContent: 'flex-end' }}>
             <div className="zeile">
               <Knopf icon={Megaphone} onClick={() => setMptOffen(true)}>MPT einlesen</Knopf>
               <Knopf icon={Plus} onClick={() => setNeuOffen(true)}>Neue Aufgabe</Knopf>
             </div>
           </div>
-          {!d.aufgaben.length && <Karte><Leer icon={ListChecks}>Keine offenen Aufgaben. Im Mail-Assistenten Mails einordnen oder MPT einlesen, dann erscheinen sie hier.</Leer></Karte>}
-          {ansicht === 'pm' ? (
-            <NachPm d={d} gefiltert={gefiltert} karteProps={karteProps} />
-          ) : d.gruppen.map((g) => {
-            const l = sortiert(gefiltert.filter((a) => a.gruppe === g), d.gruppen)
-            if (!l.length) return null
-            return (
-              <div key={g} style={{ marginBottom: 24 }}>
-                <h3 style={{ fontSize: 20, marginBottom: 12 }}>{g} · {l.length}</h3>
-                <div className="raster raster-3" style={{ alignItems: 'start' }}>
-                  {l.map((a) => <AufgabeKarte key={a.id} a={a} d={d} mitPm {...karteProps} />)}
-                </div>
-              </div>
-            )
-          })}
+          <Liste d={d} quelle={quelle} setQuelle={setQuelle} karteProps={karteProps} />
           <hr className="trenner" style={{ margin: '32px 0 20px' }} />
           <div className="raster raster-2" style={{ alignItems: 'start' }}>
             <Klapp titel="PMs verwalten" icon={Users}><PmFormular bisher={d.pms} gespeichert={neu} /></Klapp>

@@ -7,7 +7,7 @@ Menü wählst du die Seite:
   diese Woche fällig – alles anklickbar.
 - **Mails:** Outlook-Mails einordnen, Aufgaben erkennen, Anhänge auswerten, Antworten vorschlagen und das
   Antwort-Fenster in Outlook öffnen (gesendet wird nie automatisch).
-- **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – pro PM als Kacheln oder nach Frist.
+- **Was steht an:** offene Aufgaben aus Mails, MPT und eigenen Einträgen – eine Liste nach Dringlichkeit, links filtern nach PM, Bereich oder Quelle.
 - **Preisliste umwandeln, Preislisten vergleichen, Artikel eröffnen, Präsentation erstellen:** Dateien einfach
   auf die grosse Fläche ziehen.
 - **Trend-Radar:** neue Produkte, Themen im Aufwind und neue Matter-Geräte, dem richtigen PM zugeordnet.
@@ -269,12 +269,13 @@ Desktop-Verknüpfung «Arbeits-Assistent» in den geöffneten Ordner kopieren.
    legt den Anhang im Wissens-Ordner ab – danach können alle Fragen dazu stellen, auch über die Startseite.
    Die ausgewerteten Anhänge fliessen auch in die Antwort-Vorschläge ein. Ohne diesen Knopf wird nichts
    gespeichert.
-8. Auf **Was steht an** hat jeder PM eine eigene Spalte. Darin gibt es eine quadratische Kachel je Kategorie
-   (Mails beantworten, Artikel eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung,
-   Präsentation, Aufträge, Eigene) – aber nur, wenn dort etwas offen ist. Die Zahl an der Ecke zeigt, wie
-   viele Einträge drin sind: **rot**, wenn etwas überfällig oder heute fällig ist, sonst weiss. Unter dem
-   Namen steht die nächste Frist. Klick auf die Kachel klappt die Einträge auf; dort abhaken mit ✓, und
-   unter «…» PM oder Kachel ändern (deine Wahl bleibt, auch wenn die Mail neu eingeordnet wird).
+8. **Was steht an** zeigt alle offenen Aufgaben in einer Liste, nach Dringlichkeit gruppiert (überfällig / heute /
+   morgen / diese Woche / später / ohne Frist). Links filterst du nach PM, Bereich (Mails beantworten, Artikel
+   eröffnen, Preise, WEP, MPT, Marketing / DD, Reklamation, Bestellung, Präsentation, Aufträge, Eigene) oder
+   Quelle (Mail, MPT, Eigene); die Zahlen zeigen, was mit den übrigen Filtern übrig bleibt. Oben suchst du nach
+   Stichwörtern, Absendern oder Lieferanten. Die Filter bleiben gespeichert, «Filter zurücksetzen» zeigt wieder
+   alles. Abhaken mit ✓, unter «…» PM oder Bereich ändern (deine Wahl bleibt, auch wenn die Mail neu eingeordnet
+   wird). Aufgaben aus Mails stehen als «Mail von … – Stichwörter», darunter was zu tun ist.
    Beim ersten Mal trägst du deine 4 PMs ein; Aufgaben ohne PM stehen unter «Ohne PM» – einmal zuordnen,
    danach kommen Mails desselben Absenders automatisch zum richtigen PM.
    Unten unter **Zuständigkeiten** lädst du deine Liste hoch (Excel/CSV mit Code | PM-Kürzel | HerstellerID |
@@ -283,8 +284,7 @@ Desktop-Verknüpfung «Arbeits-Assistent» in den geöffneten Ordner kopieren.
    der Liste vorkommt, automatisch beim zuständigen PM (betreuen mehrere PMs einen Hersteller, gewinnt der
    mit den meisten Artikeln). Unter jedem PM-Namen stehen seine wichtigsten Kategorien. Mit «Zuordnung
    testen» prüfst du einen Absender oder Betreff. Die Liste bleibt lokal in `daten/`; eine neue Liste
-   hochladen ersetzt die alte. Von Hand zugeordnete Absender haben immer Vorrang. Die Ansicht «Nach Frist» zeigt
-   alles nach Dringlichkeit (überfällig / heute / morgen / diese Woche / später / ohne Frist).
+   hochladen ersetzt die alte. Von Hand zugeordnete Absender haben immer Vorrang.
    Export als JSON oder CSV für die Pendenzen-App.
 
 Gespeichert wird pro Mail nur Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität und die Aufgaben –
