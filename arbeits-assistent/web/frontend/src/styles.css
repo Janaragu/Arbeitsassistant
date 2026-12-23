@@ -514,3 +514,15 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
 .a-pm select { padding-top: 6px; padding-bottom: 6px; font-size: 13.5px; }
 .bereich-mehr { width: 100%; margin-top: 6px; padding: 8px; border: none; background: none; color: var(--akzent-text); font: inherit; font-weight: 650; font-size: 14px; cursor: pointer; border-radius: 10px; }
 .bereich-mehr:hover { background: var(--hover); }
+
+/* Tabelle → Excel */
+.gross-einfuegen { padding: 34px 28px; cursor: default; }
+.einfuegen-tabelle { margin-top: 14px; max-height: 56vh; overflow: auto; border: 1px solid var(--karte-rand); border-radius: 14px; }
+.einfuegen-tabelle table, .chat-tabelle table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.einfuegen-tabelle th, .einfuegen-tabelle td { padding: 7px 12px; border-bottom: 1px solid var(--karte-rand); text-align: left; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.einfuegen-tabelle th { position: sticky; top: 0; background: var(--karte-voll); font-weight: 750; z-index: 1; }
+.einfuegen-tabelle td.leer { background: var(--gelb-weich); }
+.einfuegen-tabelle .nr { color: var(--text3); width: 1%; font-variant-numeric: tabular-nums; }
+.chat-tabelle { overflow-x: auto; border: 1px solid var(--karte-rand); border-radius: 10px; max-width: 100%; }
+.chat-tabelle th, .chat-tabelle td { padding: 4px 8px; border-bottom: 1px solid var(--karte-rand); text-align: left; white-space: nowrap; font-size: 12.5px; }
+.chat-tabelle th { font-weight: 700; background: var(--hover); }

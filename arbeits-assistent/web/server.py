@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 import hintergrund  # noqa: E402
 import trends  # noqa: E402
-from web import r_mail, r_mpt, r_start, r_trends, r_werkzeuge, r_wissen  # noqa: E402
+from web import r_mail, r_mpt, r_start, r_tabelle, r_trends, r_werkzeuge, r_wissen  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
 
@@ -39,7 +39,7 @@ async def lebenszyklus(app):
 
 
 app = FastAPI(title="Arbeits-Assistent", docs_url=None, redoc_url=None, lifespan=lebenszyklus)
-for r in (r_start.router, r_mail.router, r_werkzeuge.router, r_wissen.router, r_trends.router, r_mpt.router):
+for r in (r_start.router, r_mail.router, r_werkzeuge.router, r_wissen.router, r_trends.router, r_mpt.router, r_tabelle.router):
     app.include_router(r)
 
 

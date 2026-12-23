@@ -147,6 +147,16 @@ kannst du auch hineinziehen oder auswählen. Auf der Karte erscheint eine kleine
 Bild gross. Auch «Neue Aufgabe» nimmt gleich einen Screenshot mit. Die Bilder liegen nur auf diesem Laptop
 (daten/bilder) und werden mit der Aufgabe gelöscht.
 
+## Tabelle aus einer Mail → Excel
+
+Steht in einer Mail eine Tabelle (kein Anhang): in Outlook die ganze Tabelle mit Überschriften markieren,
+**Strg + C**, dann im Tool **Strg + V** – entweder auf der Seite «Tabelle → Excel» oder direkt im Chatbot
+(bzw. im Fragefeld auf der Startseite). Das Tool erkennt Zeilen und Spalten, zeigt eine Vorschau mit kurzer
+Prüfung (leere Zellen, doppelte Zeilen, Ausreisser in Zahlenspalten) und speichert eine saubere Excel-Datei.
+Zahlen werden als Zahlen gespeichert («1'234.50», «CHF 12.50»), Artikelnummern, EAN und Werte mit führender
+Null bleiben unverändert. Das geht genauso mit Zellen, die aus Excel oder einer Webseite kopiert wurden.
+Nichts wird gespeichert oder verschickt.
+
 ## MPT einlesen
 
 In «Was steht an» oben rechts auf **MPT einlesen** klicken. Im MPT einen Screenshot der Liste machen

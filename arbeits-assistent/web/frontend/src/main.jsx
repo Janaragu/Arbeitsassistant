@@ -15,6 +15,7 @@ import Praesentation from './seiten/Praesentation'
 import Wissen from './seiten/Wissen'
 import Gelerntes from './seiten/Gelerntes'
 import Trends from './seiten/Trends'
+import TabelleExcel from './seiten/TabelleExcel'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
@@ -31,6 +32,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             <Route path="/praesentation" element={<Praesentation />} />
             <Route path="/wissen" element={<Wissen />} />
             <Route path="/trends" element={<Trends />} />
+            <Route path="/tabelle" element={<TabelleExcel />} />
             <Route path="/gelerntes" element={<Gelerntes />} />
             <Route path="*" element={<Start />} />
           </Route>

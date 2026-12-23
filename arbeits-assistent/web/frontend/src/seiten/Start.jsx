@@ -1,7 +1,7 @@
 // Startseite: KI-Kugel, «Frag mich etwas» für alle Werkzeuge (Schritt für Schritt), heute fällig,
 // du bist dran, wartet auf Antwort, diese Woche fällig – alles anklickbar.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Bookmark, Bot, Clock, Download, ListChecks, Mail, Presentation, RefreshCw, X } from 'lucide-react'
 import { get, hochladen, post, tokenLaden } from '../api'
 import { Ablage, Karte, Knopf, Md, Schalter, useAktion, useDaten } from '../ui'
@@ -114,6 +114,20 @@ export default function Start() {
   const [app] = useDaten(() => get('/app'))
   const [vorlagen] = useDaten(() => get('/vorlagen'))
   const [frage, setFrage] = useState('')
+  const navigate = useNavigate()
+  // Tabelle (aus Mail oder Excel kopiert) ins Fragefeld eingefügt: direkt zu «Tabelle → Excel»
+  const tabelleEinfuegen = async (e) => {
+    const html = e.clipboardData?.getData('text/html') || ''
+    const text = e.clipboardData?.getData('text/plain') || ''
+    const zeilen = text.split(/\r?\n/).filter((z) => z.trim())
+    if (!/<table[\s>]/i.test(html) && !(zeilen.length >= 2 && zeilen.filter((z) => z.includes('\t')).length >= 2)) return
+    e.preventDefault()
+    try {
+      const r = await post('/einfuegen/lesen', { html, text })
+      sessionStorage.setItem('tabelle_uebergabe', JSON.stringify(r))
+      navigate('/tabelle')
+    } catch (fehler) { /* keine Tabelle erkannt: nichts tun */ }
+  }
   const [verlauf, setVerlauf] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('assistent') || '[]') } catch (e) { return [] }
   })
@@ -181,7 +195,7 @@ export default function Start() {
         </p>
         {daten?.hintergrund && <div className="gruss-status">Mails automatisch: {daten.hintergrund}</div>}
         <form className="frage-leiste" onSubmit={(e) => { e.preventDefault(); fragen() }}>
-          <input value={frage} onChange={(e) => setFrage(e.target.value)} aria-label="Frag mich etwas"
+          <input value={frage} onChange={(e) => setFrage(e.target.value)} onPaste={tabelleEinfuegen} aria-label="Frag mich etwas"
             placeholder="Frag mich etwas, z.B. «Erstelle eine PowerPoint» oder «Was ist für Ben offen?»" />
           <Knopf art="haupt" type="submit" disabled={laeuft || !frage.trim()}>Fragen</Knopf>
         </form>

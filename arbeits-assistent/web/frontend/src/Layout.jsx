@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   BookOpen, Brain, Cpu, FileDiff, Home, ListChecks, Lock, Mail, Moon, Package, Presentation, Sun, Table2,
-  SlidersHorizontal, PowerOff, TrendingUp,
+  SlidersHorizontal, PowerOff, TrendingUp, ClipboardPaste,
 } from 'lucide-react'
 import { get, post } from './api'
 import { Auswahl, Badge, Feld, Fenster, Knopf, Segmente, useAktion } from './ui'
@@ -17,6 +17,7 @@ export const SEITEN = [
   { gruppe: 'Werkzeuge' },
   { pfad: '/preisliste', name: 'Preisliste umwandeln', icon: Table2, farbe: 'preisliste' },
   { pfad: '/vergleich', name: 'Preislisten vergleichen', icon: FileDiff, farbe: 'vergleich' },
+  { pfad: '/tabelle', name: 'Tabelle → Excel', icon: ClipboardPaste, farbe: 'tabelle' },
   { pfad: '/artikel', name: 'Artikel eröffnen', icon: Package, farbe: 'artikel' },
   { pfad: '/praesentation', name: 'Präsentation erstellen', icon: Presentation, farbe: 'praesentation' },
   { pfad: '/wissen', name: 'Dokumente fragen', icon: BookOpen, farbe: 'wissen' },
@@ -27,9 +28,9 @@ export const SEITEN = [
 
 const FARBEN = {
   dunkel: { start: '#67E8F9', mail: '#7FA8FF', aufgaben: '#67E8F9', preisliste: '#F5B56B', vergleich: '#FBBF24',
-    artikel: '#A8C1FF', praesentation: '#C4B5FD', wissen: '#4ADE80', trends: '#F472B6', gelerntes: '#B4BAC4' },
+    artikel: '#A8C1FF', praesentation: '#C4B5FD', wissen: '#4ADE80', trends: '#F472B6', gelerntes: '#B4BAC4', tabelle: '#5EEAD4' },
   hell: { start: '#0E7490', mail: '#1D4ED8', aufgaben: '#0E7490', preisliste: '#C2410C', vergleich: '#B45309',
-    artikel: '#4338CA', praesentation: '#6D28D9', wissen: '#15803D', trends: '#BE185D', gelerntes: '#475569' },
+    artikel: '#4338CA', praesentation: '#6D28D9', wissen: '#15803D', trends: '#BE185D', gelerntes: '#475569', tabelle: '#0F766E' },
 }
 
 const ThemaKontext = createContext({ thema: 'dunkel', farbe: (k) => FARBEN.dunkel[k] })
