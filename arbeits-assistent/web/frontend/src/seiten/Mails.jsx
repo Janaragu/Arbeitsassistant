@@ -311,6 +311,21 @@ function MailDetails({ m, info, geaendert }) {
   )
 }
 
+// Titel: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
+function absenderName(a) {
+  const n = (a || '').replace(/<[^>]*>/g, '').replace(/["']/g, '').trim()
+  if (/^[^,@]+,\s*[^,@]+$/.test(n)) { const [nach, vor] = n.split(','); return `${vor.trim()} ${nach.trim()}` }   // «Gianola, Luciano»
+  return n || 'unbekannt'
+}
+function MailTitel({ m }) {
+  return (
+    <span>
+      <span className="mail-von">Mail von {absenderName(m.absender)}</span>
+      {m.stichworte?.length > 0 && <span className="mail-stichworte"> – {m.stichworte.join(' · ')}</span>}
+    </span>
+  )
+}
+
 function MailKarte({ m, info, geaendert, offen: anfangOffen }) {
   const [offen, setOffen] = useState(!!anfangOffen)
   const [laeuft, los] = useAktion()
@@ -332,10 +347,11 @@ function MailKarte({ m, info, geaendert, offen: anfangOffen }) {
       {m.quelle === 'outlook' ? (
         <button type="button" className="mail-betreff" title="In Outlook anzeigen"
           onClick={() => los(() => post('/mail/oeffnen', { id: m.id }), 'In Outlook geöffnet')}>
-          <ExternalLink size={17} />{m.betreff}
+          <ExternalLink size={17} /><MailTitel m={m} />
         </button>
-      ) : <div className="mail-betreff" style={{ cursor: 'default' }}>{m.betreff}</div>}
-      <div className="mail-meta">{m.absender} · {datumText(m.datum)}{m.postfach ? ` · ${m.postfach}` : ''}{m.zusammenfassung ? ` · ${m.zusammenfassung}` : ''}</div>
+      ) : <div className="mail-betreff" style={{ cursor: 'default' }}><MailTitel m={m} /></div>}
+      <div className="mail-meta">Betreff: {m.betreff} · {datumText(m.datum)}{m.postfach ? ` · ${m.postfach}` : ''}</div>
+      {m.zusammenfassung && <div className="mail-meta" style={{ marginTop: 2 }}>{m.zusammenfassung}</div>}
       {m.status !== 'offen' && offeneAufgaben.length > 0 && (
         <div className="zeile-zwischen" style={{ marginTop: 8 }}>
           <span className="sehr-leise">Die Mail wurde inzwischen beantwortet – sind die Aufgaben erledigt?</span>

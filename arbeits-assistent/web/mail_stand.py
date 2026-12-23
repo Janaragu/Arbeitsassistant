@@ -19,7 +19,7 @@ import mail_quelle
 DATEI = lernen.DATEN / "mail_stand.json"
 MAIL_FELDER = ("id", "betreff", "absender", "absender_adresse", "quelle", "ordner", "postfach", "store_id", "bereich",
                "gelesen", "wichtig", "beantwortet", "weitergeleitet", "antwort_von")
-EINORDNUNG_FELDER = ("kategorie", "prio", "wer", "quelle")
+EINORDNUNG_FELDER = ("kategorie", "prio", "wer", "quelle", "stichworte")
 
 
 def _zeit(v):

@@ -526,3 +526,7 @@ table.tabelle { width: 100%; border-collapse: collapse; font-size: 14px; }
 .chat-tabelle { overflow-x: auto; border: 1px solid var(--karte-rand); border-radius: 10px; max-width: 100%; }
 .chat-tabelle th, .chat-tabelle td { padding: 4px 8px; border-bottom: 1px solid var(--karte-rand); text-align: left; white-space: nowrap; font-size: 12.5px; }
 .chat-tabelle th { font-weight: 700; background: var(--hover); }
+
+/* Mail-Karte: «Mail von X – Stichwörter» */
+.mail-von { font-weight: 800; }
+.mail-stichworte { font-weight: 600; color: var(--text2); }

@@ -230,6 +230,7 @@ def _mail_json(m, e, auftrag):
             "gelesen": m.gelesen, "status": m.status, "status_text": _status(m), "verlauf_anzahl": len(m.aeltere) + 1,
             "kategorie": e["kategorie"], "prio": e["prio"], "wer": e.get("wer", "ich"),
             "zusammenfassung": e.get("zusammenfassung", ""),
+            "stichworte": e.get("stichworte") or mail_logik.stichworte(m.betreff),
             "eingeordnet_mit": e.get("quelle", "") + (f" · {ki_info_text(e['ki'])}" if e.get("ki") and "modell" in e["ki"]
                                                      else "") + (f" · {e['sekunden']} s" if e.get("sekunden") else ""),
             "nur_regeln": e.get("quelle", "").startswith("Regeln") and not e.get("wartet"),

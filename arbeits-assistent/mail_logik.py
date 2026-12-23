@@ -269,6 +269,43 @@ def _gueltige_frist(frist, bezug):
 
 
 # -----------------------------------------------------------------------------
+#  Stichwörter für den Kartentitel («Mail von X – Preisliste Lumina · Lieferverzug»)
+# -----------------------------------------------------------------------------
+_VORSILBEN = re.compile(r"^\s*((aw|wg|re|fw|fwd|tr|antw|sv|wtr|rif)\s*(\[\d+\])?\s*:\s*|\[[^\]]{1,20}\]\s*)+", re.I)
+_FUELL = {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einer", "und", "oder", "für", "fuer",
+          "von", "vom", "mit", "zu", "zum", "zur", "im", "in", "am", "an", "auf", "aus", "bei", "bis", "nach", "über",
+          "ihre", "ihr", "unsere", "unser", "deine", "dein", "meine", "mein", "bitte", "info", "information",
+          "anfrage", "betreff", "hallo", "guten", "tag", "the", "of", "and", "for", "to", "your", "our", "re", "nr",
+          "ist", "sind", "wird", "wurde", "werden", "noch", "auch", "nicht", "kein", "keine", "neu", "neue", "neuer"}
+
+
+def stichworte(betreff, text="", anzahl=3):
+    """2–3 Stichwörter aus Betreff (und Anfang des Textes), ohne KI. Z.B. «AW: WEP 4711 – Mengendifferenz Lumina»
+    -> ["WEP 4711", "Mengendifferenz Lumina"]."""
+    b = _VORSILBEN.sub("", betreff or "").strip()
+    teile = [x.strip(" .!?\"'«»") for x in re.split(r"\s[-–|/]\s|[:;,]\s*|\s{2,}", b) if x.strip(" .!?\"'«»")]
+    ergebnis = []
+    for teil in teile:
+        woerter = [w for w in teil.split() if w.lower().strip(".,") not in _FUELL]
+        if not woerter:
+            continue
+        if len(woerter) > 4:                      # langer Teil: nur Nomen (gross) und Nummern behalten
+            woerter = [w for w in woerter if w[:1].isupper() or any(c.isdigit() for c in w)][:4] or woerter[:4]
+        kurz = " ".join(woerter)
+        if kurz.lower() not in (e.lower() for e in ergebnis):
+            ergebnis.append(kurz[:40])
+        if len(ergebnis) >= anzahl:
+            break
+    if not ergebnis and text:                     # ohne Betreff: Nomen aus dem ersten Satz
+        ohne_gruss = re.sub(r"^\s*(hallo|hoi|hi|guten (tag|morgen)|liebe[rs]?|sehr geehrte[rs]?)\b[^,\n]*,?\s*", "",
+                            text, flags=re.I)
+        satz = next((s for s in re.split(r"(?<=[.!?])\s+|\n", ohne_gruss) if len(s.strip()) > 15), "")
+        nomen = [w.strip(".,:;!?") for w in satz.split() if w[:1].isupper() and w.lower().strip(".,:;!?") not in _FUELL]
+        ergebnis = [" ".join(nomen[:3])] if nomen else []
+    return ergebnis
+
+
+# -----------------------------------------------------------------------------
 #  Einordnen
 # -----------------------------------------------------------------------------
 
@@ -300,7 +337,7 @@ def einordnen_regeln(mail):
         prio, aufgaben, wer = "niedrig", [], "andere"     # schon beantwortet/weitergeleitet
     erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+", neu) if len(s.strip()) > 20), mail.betreff)
     return {"kategorie": kategorie, "prio": prio, "zusammenfassung": erster[:200], "aufgaben": aufgaben[:5],
-            "wer": wer, "quelle": "Regeln", "ki": None}
+            "wer": wer, "quelle": "Regeln", "ki": None, "stichworte": stichworte(mail.betreff, neu)}
 
 
 def einordnen(mail, verlauf=""):
@@ -315,6 +352,7 @@ def einordnen(mail, verlauf=""):
             "kategorie": {"enum": list(KATEGORIEN)},
             "prio": {"enum": list(PRIOS)},
             "zusammenfassung": {"type": "string"},
+            "stichworte": {"type": "array", "items": {"type": "string"}},
             "wer": {"enum": list(WER)},
             "aufgaben": {"type": "array", "items": {
                 "type": "object",
@@ -332,6 +370,8 @@ def einordnen(mail, verlauf=""):
         "geht und was NACH der letzten Nachricht noch von mir erwartet wird.\n\n"
         f"Kategorien (nach dem Thema des Verlaufs):\n{kategorien}\n\n"
         "zusammenfassung: Stand des Verlaufs in 1–2 kurzen Sätzen (worum geht es, was ist der letzte Stand).\n"
+        "stichworte: 2–3 kurze Stichwörter zum Inhalt für einen Titel, je 1–3 Wörter, z.B. «Preisliste Lumina», "
+        "«Lieferverzug», «WEP 4711», «DayDeal-Texte».\n"
         "wer: «ich» = ich muss etwas tun oder antworten; «andere» = ich habe schon geantwortet/gehandelt und "
         "warte auf andere; «erledigt» = nichts mehr offen oder reine Info.\n"
         "prio: hoch = dringend/heute/Frist in 1–2 Tagen oder Problem im Wareneingang; mittel = normale "
@@ -362,6 +402,8 @@ def einordnen(mail, verlauf=""):
     return {"kategorie": kategorie,
             "prio": erg.get("prio") if erg.get("prio") in PRIOS else "mittel",
             "zusammenfassung": (erg.get("zusammenfassung") or "").strip(), "wer": wer, "aufgaben": aufgaben[:6],
+            "stichworte": [s.strip()[:40] for s in (erg.get("stichworte") or []) if str(s).strip()][:3]
+            or stichworte(mail.betreff),
             "quelle": "KI (ganzer Verlauf)" if "FRÜHERER" in verlauf or "DANACH" in verlauf else "KI",
             "ki": info}
 
