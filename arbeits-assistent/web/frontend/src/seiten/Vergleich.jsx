@@ -31,6 +31,7 @@ function Liste({ titel, datei, info, setDatei, setInfo, setAuswahl, los }) {
         <Knopf art="leise" className="klein rund" icon={X} onClick={() => { setDatei(null); setInfo(null); setAuswahl(null) }} aria-label="Entfernen" /></div>
       {!info && <Laedt text="Wird gelesen …" />}
       {info?.leer && <Hinweis art="fehler">In «{datei.name}» wurde keine Tabelle erkannt.</Hinweis>}
+      {info && !info.leer && info.hinweis && <Hinweis art="warnung">{info.hinweis}</Hinweis>}
     </div>
   )
 }

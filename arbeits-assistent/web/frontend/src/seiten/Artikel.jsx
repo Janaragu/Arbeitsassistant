@@ -156,6 +156,7 @@ export default function Artikel() {
               <Knopf art="leise" className="klein rund" icon={X} onClick={() => { setPreisDatei(null); setPreisInfo(null); setPreisAuswahl(null) }} aria-label="Entfernen" /></div>
           )}
           {preisInfo?.leer && <Hinweis art="warnung">In der Preisliste wurde keine Tabelle erkannt.</Hinweis>}
+          {preisInfo && !preisInfo.leer && preisInfo.hinweis && <Hinweis art="warnung">{preisInfo.hinweis}</Hinweis>}
         </div>
       </div>
       <div className="abstand" />

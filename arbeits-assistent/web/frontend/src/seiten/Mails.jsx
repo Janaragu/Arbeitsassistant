@@ -170,6 +170,7 @@ function AnhangKarte({ mailId, nr, a }) {
       {a.wichtig?.length > 0 && <ul style={{ margin: '6px 0', paddingLeft: 22 }}>{a.wichtig.map((w) => <li key={w}>{w}</li>)}</ul>}
       {a.tabellen?.slice(0, 3).filter((b) => b.spalten?.length).map((b) => <div key={b.blatt} className="sehr-leise">{b.blatt} – Spalten: {b.spalten.join(', ')}</div>)}
       {p && <Hinweis art="ok">Preisliste erkannt: <b>{p.artikel} Artikel</b> ({p.waehrung}){p.hinweise ? `, ${p.hinweise} zum Prüfen` : ''}</Hinweis>}
+      {p?.lesehinweis && <Hinweis art="warnung">{p.lesehinweis} Genauer geht es auf der Seite «Preisliste umwandeln».</Hinweis>}
       <div className="zeile" style={{ marginTop: 8 }}>
         {p && (excel
           ? <Knopf art="haupt" icon={Download} onClick={() => tokenLaden(excel.token, excel.name)}>Excel herunterladen</Knopf>

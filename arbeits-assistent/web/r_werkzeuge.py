@@ -53,7 +53,8 @@ async def tabelle_lesen(datei: UploadFile = File(...)):
     datei_id = DATEIEN.neu(eintrag)
     return sauber({"id": datei_id, "name": name, "seiten": info.get("seiten", 1), "zeilen": len(roh),
                    "leer": roh.empty, "hat_text": any(t.strip() for t in info.get("text", [])),
-                   "roh": tabelle(roh, 200), "ki_bereit": _ki_bereit()})
+                   "roh": tabelle(roh, 200), "ki_bereit": _ki_bereit(), "hinweis": info.get("hinweis"),
+                   "preiszeilen": info.get("preiszeilen")})
 
 
 def _ki_bereit():

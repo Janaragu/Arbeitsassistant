@@ -296,15 +296,17 @@ def preisliste_lesen(name, inhalt):
     zuordnung = kern.zuordnung_regeln(list(roh.columns))
     waehrung = kern.waehrung_erkennen(info.get("text") or [" ".join(map(str, roh.columns))]) or "CHF"
     artikel, ausgelassen = kern.umwandeln(roh, zuordnung, waehrung)
+    artikel.attrs["lesehinweis"] = info.get("hinweis")       # z.B. «im PDF stehen 24 Preise, erkannt 3»
     return artikel, ausgelassen, roh, waehrung
 
 
 def preisliste(name, inhalt):
+    """-> (excel, anzahl, hinweise, waehrung, lesehinweis)"""
     import kern
     artikel, ausgelassen, roh, waehrung = preisliste_lesen(name, inhalt)
     excel = kern.excel_erstellen(artikel, ausgelassen, roh)
     hinweise = int((artikel["Hinweis"] != "").sum()) if "Hinweis" in artikel else 0
-    return excel, len(artikel), hinweise, waehrung
+    return excel, len(artikel), hinweise, waehrung, artikel.attrs.get("lesehinweis")
 
 
 def vergleichen(name_alt, alt, name_neu, neu):

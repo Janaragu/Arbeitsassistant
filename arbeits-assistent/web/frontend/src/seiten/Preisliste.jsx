@@ -52,7 +52,7 @@ export default function Preisliste() {
       return aufWarten(a, (x) => setKiStand(x))
     })
     setKiStand(null)
-    if (r) { setInfo({ ...info, leer: false, zeilen: r.zeilen, roh: r.roh, textmodus: true }); setNeuNr((n) => n + 1) }
+    if (r) { setInfo({ ...info, leer: false, zeilen: r.zeilen, roh: r.roh, textmodus: true, hinweis: null }); setNeuNr((n) => n + 1) }
   }
 
   const schritt = heruntergeladen ? 2 : datei ? 1 : 0
@@ -85,6 +85,13 @@ export default function Preisliste() {
       )}
       {info && !info.leer && (
         <>
+          {info.hinweis && (
+            <div style={{ marginTop: 14 }}>
+              <Hinweis art="warnung">{info.hinweis}</Hinweis>
+              {info.ki_bereit && !kiStand && <Knopf icon={Bot} onClick={kiLesen}>Artikel mit KI aus dem Text lesen ({info.seiten} Seiten, dauert etwas)</Knopf>}
+              {kiStand && <Karte><div className="leise" style={{ marginBottom: 8 }}>{kiStand.text || 'KI liest …'}</div><Balken anteil={kiStand.anteil} /></Karte>}
+            </div>
+          )}
           <div className="abstand" />
           <Klapp titel={`Gelesene Rohdaten · ${info.zeilen} Zeilen aus ${info.seiten} Seite(n)`} icon={Table}>
             <Tabelle daten={info.roh} hoehe={320} />

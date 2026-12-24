@@ -226,7 +226,7 @@ def ablauf_ausfuehren(a):
         return text, (pptx, Path(d["excel"][0]).stem + ".pptx",
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation")
     if w == "preisliste":
-        excel, n, hinweise, waehrung = assistent.preisliste(*d["pdf"])
+        excel, n, hinweise, waehrung, _ = assistent.preisliste(*d["pdf"])
         text = (f"Fertig: **{n} Artikel** gelesen ({waehrung})"
                 + (f", **{hinweise}** davon bitte kurz prüfen (in der Excel gelb)." if hinweise else ".")
                 + "  \nMit Spalten-Prüfung und KI geht es genauer auf der Seite «Preisliste umwandeln».")

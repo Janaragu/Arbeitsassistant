@@ -64,7 +64,8 @@ def _preisliste(name, inhalt):
     if len(artikel) < 3 or mit_preis < 3:
         return None
     hinweise = int((artikel["Hinweis"] != "").sum()) if "Hinweis" in artikel else 0
-    return {"artikel": len(artikel), "mit_preis": mit_preis, "waehrung": waehrung, "hinweise": hinweise}
+    return {"artikel": len(artikel), "mit_preis": mit_preis, "waehrung": waehrung, "hinweise": hinweise,
+            "lesehinweis": artikel.attrs.get("lesehinweis")}
 
 
 def analysieren(name, inhalt, mit_ki=True, betreff=""):

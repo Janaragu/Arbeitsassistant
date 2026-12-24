@@ -416,9 +416,10 @@ async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: s
             name = Path(daten["excel"][0]).stem + ".pptx"
             return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}}
         if werkzeug == "preisliste":
-            excel, n, hinweise, waehrung = assistent.preisliste(*daten["pdf"])
+            excel, n, hinweise, waehrung, lesehinweis = assistent.preisliste(*daten["pdf"])
             text = (f"Fertig: **{n} Artikel** gelesen ({waehrung})"
                     + (f", **{hinweise}** davon bitte kurz prüfen (in der Excel gelb)." if hinweise else ".")
+                    + (f"\n\n⚠️ {lesehinweis}" if lesehinweis else "")
                     + "\n\nMit Spalten-Prüfung und KI geht es genauer auf der Seite «Preisliste umwandeln».")
             name = Path(daten["pdf"][0]).stem + "_bereinigt.xlsx"
             return {"text": text, "download": {"token": download_merken(excel, name, XLSX), "name": name}}

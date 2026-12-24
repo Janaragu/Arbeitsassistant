@@ -293,40 +293,62 @@ def _tabelle_aus_woertern(seite, zustand):
     return ergebnis
 
 
-def tabellen_lesen(pdf_bytes):
-    """Liest alle Tabellen aus dem PDF und fügt sie zu einer Rohtabelle zusammen.
+PREIS_IN_ZEILE = re.compile(r"(?<![\d.,'’])\d{1,3}(?:['’ ]?\d{3})*[.,]\d{2}(?![\d])")
 
+
+def _artikelartig(zeile):
+    """Zeile sieht nach Artikel aus: mind. 2 gefüllte Zellen, davon eine mit Zahl (Preis, Nummer, Menge)."""
+    gefuellt = [z for z in zeile if z]
+    return len(gefuellt) >= 2 and any(re.search(r"\d", z) for z in gefuellt)
+
+
+def _preiszeilen(texte):
+    """Wie viele Textzeilen im PDF einen Preis enthalten – grobe Erwartung, wie viele Artikel drin sind."""
+    return sum(1 for text in texte for zeile in text.splitlines() if PREIS_IN_ZEILE.search(zeile))
+
+
+def tabellen_lesen(pdf_bytes):
+    """Liest alle Tabellen aus allen Seiten des PDFs und fügt sie zu einer Rohtabelle zusammen.
+
+    Pro Seite werden beide Wege versucht: Tabellen mit Linien UND Spalten über die Kopfzeile/Wortpositionen.
+    Gewählt wird die Tabelle mit den meisten artikelartigen Zeilen – so verdrängt ein kleines Kästchen mit
+    Linien (Kunde / Gültig ab / Währung) nicht die eigentliche Artikelliste ohne Linien.
     Rückgabe: (DataFrame, info-dict). DataFrame ist leer, wenn keine Tabelle gefunden wurde.
     """
-    zeilen_pro_breite = {}     # Spaltenanzahl -> Liste von Zeilen
+    gruppen = {}               # ("Linien"|"Textausrichtung", Spaltenanzahl) -> {"zeilen": [...], "seiten": set()}
     seitentexte = []
-    methode = "Linien"
 
     zustand = {}
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         seiten = len(pdf.pages)
-        for seite in pdf.pages:
+        for nr, seite in enumerate(pdf.pages, start=1):
             seitentexte.append(seite.extract_text() or "")
-            tabellen = seite.extract_tables()
-            if not tabellen:
-                # Tabelle ohne Linien: Spalten anhand der Kopfzeile und der Wortpositionen bilden
-                zeilen = _tabelle_aus_woertern(seite, zustand)
-                if zeilen:
-                    tabellen = [zeilen]
-                    methode = "Textausrichtung"
-            for t in tabellen:
+            kandidaten = [("Linien", t) for t in (seite.extract_tables() or [])]
+            woerter = _tabelle_aus_woertern(seite, zustand)      # immer, damit die Kopfzeile weitergereicht wird
+            if woerter:
+                kandidaten.append(("Textausrichtung", woerter))
+            for methode, t in kandidaten:
                 for roh in t:
                     zeile = [_zelle(z) for z in roh]
                     if any(zeile):
-                        zeilen_pro_breite.setdefault(len(zeile), []).append(zeile)
+                        g = gruppen.setdefault((methode, len(zeile)), {"zeilen": [], "seiten": set()})
+                        g["zeilen"].append(zeile)
+                        if _artikelartig(zeile):
+                            g["seiten"].add(nr)
 
-    info = {"seiten": seiten, "methode": methode, "text": seitentexte}
-    if not zeilen_pro_breite:
+    info = {"seiten": seiten, "methode": "Linien", "text": seitentexte}
+    if not gruppen:
         return pd.DataFrame(), info
 
-    # Die häufigste Spaltenanzahl ist die eigentliche Artikeltabelle
-    breite = max(zeilen_pro_breite, key=lambda b: len(zeilen_pro_breite[b]))
-    zeilen = zeilen_pro_breite[breite]
+    # Die eigentliche Artikeltabelle: meiste artikelartige Zeilen (bei Gleichstand: Linien sind genauer)
+    def wertung(schluessel):
+        g = gruppen[schluessel]
+        return (sum(1 for z in g["zeilen"] if _artikelartig(z)), schluessel[0] == "Linien", len(g["zeilen"]))
+    gewaehlt = max(gruppen, key=wertung)
+    methode, breite = gewaehlt
+    zeilen = gruppen[gewaehlt]["zeilen"]
+    info["methode"] = methode
+    info["seiten_mit_artikeln"] = sorted(gruppen[gewaehlt]["seiten"])
 
     # Leere Spalten entfernen
     behalten = [i for i in range(breite) if any(z[i] for z in zeilen)]
@@ -343,6 +365,19 @@ def tabellen_lesen(pdf_bytes):
 
     df = pd.DataFrame(daten, columns=_eindeutige_namen(kopf))
     info["zeilen"] = len(df)
+
+    # Kontrolle: stehen im PDF deutlich mehr Preise, als Zeilen erkannt wurden?
+    erwartet = _preiszeilen(seitentexte)
+    info["preiszeilen"] = erwartet
+    ohne = [s for s in range(1, seiten + 1) if s not in info["seiten_mit_artikeln"]
+            and PREIS_IN_ZEILE.search(seitentexte[s - 1])]
+    if erwartet >= 5 and len(df) < 0.7 * erwartet:
+        info["hinweis"] = (f"Im PDF stehen etwa {erwartet} Zeilen mit Preisen, erkannt wurden {len(df)}"
+                           + (f" (nichts gelesen auf Seite {', '.join(map(str, ohne))})" if ohne else "")
+                           + ". Bitte prüfen – oder «Mit KI aus dem Text lesen» versuchen.")
+    elif ohne:
+        info["hinweis"] = (f"Auf Seite {', '.join(map(str, ohne))} stehen Preise, aber keine Artikel wurden "
+                           "erkannt. Bitte prüfen.")
     return df, info
 
 
