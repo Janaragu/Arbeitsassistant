@@ -88,9 +88,30 @@ def datei_antwort(inhalt, dateiname, mime):
 _outlook_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="outlook")
 
 
+# Outlook ist zu, hängt oder wurde gerade neu gestartet
+OUTLOOK_WEG = {-2147023174, -2147023170, -2147417848, -2147417846, -2147221021, -2146959355, -2147418111}
+
+
+def outlook_klartext(f):
+    """Fehler von Outlook in einem lesbaren Satz statt (-2147352567, 'Ausnahmefehler …', (0, …), None)."""
+    a = getattr(f, "args", ())
+    if len(a) < 2 or not isinstance(a[0], int):
+        return str(f)
+    zusatz = a[2] if len(a) > 2 and isinstance(a[2], (tuple, list)) else ()
+    if a[0] in OUTLOOK_WEG or (len(zusatz) > 5 and zusatz[5] in OUTLOOK_WEG):
+        return "Outlook antwortet nicht. Bitte Outlook öffnen und nochmals versuchen."
+    return str((zusatz[2] if len(zusatz) > 2 else None) or a[1] or f).strip()
+
+
 def im_outlook_thread(fn, *args, **kwargs):
     """fn im Outlook-Thread ausführen und auf das Ergebnis warten."""
-    return _outlook_pool.submit(fn, *args, **kwargs).result()
+    try:
+        return _outlook_pool.submit(fn, *args, **kwargs).result()
+    except Exception as f:
+        text = outlook_klartext(f)
+        if text == str(f):
+            raise
+        raise RuntimeError(text) from f
 
 
 def outlook(methode, *args, **kwargs):

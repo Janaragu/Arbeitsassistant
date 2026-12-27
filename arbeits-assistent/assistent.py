@@ -14,6 +14,8 @@ import io
 import re
 from pathlib import Path
 
+import pendenzen
+
 # -----------------------------------------------------------------------------
 #  1. Welches Werkzeug ist gemeint?
 # -----------------------------------------------------------------------------
@@ -29,7 +31,7 @@ WERKZEUGE = {
     "trends": {"name": "Trends", "seite": None, "muster": r"\btrends?\b|bestseller|meistverkauft|neue produkte"},
     "aufgaben": {"name": "Was steht an", "seite": "seiten/aufgaben.py", "muster": ""},
     "kalender": {"name": "Kalender", "seite": None,
-                 "muster": r"kalender|termin|meeting|sitzung|besprechung|agenda"},
+                 "muster": r"kalender|\btermine?\b|\bmeetings?\b|\bsitzung|\bbesprechung|\bagenda\b"},
     "aufgabe_neu": {"name": "Neue Aufgabe", "seite": "seiten/aufgaben.py",
                     "muster": r"^(erinnere mich|neue aufgabe|aufgabe:|notier|merk dir)"},
 }
@@ -41,17 +43,28 @@ SCHRITTE = {
     "praesentation": [("excel", "Schick mir die **Excel-Datei** mit den Zahlen.", ["xlsx", "xlsm", "csv"]),
                       ("vorlage", "Welche **Vorlage** soll ich nehmen? Lade eure PowerPoint-Vorlage hoch "
                                   "oder nimm die gespeicherte.", ["pptx"])],
-    "preisliste": [("pdf", "Schick mir die **Preisliste** als PDF (oder Excel).", ["pdf", "xlsx", "xlsm"])],
-    "vergleich": [("alt", "Schick mir zuerst die **alte** Preisliste (PDF oder Excel).", ["pdf", "xlsx", "xlsm"]),
-                  ("neu", "Und jetzt die **neue** Preisliste.", ["pdf", "xlsx", "xlsm"])],
+    "preisliste": [("pdf", "Schick mir die **Preisliste** (PDF, Excel oder CSV).", ["pdf", "xlsx", "xlsm", "csv"])],
+    "vergleich": [("alt", "Schick mir zuerst die **alte** Preisliste.", ["pdf", "xlsx", "xlsm", "csv"]),
+                  ("neu", "Und jetzt die **neue** Preisliste.", ["pdf", "xlsx", "xlsm", "csv"])],
     "artikel": [("pdf", "Schick mir das **Datenblatt** als PDF.", ["pdf"])],
 }
+
+
+# Fragen zu Mails und Auskünfte («Was steht in der Preisliste von Lumina?») sind kein Auftrag für ein Werkzeug
+MAILFRAGE = r"\bmails?\b|\bantworten?\b|gemeldet|geschrieben|\bnr\.? ?\d"
+AUSKUNFT = (r"^(was (steht|stand|kostet|kosten|sagt|gilt)|welche\w*|wann|wer|wo|wie (viele?|hoch|lange?|läuft|geht|funktioniert)|"
+            r"gibt es|hat|hast|habe|haben|ist|sind|suche?|finde|fasse)\b")
 
 
 def erkennen(text):
     """Werkzeug-Schlüssel oder None (dann beantwortet der normale Chat die Frage)."""
     t = (text or "").strip().lower()
+    mail, auskunft = re.search(MAILFRAGE, t), re.search(AUSKUNFT, t)
     for key in REIHENFOLGE:
+        if mail and key in ("kalender", "vergleich", "praesentation", "preisliste", "artikel"):
+            continue
+        if auskunft and key in ("praesentation", "preisliste", "artikel"):
+            continue
         if key == "aufgaben":
             if re.search(AUFGABEN_MUSTER, t) and "mail" not in t:
                 return key
@@ -99,7 +112,7 @@ def kalender_antwort(frage, termine_holen, pms):
         if pm:
             return (f"Auf den Kalender von {pm['name']} habe ich keinen Zugriff. {pm['name'].split()[0]} müsste ihn "
                     "in Outlook für dich freigeben (Kalender › Freigeben › mindestens «Alle Details»).")
-        return f"Ich komme gerade nicht an den Outlook-Kalender ({fehler})."
+        return f"Ich komme gerade nicht an den Outlook-Kalender. Ist Outlook offen?\n\n:gray[Meldung: {fehler}]"
     wer = f"{pm['name']} hat" if pm else "Du hast"
     termine = [x for x in termine if not x["absage"]]
     if not termine:
@@ -123,11 +136,14 @@ def aufgaben_antwort(frage, offen, pms):
         liste = [a for a in liste if a["gruppe"] in ("Überfällig", "Heute")]
     wer = f" für {pm}" if pm else ""
     if not liste:
-        return f"Gerade ist nichts{wer} {'dringend' if nur_dringend else 'offen'}. "
+        return f"Gerade ist nichts{wer} {'dringend' if nur_dringend else 'offen'}."
     zeilen = []
     for a in liste[:8]:
-        frist = {"Überfällig": "**überfällig**", "Heute": "**heute**"}.get(a["gruppe"], a["gruppe"].lower())
-        zeilen.append(f"- {a['text']} · {frist}" + (f" · {a['pm']}" if a.get("pm") and not pm else ""))
+        frist = {"Überfällig": "**überfällig**", "Heute": "**heute**"}.get(
+            a["gruppe"], f"bis {a['frist'][8:10]}.{a['frist'][5:7]}." if a.get("frist") else "ohne Frist")
+        name = pendenzen.aufgabe_titel(a)
+        text = f"  \n  {a['text']}" if name != a["text"] and a.get("quelle") != "mpt" else ""
+        zeilen.append(f"- **{name}** · {frist}" + (f" · {a['pm']}" if a.get("pm") and not pm else "") + text)
     mehr = f"\n\n… und {len(liste) - 8} weitere unter «Was steht an»." if len(liste) > 8 else ""
     titel = f"{'Heute dringend' if nur_dringend else 'Offen'}{wer}: **{len(liste)}**"
     return titel + "\n\n" + "\n".join(zeilen) + mehr

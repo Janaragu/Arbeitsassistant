@@ -10,8 +10,9 @@ import re
 
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment
 
+import excel_stil
 import kern
 
 SCHLUESSEL = ("Artikelnummer", "EAN", "E-Nr")
@@ -153,7 +154,6 @@ def filtern(preise, ab_prozent=0.0, richtung="alle", preisfeld=None):
 #  Excel
 # -----------------------------------------------------------------------------
 
-ROT, GRUEN = Font(color="C8102E"), Font(color="1A7F37")
 
 
 def excel_erstellen(erg, name_alt="alt", name_neu="neu", waehrung="CHF"):
@@ -162,8 +162,7 @@ def excel_erstellen(erg, name_alt="alt", name_neu="neu", waehrung="CHF"):
     wb.remove(wb.active)
 
     ws = wb.create_sheet("Übersicht")
-    ws.append(["Preislisten-Vergleich"])
-    ws["A1"].font = Font(bold=True, size=14)
+    ws.append(["Preislisten vergleichen – Übersicht"])
     ws.append([])
     zeilen = [("Alte Liste", name_alt), ("Neue Liste", name_neu),
               ("Artikel in beiden Listen", k["gefunden"]),
@@ -179,8 +178,16 @@ def excel_erstellen(erg, name_alt="alt", name_neu="neu", waehrung="CHF"):
         if eintrag:
             ws.append([titel, f"{eintrag['Artikelnummer']} {eintrag['Bezeichnung']}: "
                               f"{eintrag['Alt']:.2f} → {eintrag['Neu']:.2f} {waehrung} ({eintrag['Differenz %']:+.1%})"])
-    ws.column_dimensions["A"].width = 32
-    ws.column_dimensions["B"].width = 70
+    ws.column_dimensions["A"].width = 34
+    ws.column_dimensions["B"].width = 78
+    excel_stil.zellen(ws, 3)
+    for zeile in ws.iter_rows(min_row=3, max_col=2):
+        zeile[0].font = excel_stil.LEISE
+        zeile[1].font = excel_stil.FETT
+        zeile[1].alignment = Alignment(horizontal="left")
+    ws["A1"].font = excel_stil.TITEL
+    ws.row_dimensions[1].height = 28
+    excel_stil.drucken(ws)
 
     preise = erg["preise"].sort_values("Differenz %", ascending=False)
     blaetter = [("Preisänderungen", preise), ("Neu", erg["neu"]), ("Weggefallen", erg["weggefallen"]),
@@ -198,7 +205,7 @@ def excel_erstellen(erg, name_alt="alt", name_neu="neu", waehrung="CHF"):
             wert = zeile[spalte].value
             if isinstance(wert, (int, float)) and wert:
                 for c in zeile[spalte:spalte + 2]:
-                    c.font = ROT if wert > 0 else GRUEN
+                    c.font = excel_stil.ROT if wert > 0 else excel_stil.GRUEN
     puffer = io.BytesIO()
     wb.save(puffer)
     return puffer.getvalue()

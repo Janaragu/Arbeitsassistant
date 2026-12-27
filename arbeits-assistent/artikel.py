@@ -14,8 +14,9 @@ import unicodedata
 
 import pdfplumber
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment
 
+import excel_stil
 import ki
 import kern
 
@@ -342,9 +343,7 @@ def excel_erstellen(artikel_liste, spalten, zuordnung):
     ws = wb.active
     ws.title = "Artikel"
     ws.append(spalten)
-    for c in ws[1]:
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = kern.KOPF_FUELLUNG
+    excel_stil.kopf(ws)
     for a in artikel_liste:
         werte, unsicher = [], []
         for s in spalten:
@@ -372,13 +371,12 @@ def excel_erstellen(artikel_liste, spalten, zuordnung):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = breite
         for c in list(ws.iter_cols(min_col=i, max_col=i, min_row=2))[0]:
             c.alignment = Alignment(wrap_text=breite == 50, vertical="top")
-    ws.freeze_panes = "A2"
+    excel_stil.zellen(ws)
+    excel_stil.abschliessen(ws, filter_an=False)
 
     q = wb.create_sheet("Quellen")
     q.append(["Artikel", "Feld", "Wert", "Sicherheit", "Herkunft", "Textstelle", "Hinweis"])
-    for c in q[1]:
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = kern.KOPF_FUELLUNG
+    excel_stil.kopf(q)
     for a in artikel_liste:
         for feld in ALLE_FELDER:
             m = a["merkmale"].get(feld)
@@ -387,8 +385,10 @@ def excel_erstellen(artikel_liste, spalten, zuordnung):
                 if m["sicherheit"] == UNSICHER:
                     for c in q[q.max_row]:
                         c.fill = gelb
-    for buchstabe, breite in zip("ABCDEFG", (28, 22, 26, 11, 12, 60, 40)):
+    for buchstabe, breite in zip("ABCDEFG", (38, 24, 28, 14, 14, 60, 44)):
         q.column_dimensions[buchstabe].width = breite
+    excel_stil.zellen(q)
+    excel_stil.abschliessen(q)
     puffer = io.BytesIO()
     wb.save(puffer)
     return puffer.getvalue()

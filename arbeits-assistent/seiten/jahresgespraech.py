@@ -269,7 +269,7 @@ with links:
                 st.caption(f":material/check_circle: Muster: vorlagen/{MUSTER.name}")
             else:
                 st.html('<div class="pp-abschnitt" style="margin-top:18px">Einmalig · Muster-Präsentation</div>')
-                st.caption("Lade einmal die Steffen-Präsentation (17 Folien) hoch. Sie wird danach für alle "
+                st.caption("Lade einmal die fertige Jahresgespräch-Präsentation (17 Folien) hoch. Sie wird danach für alle "
                            "Lieferanten verwendet.")
                 with st.container(key="pp-drop-muster"):
                     muster_datei = st.file_uploader("Muster", type=["pptx"], key="pp_muster",

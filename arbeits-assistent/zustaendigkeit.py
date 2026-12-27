@@ -29,7 +29,7 @@ SPALTEN = {
     "shopbezeichnung": "shop", "shop": "shop", "shopname": "shop",
     "kategorie": "kategorie", "kategorien": "kategorie",
 }
-PFLICHT = ("pm_kurz",)
+PFLICHT = {"pm_kurz": "PM (Kürzel)"}
 
 # Rechtsform-Zusätze, die beim Vergleichen von Namen wegfallen
 RECHTSFORM = re.compile(r"\b(ag|gmbh|sa|sarl|sàrl|ltd|limited|inc|co|kg|ohg|se|srl|spa|bv|nv|llc|plc|corp|"
@@ -103,9 +103,9 @@ def lesen(inhalt, dateiname):
         feld = SPALTEN.get(k)
         if feld and feld not in zuordnung:
             zuordnung[feld] = j
-    fehlend = [f for f in PFLICHT if f not in zuordnung]
+    fehlend = [PFLICHT[f] for f in PFLICHT if f not in zuordnung]
     if "hersteller" not in zuordnung and "kategorie" not in zuordnung:
-        fehlend.append("hersteller oder kategorie")
+        fehlend.append("Hersteller oder Kategorie")
     zeilen = []
     for reihe in df.iloc[beste + 1:].itertuples(index=False):
         z = {f: str(reihe[j]).strip() for f, j in zuordnung.items()}

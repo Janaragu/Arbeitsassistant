@@ -33,13 +33,18 @@ CREATE TABLE IF NOT EXISTS aufgaben (
     erledigt INTEGER DEFAULT 0, erstellt TEXT);
 """
 
-GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Später", "Ohne Frist")
+GRUPPEN = ("Überfällig", "Heute", "Morgen", "Diese Woche", "Nächste Woche", "Später", "Ohne Frist")
 QUELLEN = {"mail": "Mail", "mpt": "MPT", "manuell": "Eigene"}
 NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT 'mail'"), ("aufgaben", "ref", "TEXT"),
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
               ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"),
               ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"),
-              ("mails", "stichworte", "TEXT"), ("aufgaben", "details", "TEXT"))
+              ("mails", "stichworte", "TEXT"), ("aufgaben", "details", "TEXT"),
+              ("aufgaben", "erledigt_am", "TEXT"),   # wann abgehakt (für «heute erledigt» und die Erledigt-Liste)
+              ("aufgaben", "urtext", "TEXT"))        # ursprünglicher Text, falls die Aufgabe von Hand geändert wurde
+
+# Spalte «erledigt»: 0 = offen, 1 = erledigt, 2 = gelöscht (noch kurz da, damit «Rückgängig» geht)
+OFFEN, ERLEDIGT, GELOESCHT = 0, 1, 2
 
 # Kacheln in «Was steht an» – Reihenfolge = Reihenfolge bei gleicher Dringlichkeit
 KACHELN = ("Mails beantworten", "Artikel eröffnen", "Preise einlesen / ändern", "WEP", "MPT", "Marketing / DayDeal",
@@ -122,13 +127,13 @@ def _zuordnungen():
 
 
 def _passt(name, pm):
-    """Passt ein Name (z.B. «Kneuss Thomas», «thomas.kneuss@…») zu einem PM?"""
+    """Passt ein Name (z.B. «Muster Ben», «ben.muster@…») zu einem PM?"""
     n = (name or "").lower()
     if not n:
         return False
     for form in [pm["name"], *pm.get("kurz", [])]:
         teile = [t for t in form.lower().replace(".", " ").split() if len(t) > 1]
-        # kurze Teile (z.B. Kürzel «TKN») nur als ganzes Wort, sonst passt «an» auch in «Johann»
+        # kurze Teile (z.B. Kürzel «BMU») nur als ganzes Wort, sonst passt «an» auch in «Johann»
         if teile and all(t in n if len(t) >= 5 else re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", n)
                          for t in teile):
             return True
@@ -177,6 +182,31 @@ def aufgabe_bereich_setzen(aufgabe_id, bereich):
     """Kachel von Hand festlegen (None = wieder automatisch)."""
     with closing(_verbindung()) as con, con:
         con.execute("UPDATE aufgaben SET bereich=? WHERE id=?", (bereich, aufgabe_id))
+
+
+def aufgabe_aendern(aufgabe_id, text=None, frist=False, erinnern=False):
+    """Text und/oder Frist von Hand ändern (frist=None löscht die Frist, False lässt sie, wie sie ist).
+    Der ursprüngliche Text bleibt gemerkt, damit eine neu eingeordnete Mail die Änderung nicht überschreibt."""
+    teile, werte = [], []
+    if text is not None and text.strip():
+        teile += ["urtext=COALESCE(urtext, text)", "text=?"]
+        werte.append(text.strip()[:300])
+    if frist is not False:
+        teile += ["urtext=COALESCE(urtext, text)"] if not teile else []
+        teile.append("frist=?")
+        werte.append(frist or None)
+    if erinnern is not False:
+        teile += ["erinnern=?", "erinnert=0"]
+        werte.append(erinnern or None)
+    if teile:
+        with closing(_verbindung()) as con, con:
+            con.execute(f"UPDATE aufgaben SET {', '.join(teile)} WHERE id=?", (*werte, aufgabe_id))
+
+
+def aufgabe(aufgabe_id):
+    with closing(_verbindung()) as con:
+        z = con.execute("SELECT * FROM aufgaben WHERE id=?", (aufgabe_id,)).fetchone()
+    return dict(z) if z else None
 
 
 def aufgabe_neu(text, frist=None, pm=None, prio="mittel", quelle="manuell", ref=None, auftraggeber="", bereich=None,
@@ -237,29 +267,79 @@ def mail_bekannt(mail_id):
     return dict(z) if z else None
 
 
+_NEBENWOERTER = {w[:6] for w in (
+    "bitte könnt können könnten könntest kannst sollte sollten würde würden werden haben hätte noch auch dass diese dieser "
+    "dieses einen eine einer eines ihre ihrem ihren ihnen unser unsere unseren deine deinen über unter nach vom beim oder "
+    "aber wenn dann sind wird sein seine mehr kurz gerne danke heute morgen freitag montag dienstag mittwoch donnerstag "
+    "prüfen senden schicken melden klären antworten beantworten bestätigen mitteilen geben angeben machen erledigen "
+    "kontrollieren nachfragen").split()}          # allgemeine Verben: «Rechnung prüfen» ist nicht «Lieferschein prüfen»
+
+
+def _kernwoerter(text):
+    return {w[:6] for w in re.findall(r"[a-zäöü0-9]{4,}", (text or "").lower())} - _NEBENWOERTER
+
+
+def gleiche_aufgabe(a, b):
+    """Meinen zwei Texte dieselbe Aufgabe? Die Regeln schreiben z.B. «Können Sie uns bitte die Verfügbarkeit
+    vom Panel bestätigen?», die KI «Verfügbarkeit Panel bestätigen»."""
+    x, y = _kernwoerter(a), _kernwoerter(b)
+    if not x or not y:
+        return (a or "").strip().lower() == (b or "").strip().lower()
+    return len(x & y) / min(len(x), len(y)) >= 0.5
+
+
 def mail_speichern(mail, kategorie, prio, aufgaben, wer=None, stichworte=None):
-    """Speichert die Einordnung und ersetzt die (offenen) Aufgaben dieser Mail.
-    stichworte: 2–3 Stichwörter für den Titel («Mail von X – …»), kein Mailtext."""
+    """Speichert die Einordnung und bringt die offenen Aufgaben dieser Mail auf den neusten Stand.
+    stichworte: 2–3 Stichwörter für den Titel («Mail von X – …»), kein Mailtext.
+
+    Wichtig, weil die KI oft erst Minuten nach den Regeln fertig ist: Bestehende Aufgaben behalten ihre Nummer
+    (sonst wären Screenshots weg und ein Klick ginge ins Leere). Was schon abgehakt, gelöscht oder von Hand
+    geändert ist, kommt nicht ein zweites Mal."""
+    import aufgaben_bilder
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
+    adresse = (getattr(mail, "absender_adresse", "") or "")[:160]
+
+    def pm_auto(auftraggeber):
+        return pm_fuer(auftraggeber, mail.absender, texte=(adresse, mail.betreff))
+
     with closing(_verbindung()) as con, con:
-        adresse = (getattr(mail, "absender_adresse", "") or "")[:160]
         con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
                     "store_id, absender_adresse, wer, stichworte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
                      kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse, wer,
                      json.dumps([str(s)[:40] for s in (stichworte or [])][:3], ensure_ascii=False) or None))
-        # von Hand gesetzte PMs und Kacheln der bisherigen offenen Aufgaben behalten
-        bisher = {z["text"]: (z["pm"], z["bereich"]) for z in con.execute(
-            "SELECT text, pm, bereich FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))}
-        con.execute("DELETE FROM aufgaben WHERE mail_id=? AND erledigt=0", (mail.id,))
-        for a in aufgaben:
-            auftraggeber = (a.get("auftraggeber") or mail.absender)[:120]
-            alt_pm, alt_bereich = bisher.get(a["text"][:300], (None, None))
-            pm = alt_pm or pm_fuer(auftraggeber, mail.absender, texte=(adresse, mail.betreff))
-            con.execute("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle, "
-                        "bereich) VALUES (?, ?, ?, ?, ?, ?, ?, 'mail', ?)",
-                        (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm,
-                         alt_bereich))
+        vorhanden = [dict(z) for z in con.execute("SELECT * FROM aufgaben WHERE mail_id=? ORDER BY id", (mail.id,))]
+    offen = [z for z in vorhanden if z["erledigt"] == OFFEN and not z["urtext"]]
+    fest = [z for z in vorhanden if z["erledigt"] != OFFEN or z["urtext"]]       # vom Benutzer bearbeitet
+    neu = [a for a in aufgaben if not any(gleiche_aufgabe(a["text"], z["text"]) or (z["urtext"] and gleiche_aufgabe(a["text"], z["urtext"]))
+                                          for z in fest)]
+    if fest and not offen and len(aufgaben) <= len(fest):
+        neu = []                                   # alles aus dieser Mail ist schon bearbeitet
+
+    # Neue Fassung der passenden bisherigen Aufgabe zuordnen: gleicher Text, dann ähnlich, dann der Reihe nach
+    paare = {}
+    for passt in (lambda a, z: z["text"] == a["text"][:300], lambda a, z: gleiche_aufgabe(a["text"], z["text"]), lambda a, z: True):
+        for i, a in enumerate(neu):
+            treffer = None if i in paare else next((z for z in offen if passt(a, z)), None)
+            if treffer:
+                paare[i] = treffer
+                offen.remove(treffer)
+    schritte = []
+    for i, a in enumerate(neu):
+        auftraggeber, alt = (a.get("auftraggeber") or mail.absender)[:120], paare.get(i)
+        if alt:
+            von_hand = alt["pm"] and alt["pm"] != pm_auto(alt["auftraggeber"])      # selbst zugeordneten PM behalten
+            schritte.append(("UPDATE aufgaben SET text=?, frist=?, auftraggeber=?, prio=?, pm=? WHERE id=?",
+                             (a["text"][:300], a.get("frist") or None, auftraggeber, prio,
+                              alt["pm"] if von_hand else pm_auto(auftraggeber) or alt["pm"], alt["id"])))
+        else:
+            schritte.append(("INSERT INTO aufgaben (mail_id, text, frist, auftraggeber, prio, erstellt, pm, quelle) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, 'mail')",
+                             (mail.id, a["text"][:300], a.get("frist") or None, auftraggeber, prio, jetzt, pm_auto(auftraggeber))))
+    schritte += [("DELETE FROM aufgaben WHERE id=? AND erledigt=0", (z["id"],)) for z in offen if not aufgaben_bilder.liste(z["id"])]
+    with closing(_verbindung()) as con, con:
+        for sql, werte in schritte:
+            con.execute(sql, werte)
 
 
 def einordnung_aendern(mail_id, kategorie, prio):
@@ -270,17 +350,47 @@ def einordnung_aendern(mail_id, kategorie, prio):
 
 def aufgaben_der_mail(mail_id):
     with closing(_verbindung()) as con:
-        return [dict(z) for z in con.execute("SELECT * FROM aufgaben WHERE mail_id=? ORDER BY id", (mail_id,))]
+        return [dict(z) for z in con.execute("SELECT * FROM aufgaben WHERE mail_id=? AND erledigt<>? ORDER BY id",
+                                             (mail_id, GELOESCHT))]
+
+
+def _zustand_setzen(aufgabe_id, zustand):
+    """True, wenn es die Aufgabe (noch) gibt."""
+    wann = None if zustand == OFFEN else dt.datetime.now().isoformat(timespec="seconds")
+    with closing(_verbindung()) as con, con:
+        return con.execute("UPDATE aufgaben SET erledigt=?, erledigt_am=? WHERE id=?", (zustand, wann, aufgabe_id)).rowcount > 0
 
 
 def aufgabe_loeschen(aufgabe_id):
-    with closing(_verbindung()) as con, con:
-        con.execute("DELETE FROM aufgaben WHERE id=?", (aufgabe_id,))
+    """Gelöscht ist sie sofort überall weg; endgültig entfernt wird sie nach einer Stunde (aufraeumen)."""
+    return _zustand_setzen(aufgabe_id, GELOESCHT)
+
+
+def aufgabe_wiederherstellen(aufgabe_id):
+    """Rückgängig: gelöschte oder erledigte Aufgabe wieder öffnen."""
+    return _zustand_setzen(aufgabe_id, OFFEN)
 
 
 def aufgabe_erledigt(aufgabe_id, erledigt=True):
+    return _zustand_setzen(aufgabe_id, ERLEDIGT if erledigt else OFFEN)
+
+
+def aufraeumen(stunden=1):
+    """Gelöschte Aufgaben endgültig entfernen. Rückgabe: ihre Nummern (für die Screenshots)."""
+    grenze = (dt.datetime.now() - dt.timedelta(hours=stunden)).isoformat(timespec="seconds")
     with closing(_verbindung()) as con, con:
-        con.execute("UPDATE aufgaben SET erledigt=? WHERE id=?", (int(erledigt), aufgabe_id))
+        ids = [z["id"] for z in con.execute("SELECT id FROM aufgaben WHERE erledigt=? AND COALESCE(erledigt_am, '')<?",
+                                            (GELOESCHT, grenze))]
+        con.executemany("DELETE FROM aufgaben WHERE id=?", [(i,) for i in ids])
+    return ids
+
+
+def heute_erledigt(heute=None):
+    """Wie viele Aufgaben wurden heute abgehakt?"""
+    tag = (heute or dt.date.today()).isoformat()
+    with closing(_verbindung()) as con:
+        return con.execute("SELECT COUNT(*) AS n FROM aufgaben WHERE erledigt=? AND substr(erledigt_am, 1, 10)=?",
+                           (ERLEDIGT, tag)).fetchone()["n"]
 
 
 def gruppe(frist, heute=None):
@@ -294,21 +404,53 @@ def gruppe(frist, heute=None):
         return "Heute"
     if tag == heute + dt.timedelta(days=1):
         return "Morgen"
-    if tag <= heute + dt.timedelta(days=6 - heute.weekday()):
+    sonntag = heute + dt.timedelta(days=6 - heute.weekday())
+    if tag <= sonntag:
         return "Diese Woche"
+    if tag <= sonntag + dt.timedelta(days=7):
+        return "Nächste Woche"
     return "Später"
 
 
 PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 
 
+_AUFGABEN_SQL = ("SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse, "
+                 "m.stichworte FROM aufgaben a LEFT JOIN mails m ON m.id = a.mail_id ")
+
+
 def offene_aufgaben(heute=None):
     """Offene Aufgaben mit Gruppe (Dringlichkeit) und PM, sortiert nach Gruppe, Frist, Priorität."""
     with closing(_verbindung()) as con:
+        zeilen = [dict(z) for z in con.execute(_AUFGABEN_SQL + "WHERE a.erledigt=0")]
+    _ergaenzen(zeilen, heute)
+    zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
+    return zeilen
+
+
+def aufgabe_titel(a):
+    """Titel wie in der Oberfläche: «Mail von Ben Muster – Preisliste Lumina», MPT «Name – Budget», sonst der Text."""
+    d = a.get("details") or {}
+    if a.get("quelle") == "mpt" and (d.get("name") or d.get("gefaess")):
+        return " – ".join(x for x in (d.get("name") or d.get("gefaess"), d.get("budget")) if x)
+    if a.get("mail_id") and a.get("betreff"):
+        import mail_logik
+        worte = " · ".join(a.get("stichworte") or [])
+        return f"Mail von {mail_logik.absender_name(a.get('absender') or a.get('auftraggeber'))}" + (f" – {worte}" if worte else "")
+    return a["text"]
+
+
+def erledigte_aufgaben(anzahl=60):
+    """Zuletzt abgehakte Aufgaben, neueste zuerst."""
+    with closing(_verbindung()) as con:
         zeilen = [dict(z) for z in con.execute(
-            "SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse, "
-            "m.stichworte FROM aufgaben a "
-            "LEFT JOIN mails m ON m.id = a.mail_id WHERE a.erledigt=0")]
+            _AUFGABEN_SQL + "WHERE a.erledigt=? ORDER BY COALESCE(a.erledigt_am, '') DESC, a.id DESC LIMIT ?",
+            (ERLEDIGT, anzahl))]
+    return _ergaenzen(zeilen)
+
+
+def _ergaenzen(zeilen, heute=None):
+    """Gruppe, Kachel, gültiger PM, Zusatzangaben und Stichwörter zu den Zeilen aus der Datenbank."""
     gueltig = {p["name"] for p in pms()}
     for z in zeilen:
         z["gruppe"] = gruppe(z["frist"], heute)
@@ -329,8 +471,87 @@ def offene_aufgaben(heute=None):
             if not z["stichworte"]:
                 import mail_logik
                 z["stichworte"] = mail_logik.stichworte(z["betreff"])
-    zeilen.sort(key=lambda z: (GRUPPEN.index(z["gruppe"]), z["frist"] or "9999", PRIO_RANG.get(z["prio"], 1)))
     return zeilen
+
+
+# -----------------------------------------------------------------------------
+#  Aufgabe aus einem Satz verstehen («Muster an Meier senden bis Freitag für Ben»)
+# -----------------------------------------------------------------------------
+_TAGE = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+_TAG_KURZ = {"mo": 0, "di": 1, "mi": 2, "do": 3, "fr": 4, "sa": 5, "so": 6}
+_KEINE_FRIST = ("vom", "von", "seit", "ab", "letzten", "letzter", "letzte", "nr", "nr.", "version")
+_VOR = r"(?:\b(?:bis|am|per|frist|fällig|bis\s+am|bis\s+zum|bis\s+spätestens|spätestens)\s*:?\s+)?"
+
+
+def _frist_im_text(text, heute):
+    """(Datum, gefundene Textstelle) oder (None, None). Erkennt heute, morgen, Wochentage, «in 3 Tagen», 24.12. …"""
+    t = text.lower()
+    fuer = [(_VOR + r"übermorgen\b", lambda m: heute + dt.timedelta(days=2)),
+            (_VOR + r"(?<!guten )\bmorgen\b(?!\s+(?:früh|vormittag)?\s*(?:sitzung|meeting))",
+             lambda m: heute + dt.timedelta(days=1)),
+            (_VOR + r"\bheute\b", lambda m: heute),
+            (_VOR + r"\bin\s+(\d{1,2})\s+tag(?:en|e)?\b", lambda m: heute + dt.timedelta(days=int(m.group(1)))),
+            (_VOR + r"\bin\s+(\d{1,2})\s+wochen?\b", lambda m: heute + dt.timedelta(days=7 * int(m.group(1)))),
+            (_VOR + r"\bin\s+einer\s+woche\b", lambda m: heute + dt.timedelta(days=7)),
+            (_VOR + r"\bende\s+(?:der\s+)?woche\b", lambda m: _naechster(heute, 4)),
+            (_VOR + r"\bnächste\s+woche\s+(" + "|".join(_TAGE) + r")\b",
+             lambda m: heute + dt.timedelta(days=7 - heute.weekday() + _TAGE.index(m.group(1)))),
+            (_VOR + r"\bnächste\s+woche\b", lambda m: heute + dt.timedelta(days=7 - heute.weekday())),
+            (_VOR + r"\b(?:nächste[rn]?\s+|kommende[rn]?\s+)?(" + "|".join(_TAGE) + r")\b",
+             lambda m: _naechster(heute, _TAGE.index(m.group(1)))),
+            (r"\b(?:bis|am|per)\s+(mo|di|mi|do|fr|sa|so)\b\.?", lambda m: _naechster(heute, _TAG_KURZ[m.group(1)])),
+            (_VOR + r"\b(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}|\d{2})\b)?", lambda m: _datum_aus(m, heute))]
+    for muster, wann in fuer:
+        for m in re.finditer(muster, t):
+            davor = t[:m.start()].split()[-1:]
+            if davor and davor[0] in _KEINE_FRIST:       # «Preise vom 31.12. prüfen» nennt keinen Termin
+                continue
+            tag = wann(m)
+            if tag:
+                return tag, m.span()
+    return None, None
+
+
+def _naechster(heute, wochentag):
+    return heute + dt.timedelta(days=(wochentag - heute.weekday()) % 7 or 7)
+
+
+def _datum_aus(m, heute):
+    try:
+        jahr = m.group(3)
+        if jahr:
+            return dt.date(int(jahr) + (2000 if len(jahr) == 2 else 0), int(m.group(2)), int(m.group(1)))
+        tag = dt.date(heute.year, int(m.group(2)), int(m.group(1)))
+        return tag if tag >= heute - dt.timedelta(days=60) else tag.replace(year=heute.year + 1)
+    except ValueError:
+        return None
+
+
+def aufgabe_verstehen(text, heute=None):
+    """Frist und PM aus einem frei geschriebenen Satz lesen -> {"text", "frist", "pm"}; der Rest bleibt der Text."""
+    heute = heute or dt.date.today()
+    rest = " ".join((text or "").split())
+    frist, stelle = _frist_im_text(rest, heute)
+    if stelle:
+        rest = (rest[:stelle[0]] + " " + rest[stelle[1]:])
+    pm_name = None
+    for pm in pms():
+        vorname = pm["name"].split()[0]
+        # «für Ben (Muster)», «Ben:» oder der volle Name – nur «Ben» mitten im Satz bleibt im Text stehen
+        for muster in (rf"\b(?:für|fuer|pm)\s+{re.escape(pm['name'])}\b", rf"\b(?:für|fuer|pm)\s+{re.escape(vorname)}\b",
+                       rf"^{re.escape(pm['name'])}\s*[:–-]\s*", rf"^{re.escape(vorname)}\s*[:–-]\s*",
+                       rf"[,;(]\s*{re.escape(pm['name'])}\)?\s*$", rf"[,;(]\s*{re.escape(vorname)}\)?\s*$"):
+            m = re.search(muster, rest, flags=re.I)
+            if m:
+                rest, pm_name = rest[:m.start()] + " " + rest[m.end():], pm["name"]
+                break
+        if pm_name:
+            break
+    if not pm_name:                                   # sonst nur erkennen, nichts aus dem Text entfernen
+        pm_name = next((pm["name"] for pm in pms() if _passt(rest, pm)), None)
+    rest = re.sub(r"\s+([,.;:!?])", r"\1", " ".join(rest.split())).strip(" ,;:–-")
+    return {"text": (rest[:1].upper() + rest[1:]) if rest else "", "frist": frist.isoformat() if frist else None,
+            "pm": pm_name}
 
 
 def export_json(aufgaben):
@@ -345,6 +566,54 @@ def export_csv(aufgaben):
     schreiber.writeheader()
     schreiber.writerows(aufgaben)
     return "﻿" + puffer.getvalue()          # BOM, damit Excel die Umlaute richtig zeigt
+
+
+def _tag(iso):
+    try:
+        return dt.date.fromisoformat((iso or "")[:10])
+    except ValueError:
+        return None
+
+
+def export_excel(aufgaben):
+    """Offene Aufgaben als formatierte Excel-Liste, das Dringendste zuoberst."""
+    import openpyxl
+    import excel_stil
+    spalten = [("Frist", 13), ("Wann", 14), ("Aufgabe", 52), ("Zu", 46), ("PM", 20), ("Bereich", 24), ("Wichtig", 11), ("Woher", 12)]
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Offene Aufgaben"
+    ws.append([name for name, _ in spalten])
+    for a in sorted(aufgaben, key=lambda x: (x.get("frist") or "9999", {"hoch": 0, "mittel": 1}.get(x.get("prio"), 2))):
+        titel, frist = aufgabe_titel(a), _tag(a.get("frist"))
+        zu = titel if titel != a.get("text") else None
+        if a.get("quelle") == "mpt":                           # Name steht schon in der Aufgabe: hier Status und Laufzeit
+            m = a.get("details") or {}
+            zu = ", ".join(x for x in (m.get("status"), *(f"{wort} {t:%d.%m.%Y}" for wort, t in (("Start", _tag(m.get("start"))), ("Ende", _tag(m.get("ende")))) if t),
+                                       m.get("kanal")) if x) or None
+        ws.append([frist, a.get("gruppe"), a.get("text"), zu, a.get("pm"), a.get("kachel"),
+                   "ja" if a.get("prio") == "hoch" else None, QUELLEN.get(a.get("quelle"), a.get("quelle"))])
+    excel_stil.kopf(ws)
+    excel_stil.zellen(ws)
+    from openpyxl.styles import Alignment
+    for (_, breite), spalte in zip(spalten, ws.columns):
+        ws.column_dimensions[spalte[0].column_letter].width = breite
+        for c in spalte[1:]:
+            c.alignment = Alignment(vertical="top", wrap_text=breite > 40, horizontal="left")
+            if spalte[0].value == "Frist":
+                c.number_format = "dd.mm.yyyy"
+            if spalte[0].value == "Wann" and c.value in ("Überfällig", "Heute"):
+                c.font = excel_stil.ROT
+    excel_stil.abschliessen(ws)
+    puffer = io.BytesIO()
+    wb.save(puffer)
+    return puffer.getvalue()
+
+
+def warten_beenden(mail_id, beenden=True):
+    """«Nicht mehr nachfassen»: Mail aus «Wartet auf Antwort» nehmen (oder zurückholen)."""
+    with closing(_verbindung()) as con, con:
+        con.execute("UPDATE mails SET wer=? WHERE id=?", ("erledigt" if beenden else "andere", mail_id))
 
 
 def warten_auf_antwort(tage=2, anzahl=6):

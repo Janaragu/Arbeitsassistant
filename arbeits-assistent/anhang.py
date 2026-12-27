@@ -52,7 +52,7 @@ def _tabellen_uebersicht(name, inhalt):
 
 def _preisliste(name, inhalt):
     """Ist es eine Preisliste? -> {artikel, waehrung, hinweise} oder None."""
-    if Path(name).suffix.lower() not in (".pdf", ".xlsx", ".xlsm"):
+    if Path(name).suffix.lower() not in (".pdf", ".xlsx", ".xlsm", ".csv"):
         return None
     try:
         import assistent

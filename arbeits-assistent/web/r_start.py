@@ -6,6 +6,7 @@ Assistent («Frag mich etwas») und Chat.
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, UploadFile
@@ -75,9 +76,26 @@ def mail_in_outlook(d: dict = Body(...)):
 
 @router.get("/app")
 def app_info():
-    """Was die Oberfläche beim Start braucht."""
+    """Was die Oberfläche beim Start braucht (auch für die Zahlen im Menü)."""
+    offen = pendenzen.offene_aufgaben()
     return {"name": lernen.wert("name").strip(), "outlook": mail_quelle.outlook_vorhanden(),
-            "pms": pendenzen.pms(), "pm_farben": pm_farben()}
+            "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+            "dringend": sum(1 for a in offen if a["gruppe"] in ("Überfällig", "Heute")),
+            "offen": len(offen), "erledigt_heute": pendenzen.heute_erledigt()}
+
+
+# Beispieldateien zum Ausprobieren ohne eigene Datei (erfundene Daten, Ordner «beispiele»)
+BEISPIELE = {"preisliste": "Preisliste_Linien.pdf", "preisliste_neu": "Preisliste_Linien_neu.xlsx",
+             "datenblatt": "Datenblatt_Musterlicht_Panel.pdf", "datenblatt2": "Datenblatt_Musterlicht_Filament.pdf",
+             "preisliste_artikel": "Preisliste_Musterlicht.xlsx"}
+
+
+@router.get("/beispiele/{key}")
+def beispiel(key: str):
+    pfad = ORDNER / "beispiele" / BEISPIELE.get(key, "gibt-es-nicht")
+    if not pfad.exists():
+        fehler("Dieses Beispiel ist nicht vorhanden.", 404)
+    return FileResponse(pfad, filename=pfad.name, headers={"X-Dateiname": pfad.name})
 
 
 # -----------------------------------------------------------------------------
@@ -87,7 +105,6 @@ def app_info():
 def start():
     offen = pendenzen.offene_aufgaben()
     heute = dt.date.today()
-    montag = heute - dt.timedelta(days=heute.weekday())
     heute_faellig = [a for a in offen if a["gruppe"] in ("Überfällig", "Heute")]
     pro_mail = {}
     for a in offen:
@@ -97,19 +114,28 @@ def start():
     for mid, liste in pro_mail.items():
         if liste[0].get("quelle") == "mail":
             mails_dran.append({**liste[0], "anzahl": len(liste)})
-    woche = []
-    for i in range(5):
-        tag = montag + dt.timedelta(days=i)
+    woche, tag = [], heute                       # die nächsten 5 Arbeitstage (am Wochenende ab Montag)
+    while len(woche) < 5:
+        if tag.weekday() >= 5:
+            tag += dt.timedelta(days=1)
+            continue
         gruppen = {}
         for a in offen:
             if a.get("frist") == tag.isoformat():
                 gruppen.setdefault(a.get("mail_id") or f"a{a['id']}", []).append(a)
         woche.append({"datum": tag.isoformat(), "heute": tag == heute,
                       "eintraege": [{**liste[0], "anzahl": len(liste)} for liste in gruppen.values()]})
+        tag += dt.timedelta(days=1)
+    from web import r_mail                       # erst hier: r_mail braucht selbst Teile aus diesem Modul
     return sauber({"name": lernen.wert("name").strip(), "heute_faellig": heute_faellig,
                    "ueberfaellig": sum(1 for a in offen if a["gruppe"] == "Überfällig"),
-                   "mails_dran": mails_dran, "warten": pendenzen.warten_auf_antwort(), "woche": woche,
-                   "pm_farben": pm_farben(), "hintergrund": hintergrund.status_text(), "offen": len(offen)})
+                   "erledigt_heute": pendenzen.heute_erledigt(),
+                   "mails_dran": mails_dran, "warten": pendenzen.warten_auf_antwort(anzahl=60), "woche": woche,
+                   "pm_farben": pm_farben(), "hintergrund": hintergrund.status_text(), "offen": len(offen),
+                   "pms": [p["name"] for p in pendenzen.pms()], "kacheln": pendenzen.KACHELN,
+                   "outlook": mail_quelle.outlook_vorhanden(),
+                   "einrichten": {"name": bool(lernen.wert("name").strip()), "pms": bool(pendenzen.pms()),
+                                  "outlook": mail_quelle.outlook_vorhanden(), "mails": r_mail.schon_geladen()}})
 
 
 # -----------------------------------------------------------------------------
@@ -117,9 +143,11 @@ def start():
 # -----------------------------------------------------------------------------
 @router.get("/aufgaben")
 def aufgaben():
+    for alt in pendenzen.aufraeumen():           # vor über einer Stunde gelöscht: jetzt endgültig weg, samt Bildern
+        aufgaben_bilder.loeschen(alt)
     bilder = aufgaben_bilder.alle()
     liste = [dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()]
-    return sauber({"aufgaben": liste, "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+    return sauber({"aufgaben": liste, "erledigt_heute": pendenzen.heute_erledigt(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
                    "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
                    "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
                    "outlook": mail_quelle.outlook_vorhanden()})
@@ -139,9 +167,67 @@ def aufgabe_neu(d: dict = Body(...)):
     return {"ok": True, "id": neu_id}
 
 
+@router.get("/aufgaben/erledigte")
+def aufgaben_erledigte():
+    bilder = aufgaben_bilder.alle()
+    return sauber([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.erledigte_aufgaben()])
+
+
+@router.post("/aufgaben/verstehen")
+def aufgabe_verstehen(d: dict = Body(...)):
+    """Frist und PM aus dem getippten Satz lesen («… bis Freitag für Ben») – füllt das Formular vor."""
+    return pendenzen.aufgabe_verstehen(d.get("text") or "")
+
+
+@router.post("/aufgaben/{aufgabe_id}/aendern")
+def aufgabe_aendern(aufgabe_id: int, d: dict = Body(...)):
+    """Alles auf einmal speichern: Text, Frist, PM, Bereich (nur was mitgeschickt wird)."""
+    a = pendenzen.aufgabe(aufgabe_id)
+    if not a:
+        fehler("Diese Aufgabe gibt es nicht mehr.", 404)
+    if "text" in d and not (d["text"] or "").strip():
+        fehler("Bitte einen Text eingeben.")
+    neu = {}
+    if "text" in d and d["text"].strip() != a["text"]:
+        neu["text"] = d["text"]
+    if "frist" in d and (d["frist"] or None) != (a["frist"] or None):
+        neu["frist"] = d["frist"] or None
+        if a.get("quelle") == "mpt":             # Erinnerung 3 Arbeitstage vor der neuen Frist
+            import mpt
+            neu["erinnern"] = (mpt.arbeitstage_vorher(dt.date.fromisoformat(d["frist"])).isoformat()
+                               if d["frist"] else None)
+    if neu:
+        pendenzen.aufgabe_aendern(aufgabe_id, **neu)
+    if "pm" in d:
+        pendenzen.aufgabe_pm_setzen(aufgabe_id, d["pm"] or None, lernen_von=d.get("lernen_von") or None)
+    if d.get("kachel"):
+        pendenzen.aufgabe_bereich_setzen(aufgabe_id, d["kachel"])
+    return {"ok": True}
+
+
+NICHT_DA = "Diese Aufgabe gibt es nicht mehr. Die Liste ist jetzt aktualisiert."
+
+
+@router.post("/aufgaben/{aufgabe_id}/wiederherstellen")
+def aufgabe_wiederherstellen(aufgabe_id: int):
+    """«Rückgängig» nach Erledigt oder Löschen."""
+    if not pendenzen.aufgabe(aufgabe_id):
+        fehler("Das geht nicht mehr – die Aufgabe ist schon endgültig gelöscht.", 404)
+    pendenzen.aufgabe_wiederherstellen(aufgabe_id)
+    return {"ok": True}
+
+
+@router.post("/warten_beenden")
+def warten_beenden(d: dict = Body(...)):
+    """«Nicht mehr nachfassen»: Mail aus «Wartet auf Antwort» nehmen (beenden=false holt sie zurück)."""
+    pendenzen.warten_beenden(d["mail_id"], d.get("beenden", True))
+    return {"ok": True}
+
+
 @router.post("/aufgaben/{aufgabe_id}/erledigt")
 def aufgabe_erledigt(aufgabe_id: int, d: dict = Body(default={})):
-    pendenzen.aufgabe_erledigt(aufgabe_id, d.get("erledigt", True))
+    if not pendenzen.aufgabe_erledigt(aufgabe_id, d.get("erledigt", True)):
+        fehler(NICHT_DA, 404)
     return {"ok": True}
 
 
@@ -159,8 +245,9 @@ def aufgabe_kachel(aufgabe_id: int, d: dict = Body(...)):
 
 @router.delete("/aufgaben/{aufgabe_id}")
 def aufgabe_loeschen(aufgabe_id: int):
-    pendenzen.aufgabe_loeschen(aufgabe_id)
-    aufgaben_bilder.loeschen(aufgabe_id)
+    """Sofort weg; Bilder und Eintrag werden erst nach einer Stunde endgültig entfernt (für «Rückgängig»)."""
+    if not pendenzen.aufgabe_loeschen(aufgabe_id):
+        fehler(NICHT_DA, 404)
     return {"ok": True}
 
 
@@ -200,6 +287,8 @@ def aufgaben_export(format: str = "json", quellen: str = ""):
     liste = [a for a in pendenzen.offene_aufgaben() if a["quelle"] in gewaehlt]
     if format == "csv":
         return datei_antwort(pendenzen.export_csv(liste), "aufgaben.csv", "text/csv")
+    if format == "xlsx":
+        return datei_antwort(pendenzen.export_excel(liste), f"Offene Aufgaben {dt.date.today():%Y-%m-%d}.xlsx", XLSX)
     return datei_antwort(pendenzen.export_json(liste), "aufgaben.json", "application/json")
 
 
@@ -359,14 +448,32 @@ def vorlagen():
     return [p.name for p in sorted(VORLAGEN.glob("*.pptx"))] if VORLAGEN.exists() else []
 
 
+SEITEN = {"praesentation": "/praesentation", "vergleich": "/vergleich", "preisliste": "/preisliste", "artikel": "/artikel"}
+HILFE = ("Das kannst du mich fragen oder mir auftragen:\n\n"
+         "- **Aufgaben:** «Was ist heute dringend?», «Was ist für Ben offen?»\n"
+         "- **Notieren:** «Notiere: Muster an Meier senden bis Freitag für Ben»\n"
+         "- **Kalender:** «Termine heute», «Meetings diese Woche»\n"
+         "- **Mails:** «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina», danach «Fasse Nr. 2 zusammen» oder "
+         "«Antwort auf Nr. 1 entwerfen»\n"
+         "- **Dokumente:** «Welche Konditionen hat Lumina laut Vertrag?»\n"
+         "- **Werkzeuge:** «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen», «Erstelle eine PowerPoint»\n"
+         "- **Trends:** «Was gibt es Neues bei den Trends?»")
+
+
 @router.post("/assistent/frage")
 def assistent_frage(d: dict = Body(...)):
     frage = (d.get("frage") or "").strip()
     if not frage:
         fehler("Bitte eine Frage eingeben.")
+    im_chat = d.get("ort") == "chat"             # rechts am Rand: dort werden keine Dateien angenommen
+    if re.match(r"(hilfe|was kannst du|was kann ich|was kann man)\b", frage, re.IGNORECASE):
+        return {"text": HILFE}
     key = assistent.erkennen(frage)
     if key in assistent.SCHRITTE:
         w = assistent.WERKZEUGE[key]
+        if im_chat:
+            return {"text": f"Das geht am besten auf der Seite **{w['name']}**. Dort ziehst du die Dateien einfach auf die Fläche.",
+                    "seite": {"pfad": SEITEN[key], "name": w["name"]}}
         return {"text": f"Gern, ich helfe dir: **{w['name']}**. " + assistent.SCHRITTE[key][0][1],
                 "werkzeug": {"key": key, "name": w["name"],
                              "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in assistent.SCHRITTE[key]]}}
@@ -377,14 +484,18 @@ def assistent_frage(d: dict = Body(...)):
         def termine_holen(von, tage, person):
             return outlook("termine", von, tage, person)
         return {"text": assistent.kalender_antwort(frage, termine_holen, pendenzen.pms())}
-    if key == "aufgaben":
+    von = re.search(r"\bvon\s+([A-ZÄÖÜ][\wäöü]+)", frage)      # «Aufgaben von Petra»: Auftraggeber, kein PM -> Chat
+    if key == "aufgaben" and not (von and not any(von.group(1).lower() in p["name"].lower() for p in pendenzen.pms())):
         return {"text": assistent.aufgaben_antwort(frage, pendenzen.offene_aufgaben(), pendenzen.pms())}
     if key == "aufgabe_neu":
-        text = assistent.aufgabe_text(frage)
-        pendenzen.aufgabe_neu(text, quelle="manuell")
-        return {"text": f"Notiert: **{text}**. Du findest es unter «Was steht an» bei «Ohne PM» – dort kannst du "
-                        "einen PM und eine Frist setzen."}
-    return chat_antwort(frage, ASSISTENT)
+        a = pendenzen.aufgabe_verstehen(assistent.aufgabe_text(frage))
+        if not a["text"]:
+            return {"text": "Was soll ich notieren? Zum Beispiel: «Notiere: Muster an Meier senden bis Freitag für Ben»."}
+        pendenzen.aufgabe_neu(a["text"], frist=a["frist"], pm=a["pm"], quelle="manuell")
+        frist = f"bis {dt.date.fromisoformat(a['frist']):%d.%m.}" if a["frist"] else "ohne Frist"
+        return {"text": f"Notiert: **{a['text']}** ({frist}, {a['pm'] or 'ohne PM'}). Du findest es unter «Was steht an» "
+                        "– dort kannst du alles ändern.", "geaendert": True}
+    return chat_antwort(frage, CHAT if im_chat else ASSISTENT)
 
 
 @router.post("/assistent/ausfuehren")

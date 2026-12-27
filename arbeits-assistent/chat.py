@@ -175,7 +175,7 @@ def _alter(mail, jetzt):
 
 
 def mail_zeile(nr, m, jetzt):
-    teile = [m.absender, f"{m.datum:%d.%m. %H:%M} ({_alter(m, jetzt)})", "ungelesen" if not m.gelesen else "",
+    teile = [mail_logik.absender_name(m.absender), f"{m.datum:%d.%m. %H:%M} ({_alter(m, jetzt)})", "ungelesen" if not m.gelesen else "",
              "wichtig" if m.wichtig else "", m.postfach, m.ordner]
     return f"**[{nr}]** {m.betreff or '(ohne Betreff)'}  \n:gray[{' · '.join(t for t in teile if t)}]"
 
@@ -194,9 +194,12 @@ def _aufgaben_text(liste, titel):
         return f"{titel}: keine offenen Aufgaben."
     zeilen = []
     for a in liste[:15]:
-        frist = f" · bis {a['frist'][8:10]}.{a['frist'][5:7]}." if a.get("frist") else ""
-        zeilen.append(f"- **{a['text']}**  \n  :gray[{a['gruppe']}{frist} · {a['auftraggeber'] or '–'}]")
-    return f"{titel}:\n\n" + "\n".join(zeilen)
+        frist = f" (bis {a['frist'][8:10]}.{a['frist'][5:7]}.)" if a.get("frist") else ""
+        name = pendenzen.aufgabe_titel(a)
+        text = f"  \n  {a['text']}" if name != a["text"] and a.get("quelle") != "mpt" else ""
+        zeilen.append(f"- **{name}**{text}  \n  :gray[{a['gruppe']}{frist}{' · ' + a['pm'] if a.get('pm') else ''}]")
+    mehr = f"\n\n:gray[… und {len(liste) - 15} weitere unter «Was steht an»]" if len(liste) > 15 else ""
+    return f"{titel}:\n\n" + "\n".join(zeilen) + mehr
 
 
 def beantworten(frage, quelle=None, letzte=None, jetzt=None):
@@ -211,14 +214,14 @@ def beantworten(frage, quelle=None, letzte=None, jetzt=None):
                            "- «Bei welchen Mails wird eine Antwort erwartet?»\n- «Welche Mails habe ich übersehen?»\n"
                            "- «Suche Mails zu Lumina» oder «Mails von Petra der letzten 2 Wochen»\n"
                            "- «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen»\n"
-                           "- «Welche Konditionen hat Lumina laut Vertrag?» (aus deinen Dokumenten auf «Wissen»)")
+                           "- «Welche Konditionen hat Lumina laut Vertrag?» (aus «Dokumente fragen»)")
         return antwort
 
     if absicht == "wissen":
         r = wissen.antworten(frage)
         quellen = " · ".join(f"[{i}] {wissen.quelle_text(q)}" for i, q in enumerate(r["quellen"], 1))
         antwort.update(text=r["antwort"] + (f"\n\n:gray[Quellen: {quellen}]" if quellen else "")
-                       + ("\n\n:gray[Mehr Details mit Ausschnitten auf der Seite «Wissen».]" if r["treffer"] else ""),
+                       + ("\n\n:gray[Mehr Details mit Ausschnitten auf der Seite «Dokumente fragen».]" if r["treffer"] else ""),
                        ki=r["ki"] or antwort["ki"])
         if not r["ki"] and r["treffer"]:                 # ohne KI: die besten Stellen kurz zeigen
             antwort["text"] += "\n\n" + "\n\n".join(

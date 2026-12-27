@@ -1,31 +1,33 @@
 // Verbindung zum lokalen Python-Server (gleiche Adresse, alles unter /api)
 
-async function antwortLesen(r) {
-  if (r.ok) {
-    const typ = r.headers.get('content-type') || ''
-    return typ.includes('application/json') ? r.json() : r
+const KEINE_VERBINDUNG = 'Das Tool antwortet nicht. Ist das schwarze Fenster (start.bat) noch offen?'
+export const verbindungMelden = (da) => window.dispatchEvent(new Event(da ? 'verbindung-da' : 'verbindung-weg'))
+
+async function anfragen(pfad, optionen) {
+  let r
+  try {
+    r = await fetch(`/api${pfad}`, optionen)
+  } catch (e) {                                   // Server beendet oder Laptop war im Ruhezustand
+    verbindungMelden(false)
+    throw new Error(KEINE_VERBINDUNG)
   }
-  let text = `Fehler ${r.status}`
+  if (r.ok) return r
+  let text = `Unerwarteter Fehler (${r.status}). Bitte nochmals versuchen.`
   try {
     const j = await r.json()
-    if (j.detail) text = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+    if (typeof j.detail === 'string') text = j.detail
   } catch (e) { /* kein JSON */ }
   throw new Error(text)
 }
 
-export async function get(pfad) {
-  return antwortLesen(await fetch(`/api${pfad}`))
+async function inhalt(r) {
+  return (r.headers.get('content-type') || '').includes('application/json') ? r.json() : r
 }
+const json = (daten) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten) })
 
-export async function post(pfad, daten = {}) {
-  return antwortLesen(await fetch(`/api${pfad}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten),
-  }))
-}
-
-export async function del(pfad) {
-  return antwortLesen(await fetch(`/api${pfad}`, { method: 'DELETE' }))
-}
+export const get = async (pfad) => inhalt(await anfragen(pfad))
+export const post = async (pfad, daten = {}) => inhalt(await anfragen(pfad, json(daten)))
+export const del = async (pfad) => inhalt(await anfragen(pfad, { method: 'DELETE' }))
 
 // Dateien hochladen: felder = { name: Wert | File | File[] }
 export async function hochladen(pfad, felder) {
@@ -35,7 +37,7 @@ export async function hochladen(pfad, felder) {
     if (Array.isArray(v)) v.forEach((x) => fd.append(k, x))
     else fd.append(k, v)
   }
-  return antwortLesen(await fetch(`/api${pfad}`, { method: 'POST', body: fd }))
+  return inhalt(await anfragen(pfad, { method: 'POST', body: fd }))
 }
 
 function speichernAls(blob, name) {
@@ -51,24 +53,29 @@ function speichernAls(blob, name) {
 
 function dateiname(r, ersatz) {
   const cd = r.headers.get('content-disposition') || ''
-  const m = cd.match(/filename\*=UTF-8''([^;]+)/)
+  const m = cd.match(/filename\*=(?:UTF-8|utf-8)''([^;]+)/) || cd.match(/filename="([^"]+)"/)
   return m ? decodeURIComponent(m[1]) : ersatz
 }
 
-// Datei vom Server holen (POST mit JSON) und speichern
+// Datei vom Server holen (POST mit JSON) und speichern -> Dateiname
 export async function herunterladen(pfad, daten, ersatzName = 'datei') {
-  const r = await fetch(`/api${pfad}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(daten),
-  })
-  if (!r.ok) await antwortLesen(r)
-  speichernAls(await r.blob(), dateiname(r, ersatzName))
+  const r = await anfragen(pfad, json(daten))
+  const name = dateiname(r, ersatzName)
+  speichernAls(await r.blob(), name)
+  return name
 }
 
 // Fertige Datei über Token holen (z.B. Präsentation, Excel aus dem Assistenten)
 export async function tokenLaden(token, name) {
-  const r = await fetch(`/api/download/${token}`)
-  if (!r.ok) await antwortLesen(r)
+  const r = await anfragen(`/download/${token}`)
   speichernAls(await r.blob(), dateiname(r, name))
+  return name
+}
+
+// Beispieldatei (erfundene Daten) zum Ausprobieren
+export async function beispielDatei(key) {
+  const r = await anfragen(`/beispiele/${key}`)
+  return new File([await r.blob()], dateiname(r, `${key}.pdf`))
 }
 
 export function linkHerunterladen(pfad) {

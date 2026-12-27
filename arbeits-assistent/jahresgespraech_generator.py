@@ -15,7 +15,7 @@ Bilder:
 
 Muster-Präsentation:
     Standardmässig wird «Jahresgespraech_Muster.pptx» im selben Ordner wie
-    dieses Script verwendet (die Steffen-Präsentation, einfach umbenennen).
+    dieses Script verwendet (eine fertige Jahresgespräch-Präsentation, einfach umbenennen).
 
 Ergebnis:
     Die PPTX liegt danach im selben Ordner wie die Excel, mit gleichem Namen.
@@ -699,7 +699,7 @@ def main():
     muster = Path(args.muster) if args.muster else Path(__file__).resolve().parent / MUSTER_STANDARD
     if not muster.exists():
         sys.exit(f"Muster-Präsentation nicht gefunden: {muster}\n"
-                 f"Lege die Steffen-Präsentation als «{MUSTER_STANDARD}» neben das Script "
+                 f"Lege eine fertige Jahresgespräch-Präsentation als «{MUSTER_STANDARD}» neben das Script "
                  f"oder gib sie mit --muster an.")
 
     ziel = Path(args.eingabe)

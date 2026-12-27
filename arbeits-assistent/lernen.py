@@ -142,7 +142,7 @@ def profile():
     with closing(_verbindung()) as con:
         zeilen = con.execute("SELECT * FROM lieferanten_profile ORDER BY name").fetchall()
     return [{"id": z["id"], "Lieferant": z["name"], "Spalten": len(json.loads(z["spalten"])),
-             "Zuordnung": ", ".join(f"{k} ← {v}" for k, v in json.loads(z["zuordnung"]).items()),
+             "Zuordnung": ", ".join(f"{k} ← {v}" for k, v in json.loads(z["zuordnung"]).items() if v),
              "Währung": z["waehrung"], "Genutzt": z["genutzt"], "Geändert": z["geaendert"]} for z in zeilen]
 
 

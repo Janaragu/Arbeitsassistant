@@ -19,8 +19,10 @@ import unicodedata
 import pandas as pd
 import pdfplumber
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
+
+import excel_stil
 
 import ki
 
@@ -403,7 +405,12 @@ def tabelle_aus_excel(xlsx_bytes):
         if len(zeilen) > len(beste):
             beste = zeilen
     wb.close()
-    info = {"seiten": 1, "methode": "Excel", "text": ["\n".join(" ".join(z) for z in beste[:40])]}
+    return _tabelle_aus_zeilen(beste, "Excel")
+
+
+def _tabelle_aus_zeilen(beste, methode):
+    """Gefüllte Zeilen (Listen von Texten) -> (DataFrame, info): Kopfzeile suchen, leere Spalten weglassen."""
+    info = {"seiten": 1, "methode": methode, "text": ["\n".join(" ".join(z) for z in beste[:40])]}
     if not beste:
         return pd.DataFrame(), info
     breite = max(len(z) for z in beste)
@@ -420,10 +427,27 @@ def tabelle_aus_excel(xlsx_bytes):
     return df, info
 
 
+def tabelle_aus_csv(roh):
+    """CSV-Preisliste (Trennzeichen und Zeichensatz werden erkannt) wie eine Excel-Liste lesen."""
+    import csv
+    for kodierung in ("utf-8-sig", "cp1252"):
+        try:
+            text = roh.decode(kodierung)
+            break
+        except UnicodeDecodeError:
+            continue
+    probe = "\n".join(text.splitlines()[:20])
+    trenner = max(";\t,|", key=probe.count)
+    zeilen = [[_zelle(v) for v in z] for z in csv.reader(io.StringIO(text), delimiter=trenner)]
+    return _tabelle_aus_zeilen([z for z in zeilen if any(z)], "CSV")
+
+
 def datei_lesen(name, inhalt):
-    """PDF oder Excel lesen, je nach Dateiendung."""
+    """PDF, Excel oder CSV lesen, je nach Dateiendung."""
     if name.lower().endswith((".xlsx", ".xlsm")):
         return tabelle_aus_excel(inhalt)
+    if name.lower().endswith(".csv"):
+        return tabelle_aus_csv(inhalt)
     return tabellen_lesen(inhalt)
 
 
@@ -839,7 +863,7 @@ def umwandeln(df, zuordnung, waehrung="CHF"):
         if not z["Bezeichnung"]:
             hinweise.append("keine Bezeichnung")
         if (zuordnung.get("Einkaufspreis") or zuordnung.get("Bruttopreis") or zuordnung.get("Nettobetrag")) \
-                and z["Einkaufspreis"] is None:
+                and z["Einkaufspreis"] is None and not any(h.startswith("Einkaufspreis unlesbar") for h in hinweise):
             hinweise.append("Einkaufspreis fehlt")
         if z["Einkaufspreis"] and z["UVP"] and z["Einkaufspreis"] > z["UVP"]:
             hinweise.append("Einkaufspreis höher als UVP")
@@ -862,39 +886,35 @@ def umwandeln(df, zuordnung, waehrung="CHF"):
 #  4. Excel erstellen
 # -----------------------------------------------------------------------------
 
-KOPF_FUELLUNG = PatternFill("solid", fgColor="C8102E")
-HINWEIS_FUELLUNG = PatternFill("solid", fgColor="FFF2CC")
 
 
 def _blatt(wb, titel, df, textspalten=(), preisspalten=(), markieren=None, prozentspalten=()):
     ws = wb.create_sheet(titel)
     ws.append(list(df.columns))
-    for c in ws[1]:
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = KOPF_FUELLUNG
-        c.alignment = Alignment(vertical="center")
+    excel_stil.kopf(ws)
     for zeile in df.itertuples(index=False):
         ws.append([None if (isinstance(v, float) and pd.isna(v)) else v for v in zeile])
+    excel_stil.zellen(ws)
     for i, name in enumerate(df.columns, start=1):
         buchstabe = get_column_letter(i)
-        laengen = [len(str(name))] + [len(str(v)) for v in df[name].head(500) if v is not None]
-        ws.column_dimensions[buchstabe].width = min(60, max(10, max(laengen) + 2))
+        zahlformat = ("@" if name in textspalten           # EAN/Artikelnr. nicht als Zahl (sonst 4.01E+12)
+                      else "#,##0.00" if name in preisspalten else "0.0%" if name in prozentspalten else None)
+        ws.column_dimensions[buchstabe].width = excel_stil.breite(df[name].head(500), name, zahlformat)
         for c in ws[buchstabe][1:]:
-            if name in textspalten:
-                c.number_format = "@"        # EAN/Artikelnr. nicht als Zahl (sonst 4.01E+12)
-            elif name in preisspalten:
-                c.number_format = "#,##0.00"
-            elif name in prozentspalten:
-                c.number_format = "0.0%"
+            if len(str(c.value or "")) > 58:
+                c.alignment = Alignment(wrap_text=True, vertical="top")
+            if zahlformat:
+                c.number_format = zahlformat
+        if name in preisspalten or name in prozentspalten or (len(df) and pd.api.types.is_numeric_dtype(df[name])):
+            excel_stil.zahlenspalte(ws, buchstabe)
     if markieren and markieren in df.columns:
         spalte = list(df.columns).index(markieren)
         for zeile in ws.iter_rows(min_row=2):
             if zeile[spalte].value:
                 for c in zeile:
-                    c.fill = HINWEIS_FUELLUNG
-    ws.freeze_panes = "A2"
-    if ws.max_row > 1:
-        ws.auto_filter.ref = ws.dimensions
+                    c.fill = excel_stil.HINWEIS_FUELLUNG
+                zeile[spalte].font = excel_stil.HINWEIS_SCHRIFT
+    excel_stil.abschliessen(ws)
     return ws
 
 

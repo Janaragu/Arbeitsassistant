@@ -51,6 +51,12 @@ def _wiederherstellen():
         Z.update(stand, auftrag=None, uebernommen=set())
 
 
+def schon_geladen():
+    """Wurden schon einmal Mails geladen? (für «Erste Schritte» auf der Startseite)"""
+    _wiederherstellen()
+    return bool(Z["bereiche"])
+
+
 def _merken():
     try:
         mail_stand.speichern(Z)
@@ -344,9 +350,10 @@ def aufgabe_loeschen(d: dict = Body(...)):
     """«Keine Aufgabe» – wird gelernt."""
     m = _mail(d["id"])
     a = next((x for x in pendenzen.aufgaben_der_mail(m.id) if x["id"] == d["aufgabe_id"]), None)
-    if a:
-        lernen.aufgabe_geloescht(m.betreff, m.absender, a["text"])
-        pendenzen.aufgabe_loeschen(a["id"])
+    if not a:
+        fehler("Diese Aufgabe gibt es nicht mehr. Die Liste ist jetzt aktualisiert.", 404)
+    lernen.aufgabe_geloescht(m.betreff, m.absender, a["text"])
+    pendenzen.aufgabe_loeschen(a["id"])
     return {"ok": True}
 
 

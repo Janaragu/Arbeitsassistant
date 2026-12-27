@@ -19,14 +19,14 @@ import zustaendigkeit
 from seiten import details, stil
 
 GRUPPEN_ART = {"Überfällig": "fehler", "Heute": "fehler", "Morgen": "warnung", "Diese Woche": "warnung",
-               "Später": "neutral", "Ohne Frist": "neutral"}
+               "Nächste Woche": "neutral", "Später": "neutral", "Ohne Frist": "neutral"}
 QUELLE_ICON = {"mail": "mail", "mpt": "campaign", "manuell": "edit_note"}
 WOCHENTAG = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 OHNE_PM = "Ohne PM"
 AUTOMATISCH = "Automatisch"
 PM_FARBEN = ("#FF8A94", "#8FB0FF", "#F5B56B", "#6EE7A0", "#C4B5FD", "#7DD3FC", "#F9A8D4")
 FRIST_FARBE = {"Überfällig": "#FF8A94", "Heute": "#FF8A94", "Morgen": "#FBBF24", "Diese Woche": "#FBBF24",
-               "Später": "#A9AEB8", "Ohne Frist": "#A9AEB8"}
+               "Nächste Woche": "#A9AEB8", "Später": "#A9AEB8", "Ohne Frist": "#A9AEB8"}
 # Strich-Icons der Kacheln (24er Raster); unbekannte Kacheln (künftige Tools) bekommen das Raster-Icon
 KACHEL_SVG = {
     "Mails beantworten": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',

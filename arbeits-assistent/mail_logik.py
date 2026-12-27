@@ -279,6 +279,18 @@ _FUELL = {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "ein
           "ist", "sind", "wird", "wurde", "werden", "noch", "auch", "nicht", "kein", "keine", "neu", "neue", "neuer"}
 
 
+def absender_name(absender):
+    """«Muster, Ben <ben.muster@…>» -> «Ben Muster» (gleich wie in der Oberfläche)."""
+    n = re.sub(r"<[^>]*>", "", absender or "").replace('"', "").replace("'", "").strip()
+    if re.fullmatch(r"[^,@]+,\s*[^,@]+", n):
+        nach, vor = n.split(",")
+        n = f"{vor.strip()} {nach.strip()}"
+    return n or "unbekannt"
+
+
+_GRUSS = re.compile(r"^\s*(hallo|hoi|hi|guten (tag|morgen|abend)|liebe[rs]?|sehr geehrte[rs]?)\b[^,\n]*,?\s*", re.I)
+
+
 def stichworte(betreff, text="", anzahl=3):
     """2–3 Stichwörter aus Betreff (und Anfang des Textes), ohne KI. Z.B. «AW: WEP 4711 – Mengendifferenz Lumina»
     -> ["WEP 4711", "Mengendifferenz Lumina"]."""
@@ -302,8 +314,7 @@ def stichworte(betreff, text="", anzahl=3):
         if len(ergebnis) >= anzahl:
             break
     if not ergebnis and text:                     # ohne Betreff: Nomen aus dem ersten Satz
-        ohne_gruss = re.sub(r"^\s*(hallo|hoi|hi|guten (tag|morgen)|liebe[rs]?|sehr geehrte[rs]?)\b[^,\n]*,?\s*", "",
-                            text, flags=re.I)
+        ohne_gruss = _GRUSS.sub("", text)
         satz = next((s for s in re.split(r"(?<=[.!?])\s+|\n", ohne_gruss) if len(s.strip()) > 15), "")
         nomen = [w.strip(".,:;!?") for w in satz.split() if w[:1].isupper() and w.lower().strip(".,:;!?") not in _FUELL]
         ergebnis = [" ".join(nomen[:3])] if nomen else []
@@ -340,7 +351,7 @@ def einordnen_regeln(mail):
     wer = "erledigt" if kategorie == "Info" else "ich"
     if getattr(mail, "status", "offen") != "offen":
         prio, aufgaben, wer = "niedrig", [], "andere"     # schon beantwortet/weitergeleitet
-    erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+", neu) if len(s.strip()) > 20), mail.betreff)
+    erster = next((s.strip() for s in re.split(r"(?<=[.!?])\s+|\n", _GRUSS.sub("", neu)) if len(s.strip()) > 20), mail.betreff)
     return {"kategorie": kategorie, "prio": prio, "zusammenfassung": erster[:200], "aufgaben": aufgaben[:5],
             "wer": wer, "quelle": "Regeln", "ki": None, "stichworte": stichworte(mail.betreff, neu)}
 

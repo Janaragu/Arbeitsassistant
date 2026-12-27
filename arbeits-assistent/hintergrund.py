@@ -292,9 +292,10 @@ def status_text():
         teile.append(f"Zuletzt geprüft {d.zuletzt:%H:%M}")
     if d.naechster:
         heute = d.naechster.date() == dt.date.today()
-        teile.append(f"nächstes Mal {'' if heute else d.naechster.strftime('%a ')}{d.naechster:%H:%M}")
+        tag = "" if heute else ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[d.naechster.weekday()] + " "
+        teile.append(f"nächstes Mal {tag}{d.naechster:%H:%M}")
     if d.gesamt_mails:
         teile.append(f"{d.gesamt_mails} neue Mail{'s' if d.gesamt_mails != 1 else ''} eingeordnet")
     if d.gesamt_anhaenge:
-        teile.append(f"{d.gesamt_anhaenge} Anhang{'e' if d.gesamt_anhaenge != 1 else ''} ausgewertet")
+        teile.append(f"{d.gesamt_anhaenge} {'Anhang' if d.gesamt_anhaenge == 1 else 'Anhänge'} ausgewertet")
     return " · ".join(teile) or "Läuft – erster Durchgang gleich"

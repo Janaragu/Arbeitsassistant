@@ -138,21 +138,22 @@ def pruefen(spalten, zeilen):
     hinweise = []
     leer = sum(1 for z in zeilen for x in z if not str(x).strip())
     if leer:
-        hinweise.append(f"{leer} leere Zelle(n)")
+        hinweise.append("1 leere Zelle" if leer == 1 else f"{leer} leere Zellen")
     gesehen, doppelt = set(), 0
     for z in zeilen:
         k = tuple(z)
         doppelt += k in gesehen
         gesehen.add(k)
     if doppelt:
-        hinweise.append(f"{doppelt} doppelte Zeile(n)")
+        hinweise.append("1 doppelte Zeile" if doppelt == 1 else f"{doppelt} doppelte Zeilen")
     for i, s in enumerate(spalten):
         werte = [z[i] for z in zeilen if i < len(z) and str(z[i]).strip()]
         zahlen = sum(1 for w in werte if zahl(w) is not None)
         # Nummern wie «0815» oder EAN sind absichtlich Text – nur echte Ausreisser melden (z.B. «ca. 12», «n/a»)
         fremd = [w for w in werte if zahl(w) is None and not re.fullmatch(r"[\d'’ .,\-]+", str(w))]
         if werte and zahlen / len(werte) >= 0.5 and fremd:
-            hinweise.append(f"Spalte «{s}»: {len(fremd)} Wert(e) sind keine Zahl (z.B. «{fremd[0]}»)")
+            hinweise.append(f"Spalte «{s}»: {'1 Wert ist' if len(fremd) == 1 else f'{len(fremd)} Werte sind'} keine Zahl "
+                            f"(z.B. «{fremd[0]}»)")
     return hinweise
 
 
@@ -174,11 +175,28 @@ def lesen(html="", text=""):
 # -----------------------------------------------------------------------------
 #  Excel
 # -----------------------------------------------------------------------------
+# Spalten mit Nummern (keine Mengen/Preise): bleiben genau so stehen, wie sie kopiert wurden
+NUMMER_KOPF = re.compile(r"\b(art(ikel)?|bestell|e|pos|lief(eranten)?|kunden|auftrags?|beleg|serien|waren)?[\s.\-]*"
+                         r"(nr|nummer|no)\b|\bean\b|\bgtin\b|\bsku\b|\bcode\b|\bplz\b|\bid\b|\btel(efon)?\b|\bkonto\b|"
+                         r"artikelnummer|artikelnr|bestellnummer|\bjahr\b", re.I)
+
+
+def _zahlenformat(werte):
+    """Excel-Format passend zur Quelle: Tausenderzeichen nur, wenn es dort auch steht; so viele Kommastellen wie dort."""
+    tausend = any(re.search(r"\d['’ ]\d{3}", str(w)) for w in werte)
+    stellen = [len(m.group(1)) for w in werte if (m := re.search(r"[.,](\d+)\D*$", str(w)))]
+    ganz = "#,##0" if tausend else "0"
+    if not stellen:
+        return ganz
+    return f"{'#,##0' if max(stellen) <= 2 else ganz}.{'0' * min(4, max(2, max(stellen)))}"
+
+
 def excel(tabellen):
     """tabellen: [{"titel", "spalten", "zeilen"}] -> Bytes einer .xlsx (ein Blatt pro Tabelle)."""
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
+
+    import excel_stil
 
     wb = Workbook()
     wb.remove(wb.active)
@@ -192,28 +210,25 @@ def excel(tabellen):
         spalten = [str(s) for s in t["spalten"]]
         zeilen = t["zeilen"]
         ws.append(spalten)
-        for c in ws[1]:
-            c.font = Font(bold=True, color="FFFFFF")
-            c.fill = PatternFill("solid", fgColor="1F4E79")
-            c.alignment = Alignment(vertical="center", wrap_text=True)
+        excel_stil.kopf(ws)
         # Spalten, die (fast) nur Zahlen enthalten, als Zahlen schreiben
         als_zahl = []
         for i in range(len(spalten)):
             werte = [z[i] for z in zeilen if i < len(z) and str(z[i]).strip()]
-            als_zahl.append(bool(werte) and all(zahl(w) is not None for w in werte))
+            als_zahl.append(_zahlenformat(werte) if werte and not NUMMER_KOPF.search(spalten[i])
+                            and all(zahl(w) is not None for w in werte) else None)
         for z in zeilen:
             ws.append([(zahl(x) if als_zahl[i] and str(x).strip() else x) if i < len(als_zahl) else x
                        for i, x in enumerate(z)])
-        for i, ist_zahl in enumerate(als_zahl, start=1):
-            if ist_zahl:
-                mit_komma = any(isinstance(c.value, float) and c.value % 1 for c in ws[get_column_letter(i)][1:])
-                for c in ws[get_column_letter(i)][1:]:
-                    c.number_format = "#,##0.00" if mit_komma else "#,##0"
+        for i, zahlformat in enumerate(als_zahl, start=1):
+            for c in ws[get_column_letter(i)][1:]:
+                c.number_format = zahlformat or "@"       # Text bleibt Text (EAN, Artikelnummern, führende Null)
             breite = max([len(str(spalten[i - 1]))] + [len(str(z[i - 1])) for z in zeilen if i - 1 < len(z)])
-            ws.column_dimensions[get_column_letter(i)].width = min(max(10, breite + 2), 60)
-        ws.freeze_panes = "A2"
-        if zeilen:
-            ws.auto_filter.ref = ws.dimensions
+            ws.column_dimensions[get_column_letter(i)].width = min(max(11, breite + 4), 60)
+            if zahlformat:
+                excel_stil.zahlenspalte(ws, get_column_letter(i))
+        excel_stil.zellen(ws)
+        excel_stil.abschliessen(ws)
     puffer = io.BytesIO()
     wb.save(puffer)
     return puffer.getvalue()

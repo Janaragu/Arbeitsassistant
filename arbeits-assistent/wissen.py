@@ -599,8 +599,8 @@ def antworten(frage, treffer=None):
     if not treffer:
         n = kennzahlen()["dokumente"]
         ergebnis["antwort"] = ("In deinen Dokumenten habe ich dazu nichts gefunden." if n else
-                               "Es sind noch keine Dokumente eingelesen. Lege sie im Wissens-Ordner ab und lies "
-                               "sie auf der Seite «Wissen» ein.")
+                               "Es sind noch keine Dokumente eingelesen. Füge sie auf der Seite "
+                               "«Dokumente fragen» hinzu.")
         return ergebnis
     auszuege = "\n\n".join(f"[{i}] Quelle: {quelle_text(t)}\n{t['text']}" for i, t in enumerate(treffer, 1))
     prompt = f"Auszüge:\n\n{auszuege}\n\nFrage: {frage}"
@@ -621,6 +621,7 @@ def antworten(frage, treffer=None):
 def ausschnitt(text, frage, laenge=320):
     """Kurzer Ausschnitt um das erste Suchwort, Suchwörter fett (für die Anzeige, Markdown)."""
     woerter = _woerter(frage)
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", text)           # Überschriften-Zeichen aus Markdown-Dateien
     klein = text.lower()
     pos = min((klein.find(w) for w in woerter if w in klein), default=0)
     start = max(0, pos - laenge // 3)

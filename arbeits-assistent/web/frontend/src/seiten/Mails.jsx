@@ -1,153 +1,112 @@
-// Mail-Assistent: Mails im Zusammenhang einordnen, Aufgaben erkennen, Anhänge auswerten,
-// Antworten vorschlagen und das Antwort-/Weiterleiten-Fenster in Outlook öffnen. Gesendet wird nie etwas.
+// Mails: im Zusammenhang einordnen, zeigen, wo du dran bist, Anhänge auswerten, Antworten vorschlagen und das
+// Antwort-/Weiterleiten-Fenster in Outlook öffnen. Gesendet wird nie etwas.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Bot, CheckCheck, Clock, Download, ExternalLink, FileText, Flag, Forward, Hand, Hourglass, Inbox, Link2, Mail,
-  MailOpen, MessagesSquare, Paperclip, Pin, RefreshCw, Reply, ReplyAll, Save, Sparkles, StopCircle, Tag, Trash2, X,
-  BookOpen, Table2, ListChecks,
+  BookOpen, Bot, Check, CheckCheck, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Flag, Forward, Hand, Hourglass, Inbox, Link2, Mail,
+  MessagesSquare, Paperclip, RefreshCw, Reply, ReplyAll, Save, Sparkles, StopCircle, Table2, Tag, Trash2, X,
 } from 'lucide-react'
 import { get, hochladen, post, tokenLaden } from '../api'
 import {
-  Ablage, Auswahl, Badge, Balken, Feld, Hinweis, Karte, Kennzahlen, Klapp, Knopf, Kopf, Laedt, Leer, Md, Pillen,
-  Reiter, Schalter, Segmente, datumText, useAktion, useDaten, useMeldung,
+  Ablage, Auswahl, Badge, Balken, Feld, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Leer, Md, Reiter, Schalter, Segmente, Suchfeld, Zustand,
+  useAktion, useDaten, useMeldung,
 } from '../ui'
-import { useThema } from '../Layout'
-
-const PRIO_FARBE = { hoch: 'rot', mittel: 'gelb', niedrig: '' }
+import { geaendertMelden } from '../Aufgabe'
+import { MailTitel, PmZeichen } from '../teile'
+import { absenderName, fristSatz, kuerzen, n, zeitText } from '../texte'
+import { useThema } from '../anzeige'
 
 // ---------------------------------------------------------------------------
 //  Automatisch im Hintergrund
 // ---------------------------------------------------------------------------
 const TAKT = [[60, 'jede Stunde'], [120, 'alle 2 Stunden'], [180, 'alle 3 Stunden'], [240, 'alle 4 Stunden']]
 
-function AutoKarte() {
+function Automatik() {
   const [hg, neu, , setHg] = useDaten(() => get('/hintergrund'))
   const [laeuft, los] = useAktion()
   useEffect(() => { const t = setInterval(neu, 10000); return () => clearInterval(t) }, [neu])
   if (!hg || !hg.outlook) return null
   const e = hg.einstellungen
-  const setzen = async (aenderung) => { const r = await los(() => post('/hintergrund', aenderung)); if (r) setHg(r) }
-  const stunden = Array.from({ length: 15 }, (_, i) => i + 6)
+  const setzen = async (aenderung, text) => { const r = await los(() => post('/hintergrund', aenderung), text); if (r) setHg(r) }
+  const stunden = Array.from({ length: 15 }, (_, i) => String(i + 6))
   return (
-    <Karte>
-      <div className="zeile-zwischen">
-        <Schalter an={e.an} onChange={(an) => setzen({ an })}
-          title="Solange das Tool läuft, schaut der Assistent selbst in dein Postfach: neue Mails einordnen, Anhänge lesen und zusammenfassen, Aufgaben anlegen. Gesendet wird nie etwas.">
-          <span className="fett">Mails automatisch prüfen</span>
-        </Schalter>
-        {e.an && <Knopf className="klein" icon={RefreshCw} laeuft={hg.laeuft || laeuft}
-          onClick={async () => { await los(() => post('/hintergrund/jetzt'), 'Ich schaue jetzt nach – das läuft im Hintergrund.'); setTimeout(neu, 1500) }}>Jetzt prüfen</Knopf>}
-      </div>
-      {e.an && (
-        <>
-          <div className="raster raster-4" style={{ marginTop: 14, alignItems: 'end' }}>
-            <Feld titel="Wie oft"><Auswahl wert={String(e.minuten)} optionen={TAKT.map(([m, t]) => [String(m), t])} onChange={(v) => setzen({ minuten: Number(v) })} /></Feld>
-            <Feld titel="Ab (Uhr)"><Auswahl wert={String(e.von)} optionen={stunden.map(String)} onChange={(v) => setzen({ von: Number(v) })} /></Feld>
-            <Feld titel="Bis (Uhr)"><Auswahl wert={String(e.bis)} optionen={stunden.map(String)} onChange={(v) => setzen({ bis: Number(v) })} /></Feld>
-            <Schalter an={e.meldungen} onChange={(m) => setzen({ meldungen: m })}>Meldung bei dringenden Mails</Schalter>
-          </div>
-          <div className="sehr-leise" style={{ marginTop: 10 }}>{hg.status}</div>
-          {hg.fehler && <Hinweis art="warnung">Letzte Prüfung hat nicht geklappt: {hg.fehler}</Hinweis>}
-          {hg.neu?.length > 0 && (
-            <div style={{ marginTop: 10 }}>
-              <Klapp titel={`Zuletzt automatisch eingeordnet (${hg.neu.length})`}>
-                {hg.neu.map((x) => (
-                  <div key={x.id} className="verlauf-eintrag">
-                    <span className="wann">{datumText(x.zeit)}</span> · <b>{x.betreff || '(ohne Betreff)'}</b>
-                    <span className="leise"> · {x.absender} · {x.kategorie} · {x.prio}</span>
-                    {x.anhaenge?.length > 0 && <span className="leise"> · 📎 {x.anhaenge.join(', ')}</span>}
-                  </div>
-                ))}
-              </Klapp>
+    <Klapp titel="Automatisch prüfen" unter={e.an ? `Eingeschaltet: ${TAKT.find(([m]) => m === e.minuten)?.[1] || `alle ${e.minuten} Minuten`} von ${e.von} bis ${e.bis} Uhr` : 'Ausgeschaltet – du holst die Mails selbst'} icon={RefreshCw}
+      rechts={<Badge farbe={e.an ? 'gruen' : ''}>{e.an ? 'an' : 'aus'}</Badge>}>
+      <div className="stapel">
+        <Schalter an={e.an} onChange={(an) => setzen({ an }, an ? 'Mails werden jetzt automatisch geprüft' : 'Automatische Prüfung ausgeschaltet')}>Mails automatisch prüfen, solange das Tool läuft</Schalter>
+        {e.an && (
+          <>
+            <div className="raster raster-3">
+              <Feld titel="Wie oft"><Auswahl wert={String(e.minuten)} optionen={TAKT.map(([m, t]) => [String(m), t])} onChange={(v) => setzen({ minuten: Number(v) })} /></Feld>
+              <Feld titel="Von (Uhr)"><Auswahl wert={String(e.von)} optionen={stunden} onChange={(v) => setzen({ von: Number(v) })} /></Feld>
+              <Feld titel="Bis (Uhr)"><Auswahl wert={String(e.bis)} optionen={stunden} onChange={(v) => setzen({ bis: Number(v) })} /></Feld>
             </div>
-          )}
-        </>
-      )}
-    </Karte>
+            <Schalter an={e.meldungen} onChange={(m) => setzen({ meldungen: m })}>Windows-Meldung bei dringenden Mails</Schalter>
+            <div className="zeile"><Knopf icon={RefreshCw} laeuft={hg.laeuft || laeuft} onClick={async () => { await los(() => post('/hintergrund/jetzt'), 'Ich schaue jetzt nach. Das läuft im Hintergrund.'); setTimeout(neu, 1500) }}>Jetzt prüfen</Knopf><span className="leise">{hg.status}</span></div>
+            {hg.fehler && <Hinweis art="warnung" titel="Die letzte Prüfung hat nicht geklappt.">{hg.fehler}</Hinweis>}
+            {hg.neu?.length > 0 && (
+              <div><h3 className="unter-titel">Zuletzt automatisch eingeordnet</h3>
+                {hg.neu.map((x) => <div key={x.id} className="verlauf-eintrag"><b>{x.betreff || '(ohne Betreff)'}</b><div className="leise">{absenderName(x.absender)} · {x.kategorie} · {zeitText(x.zeit)}{x.anhaenge?.length > 0 && ` · Anhang: ${x.anhaenge.join(', ')}`}</div></div>)}</div>
+            )}
+          </>
+        )}
+        <p className="sehr-leise" style={{ margin: 0 }}>Der Assistent ordnet neue Mails ein, liest Anhänge und legt Aufgaben an. Gesendet wird nie etwas.</p>
+      </div>
+    </Klapp>
   )
 }
 
 // ---------------------------------------------------------------------------
 //  Quelle wählen und laden
 // ---------------------------------------------------------------------------
-const KEIN_TEAM = '__kein__'
-const ANDERES = '__anderes__'
+const KEIN_TEAM = '__kein__', ANDERES = '__anderes__'
+const ZEITRAUM = [[1, 'Heute und gestern'], [3, 'Letzte 3 Tage'], [7, 'Letzte Woche'], [14, 'Letzte 2 Wochen'], [30, 'Letzter Monat']]
 
-function QuelleKarte({ info, setInfo, laden, laeuft }) {
+function Quelle({ info, setInfo, stand, laden, laeuft }) {
   const [quelle, setQuelle] = useState(info.outlook ? 'outlook' : 'dateien')
-  const [tage, setTage] = useState(3)
-  const [anzahl, setAnzahl] = useState(30)
-  const [unterordner, setUnterordner] = useState(false)
+  const [tage, setTage] = useState(stand?.tage || 3)
+  const [anzahl, setAnzahl] = useState(stand?.anzahl || 30)
+  const [unterordner, setUnterordner] = useState(!!stand?.unterordner)
   const [neuEinordnen, setNeuEinordnen] = useState(false)
   const [dateien, setDateien] = useState([])
   const [verbindet, los] = useAktion()
   const team = info.team || {}
   const pf = info.postfaecher
   const eigenes = pf ? (pf.find((p) => p.standard)?.name || pf[0]?.name || '') : ''
-  const andere = pf ? pf.map((p) => p.name).filter((n) => n !== eigenes) : []
+  const andere = pf ? pf.map((p) => p.name).filter((x) => x !== eigenes) : []
   const teamWahl = andere.includes(team.name) ? team.name : team.adresse ? ANDERES : KEIN_TEAM
-  const teamSetzen = async (t) => { await post('/mail/team', t); setInfo({ ...info, team: t }) }
-
+  const teamSetzen = async (t) => { if (await los(() => post('/mail/team', t))) setInfo({ ...info, team: t }) }
+  const verbinden = async () => { const r = await los(() => post('/mail/verbinden')); if (r) setInfo({ ...info, postfaecher: r }); return r }
+  const zeiten = ZEITRAUM.some(([t]) => t === tage) ? ZEITRAUM : [...ZEITRAUM, [tage, `Letzte ${tage} Tage`]].sort((a, b) => a[0] - b[0])
+  // Ein Knopf genügt: verbinden und gleich laden
+  const holen = async () => {
+    if (quelle === 'outlook' && !pf && !await verbinden()) return
+    laden(quelle === 'outlook' ? { quelle, tage, anzahl, unterordner, neu_einordnen: neuEinordnen } : { quelle, dateien, neu_einordnen: neuEinordnen })
+  }
   return (
-    <Karte>
-      <div className="zeile-zwischen">
-        <Segmente optionen={[['outlook', 'Outlook'], ['dateien', 'Dateien']]} wert={quelle}
-          onChange={(q) => (q === 'outlook' && !info.outlook ? null : setQuelle(q))} />
-        {!info.outlook && <span className="sehr-leise">Outlook ist auf diesem Rechner nicht installiert.</span>}
-      </div>
-      <div className="abstand" />
-      {quelle === 'outlook' && !pf && (
-        <div className="zeile">
-          <Knopf art="haupt" icon={Link2} laeuft={verbindet}
-            onClick={async () => { const r = await los(() => post('/mail/verbinden')); if (r) setInfo({ ...info, postfaecher: r }) }}>
-            Mit Outlook verbinden
-          </Knopf>
-          <span className="sehr-leise">Outlook wird erst beim Verbinden angesprochen.</span>
-        </div>
-      )}
-      {quelle === 'outlook' && pf && (
-        <div className="spalte">
-          <div className="raster raster-2">
-            <Feld titel="Mein Postfach"><input className="feld" value={eigenes} disabled /></Feld>
-            <Feld titel="Team-Postfach" hilfe="Eingebundene Postfächer aus Outlook. Fehlt es, «Anderes» wählen und die Adresse eingeben (braucht Leserechte).">
-              <Auswahl wert={teamWahl} onChange={(v) => teamSetzen(v === KEIN_TEAM ? { name: '', adresse: '' } : v === ANDERES ? { name: '', adresse: team.adresse || '' } : { name: v, adresse: '' })}
-                optionen={[[KEIN_TEAM, '— kein Team-Postfach —'], ...andere.map((a) => [a, a]), [ANDERES, 'Anderes Postfach (Adresse eingeben) …']]} />
-              {teamWahl === ANDERES && (
-                <input className="feld" placeholder="z.B. licht-haustechnik@firma.ch" defaultValue={team.adresse}
-                  onBlur={(e) => teamSetzen({ name: '', adresse: e.target.value.trim() })} />
-              )}
-            </Feld>
+    <div className="stapel">
+      {info.outlook ? <Segmente name="Woher" optionen={[['outlook', 'Aus Outlook'], ['dateien', 'Aus Dateien']]} wert={quelle} onChange={setQuelle} /> : <Hinweis>Outlook ist auf diesem Rechner nicht installiert. Du kannst gespeicherte Mails als Datei hineinziehen.</Hinweis>}
+      {quelle === 'outlook' ? (
+        <>
+          <div className="raster raster-3">
+            <Feld titel="Zeitraum"><Auswahl wert={String(tage)} optionen={zeiten.map(([t, x]) => [String(t), x])} onChange={(v) => setTage(Number(v))} /></Feld>
+            <Feld titel="Höchstens"><Auswahl wert={String(anzahl)} optionen={[...new Set([15, 30, 60, 100, 200, anzahl])].sort((a, b) => a - b).map((x) => [String(x), `${x} Mails`])} onChange={(v) => setAnzahl(Number(v))} /></Feld>
+            {pf ? (
+              <Feld titel="Team-Postfach" hilfe={teamWahl === ANDERES ? 'Du brauchst Leserechte auf dieses Postfach.' : undefined}>
+                <Auswahl wert={teamWahl} onChange={(v) => teamSetzen(v === KEIN_TEAM ? { name: '', adresse: '' } : v === ANDERES ? { name: '', adresse: team.adresse || '' } : { name: v, adresse: '' })}
+                  optionen={[[KEIN_TEAM, 'Nur mein Postfach'], ...andere.map((a) => [a, a]), [ANDERES, 'Anderes Postfach …']]} />
+                {teamWahl === ANDERES && <input className="feld" aria-label="Adresse des Team-Postfachs" placeholder="z.B. licht@firma.ch" defaultValue={team.adresse} onBlur={(e) => teamSetzen({ name: '', adresse: e.target.value.trim() })} />}
+              </Feld>
+            ) : <Feld titel="Team-Postfach"><Knopf icon={Link2} laeuft={verbindet} onClick={verbinden}>Postfächer anzeigen</Knopf></Feld>}
           </div>
-          <div className="raster raster-3" style={{ alignItems: 'end' }}>
-            <Feld titel={`Zeitraum: ${tage} Tag${tage === 1 ? '' : 'e'}`}>
-              <input type="range" min={1} max={30} value={tage} onChange={(e) => setTage(Number(e.target.value))} style={{ accentColor: 'var(--akzent)' }} />
-            </Feld>
-            <Feld titel="Höchstens Mails pro Postfach">
-              <input className="feld" type="number" min={5} max={200} value={anzahl} onChange={(e) => setAnzahl(Number(e.target.value))} />
-            </Feld>
-            <Schalter an={unterordner} onChange={setUnterordner}>Unterordner einbeziehen</Schalter>
+          <div className="spalte" style={{ gap: 0 }}>
+            <Schalter an={unterordner} onChange={setUnterordner}>Auch Unterordner durchsuchen</Schalter>
+            <Schalter an={neuEinordnen} onChange={setNeuEinordnen}>Bekannte Mails nochmals neu einordnen</Schalter>
           </div>
-          <div><Knopf art="leise" className="klein" icon={RefreshCw}
-            onClick={async () => { const r = await los(() => post('/mail/verbinden')); if (r) setInfo({ ...info, postfaecher: r }) }}>
-            Postfächer neu einlesen</Knopf></div>
-        </div>
-      )}
-      {quelle === 'dateien' && (
-        <Ablage typen={['eml', 'msg', 'txt']} mehrere dateien={dateien} text="Mails als Dateien hierher ziehen"
-          onDateien={(neu) => setDateien((d) => [...d, ...neu])} entfernen={(i) => setDateien((d) => d.filter((_, j) => j !== i))} />
-      )}
-      <div className="zeile-zwischen" style={{ marginTop: 16 }}>
-        <Schalter an={neuEinordnen} onChange={setNeuEinordnen} title="Sonst werden bekannte Mails nicht nochmals an die KI geschickt.">Bereits eingeordnete Mails neu einordnen</Schalter>
-        <Knopf art="haupt" icon={Download} laeuft={laeuft}
-          disabled={(quelle === 'outlook' && !pf) || (quelle === 'dateien' && !dateien.length)}
-          onClick={() => laden(quelle === 'outlook'
-            ? { quelle, tage, anzahl, unterordner, neu_einordnen: neuEinordnen }
-            : { quelle, dateien, neu_einordnen: neuEinordnen })}>
-          Mails laden
-        </Knopf>
-      </div>
-    </Karte>
+        </>
+      ) : <Ablage typen={['eml', 'msg', 'txt']} mehrere dateien={dateien} text="Gespeicherte Mails hierher ziehen" onDateien={(x) => setDateien((d) => [...d, ...x])} entfernen={(i) => setDateien((d) => d.filter((_, j) => j !== i))} />}
+      <div><Knopf art="haupt" className="gross" icon={Download} laeuft={laeuft || verbindet} disabled={quelle === 'dateien' && !dateien.length} onClick={holen}>Mails holen</Knopf></div>
+    </div>
   )
 }
 
@@ -159,37 +118,27 @@ function AnhangKarte({ mailId, nr, a }) {
   const [antworten, setAntworten] = useState(a.antworten || [])
   const [excel, setExcel] = useState(null)
   const [laeuft, los] = useAktion()
-  if (a.fehler) return <div className="anhang-karte"><FileText size={16} /> <b>{a.name}</b><div className="sehr-leise">{a.fehler}</div></div>
-  const umfang = a.tabellen?.length ? a.tabellen.slice(0, 3).map((b) => `${b.blatt}: ${b.zeilen} Zeilen`).join(' · ') : `${a.seiten} Seite(n)`
+  if (a.fehler) return <div className="kasten-karte"><b>{a.name}</b><div className="leise">{a.fehler}</div></div>
+  const umfang = a.tabellen?.length ? a.tabellen.slice(0, 3).map((b) => `${b.blatt}: ${n(b.zeilen, 'Zeile', 'Zeilen')}`).join(', ') : n(a.seiten, 'Seite', 'Seiten')
   const p = a.preisliste
+  const alsExcel = async () => { const r = excel || await los(() => post('/mail/anhang/excel', { id: mailId, nr })); if (r) { setExcel(r); los(() => tokenLaden(r.token, r.name), 'Excel gespeichert – im Ordner «Downloads»') } }
   return (
-    <div className="anhang-karte">
-      <div className="zeile"><FileText size={18} style={{ color: 'var(--akzent-text)' }} /><b>{a.name}</b><Badge farbe="blau">{a.art}</Badge>
-        <span className="sehr-leise">{umfang} · {a.groesse_kb} KB</span></div>
-      <Md text={a.zusammenfassung} className="klein" />
-      {a.wichtig?.length > 0 && <ul style={{ margin: '6px 0', paddingLeft: 22 }}>{a.wichtig.map((w) => <li key={w}>{w}</li>)}</ul>}
-      {a.tabellen?.slice(0, 3).filter((b) => b.spalten?.length).map((b) => <div key={b.blatt} className="sehr-leise">{b.blatt} – Spalten: {b.spalten.join(', ')}</div>)}
-      {p && <Hinweis art="ok">Preisliste erkannt: <b>{p.artikel} Artikel</b> ({p.waehrung}){p.hinweise ? `, ${p.hinweise} zum Prüfen` : ''}</Hinweis>}
-      {p?.lesehinweis && <Hinweis art="warnung">{p.lesehinweis} Genauer geht es auf der Seite «Preisliste umwandeln».</Hinweis>}
-      <div className="zeile" style={{ marginTop: 8 }}>
-        {p && (excel
-          ? <Knopf art="haupt" icon={Download} onClick={() => tokenLaden(excel.token, excel.name)}>Excel herunterladen</Knopf>
-          : <Knopf icon={Table2} laeuft={laeuft} onClick={async () => { const r = await los(() => post('/mail/anhang/excel', { id: mailId, nr })); if (r) setExcel(r) }}>Als Excel umwandeln</Knopf>)}
-        <Knopf icon={BookOpen} title="Speichert den Anhang im Wissens-Ordner auf diesem Laptop. Danach können alle Fragen dazu gestellt werden, auch über die Startseite."
-          onClick={() => los(() => post('/mail/anhang/wissen', { id: mailId, nr }), 'Wird eingelesen – danach kannst du überall Fragen dazu stellen.')}>
-          Zu «Dokumente fragen» hinzufügen
-        </Knopf>
-      </div>
-      <form className="zeile" style={{ marginTop: 10, flexWrap: 'nowrap' }} onSubmit={async (e) => {
+    <div className="kasten-karte stapel" style={{ gap: '.75rem' }}>
+      <div className="zeile"><FileText size={20} style={{ color: 'var(--akzent-text)' }} aria-hidden="true" /><b style={{ overflowWrap: 'anywhere' }}>{a.name}</b><Badge farbe="blau">{a.art}</Badge><span className="sehr-leise">{umfang}</span></div>
+      <Md text={a.zusammenfassung} />
+      {a.wichtig?.length > 0 && <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>{a.wichtig.map((w) => <li key={w}>{w}</li>)}</ul>}
+      {p && <Hinweis art={p.hinweise || p.lesehinweis ? 'warnung' : 'ok'} titel={`Preisliste mit ${p.artikel} Artikeln erkannt.`} rechts={<Knopf icon={Table2} laeuft={laeuft} onClick={alsExcel}>Als Excel herunterladen</Knopf>}>{p.hinweise ? `${n(p.hinweise, 'Zeile', 'Zeilen')} zum Prüfen (in der Excel gelb). ` : ''}{p.lesehinweis || ''}</Hinweis>}
+      <form className="zeile" style={{ flexWrap: 'nowrap' }} onSubmit={async (e) => {
         e.preventDefault()
         if (!frage.trim()) return
         const r = await los(() => post('/mail/anhang/frage', { id: mailId, nr, frage }))
         if (r) { setAntworten((x) => [...x, [frage, r.antwort]]); setFrage('') }
       }}>
-        <input className="feld" value={frage} onChange={(e) => setFrage(e.target.value)} placeholder="Frage zu diesem Anhang, z.B. Bis wann gilt das Angebot?" />
+        <input className="feld" value={frage} onChange={(e) => setFrage(e.target.value)} aria-label={`Frage zu ${a.name}`} placeholder="Frage dazu, z.B. Bis wann gilt das Angebot?" />
         <Knopf icon={Sparkles} type="submit" laeuft={laeuft} disabled={!frage.trim()}>Fragen</Knopf>
       </form>
-      {antworten.slice(-3).map(([f, an], i) => <div key={i} style={{ marginTop: 8 }}><b>{f}</b><Md text={an} /></div>)}
+      {antworten.slice(-3).map(([f, an], i) => <div key={i}><b>{f}</b><Md text={an} /></div>)}
+      <div><Knopf art="leise" className="klein" icon={BookOpen} title="Danach kannst du überall Fragen dazu stellen, auch auf der Startseite" onClick={() => los(() => post('/mail/anhang/wissen', { id: mailId, nr }), 'Wird in «Dokumente fragen» aufgenommen')}>In «Dokumente fragen» aufnehmen</Knopf></div>
     </div>
   )
 }
@@ -199,13 +148,9 @@ function Anhaenge({ mailId }) {
   const [laeuft, los] = useAktion()
   useEffect(() => { post('/mail/anhaenge', { id: mailId }).then(setListe).catch(() => setListe(null)) }, [mailId])
   if (liste === undefined) return <Laedt />
-  if (liste === null) {
-    return <Knopf icon={Paperclip} laeuft={laeuft}
-      onClick={async () => { const r = await los(() => post('/mail/anhaenge', { id: mailId, lesen: true })); if (r !== undefined) setListe(r || []) }}>
-      Anhänge lesen und auswerten</Knopf>
-  }
-  if (!liste.length) return <div className="sehr-leise">Diese Mail hat keine Anhänge (Logos in der Signatur zählen nicht).</div>
-  return liste.map((a, i) => <AnhangKarte key={`${a.name}-${i}`} mailId={mailId} nr={i} a={a} />)
+  if (liste === null) return <div><p className="leise" style={{ margin: '0 0 .8rem' }}>Der Assistent liest die Anhänge und fasst sie zusammen.</p><Knopf icon={Paperclip} laeuft={laeuft} onClick={async () => { const r = await los(() => post('/mail/anhaenge', { id: mailId, lesen: true })); if (r !== undefined) setListe(r || []) }}>Anhänge lesen</Knopf></div>
+  if (!liste.length) return <p className="leise" style={{ margin: 0 }}>Diese Mail hat keine Anhänge.</p>
+  return <div className="stapel">{liste.map((a, i) => <AnhangKarte key={`${a.name}-${i}`} mailId={mailId} nr={i} a={a} />)}</div>
 }
 
 // ---------------------------------------------------------------------------
@@ -218,56 +163,46 @@ function Vorschlag({ m, v, nr }) {
   const [an, setAn] = useState(v.an || '')
   const [laeuft, los] = useAktion()
   const melden = useMeldung()
-  const reihenfolge = [v.art, ...Object.keys(ART).filter((x) => x !== v.art)]
+  const oeffnen = async (art) => {
+    const r = await los(() => post('/mail/fenster', { id: m.id, text, art, an: art === 'weiterleiten' ? an : '', original: v.text }))
+    if (r) melden(`In Outlook geöffnet. Bitte prüfen und dort selbst senden.${r.gelernt ? ' Deinen Stil habe ich mir gemerkt.' : ''}`)
+  }
+  const [name, Icon] = ART[v.art]
   return (
-    <div className="vorschlag">
-      <div><b>{nr + 1}. {v.titel}</b> <span className="sehr-leise">· {ART[v.art][0]}{v.art === 'weiterleiten' && v.an ? ` an ${v.an}` : ''}</span></div>
-      <textarea className="feld" rows={7} value={text} onChange={(e) => setText(e.target.value)} style={{ marginTop: 8 }} />
-      {m.quelle !== 'outlook' ? <div className="sehr-leise">Diese Mail stammt aus einer Datei: Text hier kopieren.</div> : (
-        <>
-          {v.art === 'weiterleiten' && <input className="feld" style={{ marginTop: 8 }} value={an} onChange={(e) => setAn(e.target.value)} placeholder="Weiterleiten an (Name oder Mail-Adresse)" />}
-          <div className="zeile" style={{ marginTop: 10 }}>
-            {reihenfolge.map((art) => {
-              const [name, Icon] = ART[art]
-              return (
-                <Knopf key={art} art={art === v.art ? 'haupt' : undefined} icon={Icon} laeuft={laeuft}
-                  onClick={async () => {
-                    const r = await los(() => post('/mail/fenster', { id: m.id, text, art, an: art === 'weiterleiten' ? an : '', original: v.text }))
-                    if (r) melden(`In Outlook geöffnet – prüfen und dort selbst senden.${r.gelernt ? ' Deine Änderungen werden als Stil gemerkt.' : ''}`)
-                  }}>
-                  {art === v.art ? `In Outlook: ${name}` : name}
-                </Knopf>
-              )
-            })}
-            <Knopf icon={Save} title="Still im Ordner «Entwürfe» ablegen, ohne Fenster" laeuft={laeuft}
-              onClick={() => los(() => post('/mail/entwurf', { id: m.id, text, original: v.text }), 'Entwurf in Outlook gespeichert (nicht gesendet).')}>Als Entwurf</Knopf>
-          </div>
-        </>
+    <div className="kasten-karte stapel" style={{ gap: '.75rem' }}>
+      <h4 style={{ fontSize: '1.0625rem', fontWeight: 740 }}>Vorschlag {nr + 1}: {v.titel}</h4>
+      {v.art === 'weiterleiten' && m.quelle === 'outlook' && <Feld titel="Weiterleiten an"><input className="feld" value={an} onChange={(e) => setAn(e.target.value)} placeholder="Name oder Mail-Adresse" /></Feld>}
+      <textarea className="feld" rows={Math.min(14, Math.max(6, text.split('\n').length + 1))} value={text} aria-label={`Text von Vorschlag ${nr + 1}`} onChange={(e) => setText(e.target.value)} />
+      {m.quelle !== 'outlook' ? <span className="leise">Diese Mail stammt aus einer Datei. Kopiere den Text von Hand.</span> : (
+        <div className="zeile">
+          <Knopf art="haupt" icon={Icon} laeuft={laeuft} onClick={() => oeffnen(v.art)}>In Outlook öffnen: {name}</Knopf>
+          {Object.entries(ART).filter(([k]) => k !== v.art && (k !== 'weiterleiten' || an)).map(([k, [nm, I]]) => <Knopf key={k} icon={I} disabled={laeuft} onClick={() => oeffnen(k)}>{nm}</Knopf>)}
+          <Knopf art="leise" icon={Save} title="Still im Ordner «Entwürfe» ablegen, ohne Fenster" disabled={laeuft} onClick={() => los(() => post('/mail/entwurf', { id: m.id, text, original: v.text }), 'Entwurf in Outlook gespeichert (nicht gesendet)')}>Als Entwurf</Knopf>
+        </div>
       )}
     </div>
   )
 }
 
-function Vorschlaege({ m, info }) {
+function Vorschlaege({ m, info, sofort, vorgabe = '' }) {
   const [stil, setStil] = useState(info.stil_wahl)
-  const [hinweis, setHinweis] = useState('')
+  const [hinweis, setHinweis] = useState(vorgabe)
   const [erg, setErg] = useState(null)
   const [laeuft, los] = useAktion()
+  const gestartet = useRef(false)
+  const vorschlagen = async () => { const r = await los(() => post('/mail/vorschlaege', { id: m.id, stil, hinweis })); if (r) setErg(r) }
+  useEffect(() => { if (sofort && !gestartet.current) { gestartet.current = true; vorschlagen() } }, [sofort]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div>
-      <div className="sehr-leise">Die KI liest den ganzen Verlauf und schlägt passende Antworten vor. Ein Klick öffnet das Antwort- oder Weiterleiten-Fenster in Outlook – gesendet wird erst, wenn du dort auf «Senden» drückst.</div>
-      <div className="raster" style={{ gridTemplateColumns: '1.2fr 1.2fr auto', alignItems: 'end', marginTop: 10 }}>
+    <div className="stapel">
+      <form className="raster" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))', alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); vorschlagen() }}>
         <Feld titel="Schreiben wie"><Auswahl wert={stil} optionen={info.stil_optionen} onChange={setStil} /></Feld>
-        <Feld titel="Hinweis an die KI (optional)"><input className="feld" value={hinweis} onChange={(e) => setHinweis(e.target.value)} placeholder="z.B. Teillieferung ja, Rest im Januar" /></Feld>
-        <Knopf art="haupt" icon={Sparkles} laeuft={laeuft} onClick={async () => {
-          const r = await los(() => post('/mail/vorschlaege', { id: m.id, stil, hinweis }))
-          if (r) setErg(r)
-        }}>Antworten vorschlagen</Knopf>
-      </div>
-      {laeuft && <div className="sehr-leise" style={{ marginTop: 8 }}>Die KI liest den Verlauf und schreibt Vorschläge (grosses Modell, kann dauern) …</div>}
-      {erg && !erg.liste?.length && <Hinweis>Die KI hat keinen brauchbaren Vorschlag geliefert. Mit einem Hinweis nochmals versuchen.</Hinweis>}
-      {erg?.liste?.length > 0 && <div className="sehr-leise" style={{ marginTop: 8 }}>{erg.info}</div>}
-      {erg?.liste?.map((v, i) => <Vorschlag key={`${i}-${v.text.slice(0, 20)}`} m={m} v={v} nr={i} />)}
+        <Feld titel="Was soll drinstehen? (freiwillig)"><input className="feld" value={hinweis} onChange={(e) => setHinweis(e.target.value)} placeholder="z.B. Teillieferung ja, Rest im Januar" /></Feld>
+        <Knopf art={erg ? undefined : 'haupt'} type="submit" icon={Sparkles} laeuft={laeuft}>{erg ? 'Nochmals vorschlagen' : 'Antwort vorschlagen'}</Knopf>
+      </form>
+      {laeuft && <div><Laedt text="Die KI liest den Verlauf und schreibt Vorschläge. Das kann eine Minute dauern …" /><Balken unbestimmt name="Antwort wird geschrieben" /></div>}
+      {!laeuft && erg && !erg.liste?.length && <Hinweis>Dazu hatte die KI keinen brauchbaren Vorschlag. Schreib oben kurz, was drinstehen soll, und versuch es nochmals.</Hinweis>}
+      {!laeuft && erg?.liste?.map((v, i) => <Vorschlag key={`${i}-${v.text.slice(0, 20)}`} m={m} v={v} nr={i} />)}
+      <p className="sehr-leise" style={{ margin: 0 }}>Gesendet wird erst, wenn du in Outlook selbst auf «Senden» drückst.{erg?.info ? ` (${erg.info})` : ''}</p>
     </div>
   )
 }
@@ -275,95 +210,94 @@ function Vorschlaege({ m, info }) {
 // ---------------------------------------------------------------------------
 //  Eine Mail
 // ---------------------------------------------------------------------------
-function MailDetails({ m, info, geaendert }) {
-  const [verlauf, setVerlauf] = useState(null)
+function Verlauf({ m }) {
+  const [verlauf, neu, fehler] = useDaten(() => post('/mail/verlauf', { id: m.id }), [m.id])
+  if (!verlauf) return <Zustand fehler={fehler} neu={neu} text="Verlauf wird gelesen …" />
+  return <div>{[...verlauf].reverse().map((v, i) => <div key={i} className="verlauf-eintrag"><div className="wann">{v.titel} <span className="sehr-leise">{zeitText(v.zeit)}</span></div><div>{v.text}</div></div>)}</div>
+}
+
+function Einordnung({ m, info, geaendert }) {
   const [laeuft, los] = useAktion()
-  useEffect(() => { post('/mail/verlauf', { id: m.id }).then(setVerlauf).catch(() => setVerlauf([])) }, [m.id])
+  const aendern = async (x) => { await los(() => post('/mail/einordnung', { id: m.id, ...x }), 'Geändert und für nächstes Mal gemerkt'); geaendert() }
   return (
-    <div className="spalte" style={{ gap: 16, marginTop: 12 }}>
-      <div>
-        <div className="fett">Mailverlauf</div>
-        {!verlauf ? <Laedt /> : verlauf.map((v, i) => (
-          <div key={i} className="verlauf-eintrag"><div className="wann">{datumText(v.zeit)} · {v.titel}</div><div className="leise">{v.text}</div></div>
-        ))}
-      </div>
-      <div className="sehr-leise">Eingeordnet mit: {m.eingeordnet_mit}</div>
-      {m.nur_regeln && (
-        <div><Knopf icon={Bot} laeuft={laeuft} onClick={async () => { const r = await los(() => post('/mail/ki_einordnen', { id: m.id }), 'Mit KI eingeordnet'); if (r) geaendert() }}>Mit KI einordnen</Knopf></div>
-      )}
+    <div className="stapel">
       <div className="raster raster-2">
-        <Feld titel="Kategorie"><Auswahl wert={m.kategorie} optionen={info.kategorien} onChange={async (k) => { await los(() => post('/mail/einordnung', { id: m.id, kategorie: k }), 'Korrektur gemerkt'); geaendert() }} /></Feld>
-        <Feld titel="Priorität"><Auswahl wert={m.prio} optionen={info.prios} onChange={async (p) => { await los(() => post('/mail/einordnung', { id: m.id, prio: p }), 'Korrektur gemerkt'); geaendert() }} /></Feld>
+        <Feld titel="Worum geht es?"><Auswahl wert={m.kategorie} optionen={info.kategorien} onChange={(kategorie) => aendern({ kategorie })} /></Feld>
+        <Feld titel="Wie wichtig?"><Auswahl wert={m.prio} optionen={info.prios} onChange={(prio) => aendern({ prio })} /></Feld>
       </div>
-      <div>
-        <div className="fett">Aufgaben</div>
-        {!m.aufgaben.length && <div className="sehr-leise">Keine Aufgabe erkannt.</div>}
-        {m.aufgaben.map((a) => (
-          <div key={a.id} className="zeile-zwischen verlauf-eintrag" style={{ flexWrap: 'nowrap' }}>
-            <div>{a.text}<div className="sehr-leise">{a.auftraggeber || m.absender}{a.frist ? ` · bis ${a.frist.slice(8, 10)}.${a.frist.slice(5, 7)}.` : ''}{a.erledigt ? ' · erledigt' : ''}</div></div>
-            <Knopf art="leise" className="rund" icon={Trash2} title="Keine Aufgabe – löschen (wird gelernt)"
-              onClick={async () => { await los(() => post('/mail/aufgabe_loeschen', { id: m.id, aufgabe_id: a.id })); geaendert() }} />
-          </div>
-        ))}
+      <div className="zeile">
+        {m.nur_regeln && <Knopf icon={Bot} laeuft={laeuft} onClick={async () => { if (await los(() => post('/mail/ki_einordnen', { id: m.id }), 'Von der KI neu eingeordnet')) geaendert() }}>Von der KI einordnen lassen</Knopf>}
+        <span className="sehr-leise">Eingeordnet mit: {m.eingeordnet_mit}</span>
       </div>
-      {m.quelle === 'outlook' && <div><div className="fett" style={{ marginBottom: 6 }}>Anhänge</div><Anhaenge mailId={m.id} /></div>}
-      <div><div className="fett" style={{ marginBottom: 6 }}>Antwort-Vorschläge</div><Vorschlaege m={m} info={info} /></div>
     </div>
   )
 }
 
-// Titel: «Mail von Luciano Gianola – Preisliste Lumina · Lieferverzug»
-export function absenderName(a) {
-  const n = (a || '').replace(/<[^>]*>/g, '').replace(/["']/g, '').trim()
-  if (/^[^,@]+,\s*[^,@]+$/.test(n)) { const [nach, vor] = n.split(','); return `${vor.trim()} ${nach.trim()}` }   // «Gianola, Luciano»
-  return n || 'unbekannt'
-}
-function MailTitel({ m }) {
-  return (
-    <span>
-      <span className="mail-von">Mail von {absenderName(m.absender)}</span>
-      {m.stichworte?.length > 0 && <span className="mail-stichworte"> – {m.stichworte.join(' · ')}</span>}
-    </span>
-  )
-}
-
-function MailKarte({ m, info, geaendert, offen: anfangOffen }) {
-  const [offen, setOffen] = useState(!!anfangOffen)
+function MailKarte({ m, info, geaendert, fokus }) {
+  const [offen, setOffen] = useState(fokus ? 'antwort' : null)
+  const [sofort, setSofort] = useState(false)
   const [laeuft, los] = useAktion()
-  const offeneAufgaben = m.aufgaben.filter((a) => !a.erledigt)
+  const ref = useRef(null)
+  useEffect(() => { if (fokus) ref.current?.scrollIntoView({ block: 'start' }) }, [fokus])
+  const offene = m.aufgaben.filter((a) => !a.erledigt)
+  // Nicht zweimal dasselbe: Die Aufgabe sagt schon alles, oder der Betreff steht schon im Titel
+  const glatt = (x) => (x || '').toLowerCase().replace(/^((aw|re|wg|fwd?):\s*)+/, '').replace(/[^a-z0-9äöü]/g, '')
+  const doppelt = m.zusammenfassung ? offene.some((a) => a.text.includes(m.zusammenfassung)) : glatt(m.betreff) === glatt((m.stichworte || []).join(''))
+  const nachfassen = !m.dran && (m.wer === 'andere' || m.status !== 'offen') && m.kategorie !== 'Info'       // andere sind am Zug
+  const fertig = () => { geaendert(); geaendertMelden() }
+  const erledigt = async (a) => { if (!await los(() => post(`/aufgaben/${a.id}/erledigt`, {}), `Erledigt: ${kuerzen(a.text)}`, { text: 'Rückgängig', los: async () => { await los(() => post(`/aufgaben/${a.id}/wiederherstellen`)); fertig() } })) { geaendert(); return } fertig() }
+  const loeschen = async (a) => { if (!await los(() => post('/mail/aufgabe_loeschen', { id: m.id, aufgabe_id: a.id }), 'Entfernt und gemerkt: Das ist keine Aufgabe', { text: 'Rückgängig', los: async () => { await los(() => post(`/aufgaben/${a.id}/wiederherstellen`)); fertig() } })) { geaendert(); return } fertig() }
   return (
-    <Karte className="mail" id={`mail-${m.id}`}>
-      <div className="badges">
-        <Badge farbe={PRIO_FARBE[m.prio]} icon={Flag}>{m.prio}</Badge>
-        <Badge icon={Tag}>{m.kategorie}</Badge>
-        {m.status_text && <Badge farbe={m.status === 'beantwortet' ? 'gruen' : ''} icon={m.status === 'beantwortet' ? Reply : Forward}>{m.status_text}</Badge>}
-        {!m.status_text && m.kategorie !== 'Info' && m.quelle === 'outlook' && m.wer !== 'ich' && <Badge farbe="gelb" icon={Clock}>Noch nicht beantwortet</Badge>}
-        {m.wer === 'ich' && m.kategorie !== 'Info' && <Badge farbe={m.prio === 'hoch' ? 'rot' : 'gelb'} icon={Hand}>Du bist dran</Badge>}
-        {m.wer === 'andere' && <Badge icon={Hourglass}>Wartet auf andere</Badge>}
-        {!m.gelesen && <Badge farbe="akzent" icon={MailOpen}>ungelesen</Badge>}
-        {m.verlauf_anzahl > 1 && <Badge icon={MessagesSquare}>{m.verlauf_anzahl} Nachrichten im Verlauf</Badge>}
-        {m.aufgaben.length > 0 && <Badge farbe="akzent" icon={ListChecks}>{m.aufgaben.length} Aufgabe(n)</Badge>}
-        {m.wartet && <Badge icon={Hourglass}>KI folgt …</Badge>}
-      </div>
-      {m.quelle === 'outlook' ? (
-        <button type="button" className="mail-betreff" title="In Outlook anzeigen"
-          onClick={() => los(() => post('/mail/oeffnen', { id: m.id }), 'In Outlook geöffnet')}>
-          <ExternalLink size={17} /><MailTitel m={m} />
-        </button>
-      ) : <div className="mail-betreff" style={{ cursor: 'default' }}><MailTitel m={m} /></div>}
-      <div className="mail-meta">Betreff: {m.betreff} · {datumText(m.datum)}{m.postfach ? ` · ${m.postfach}` : ''}</div>
-      {m.zusammenfassung && <div className="mail-meta" style={{ marginTop: 2 }}>{m.zusammenfassung}</div>}
-      {m.status !== 'offen' && offeneAufgaben.length > 0 && (
-        <div className="zeile-zwischen" style={{ marginTop: 8 }}>
-          <span className="sehr-leise">Die Mail wurde inzwischen beantwortet – sind die Aufgaben erledigt?</span>
-          <Knopf className="klein" icon={CheckCheck} laeuft={laeuft} onClick={async () => { await los(() => post('/mail/aufgaben_erledigt', { id: m.id })); geaendert() }}>Aufgaben erledigt</Knopf>
+    <article className={`karte mail ${fokus ? 'fokus' : ''}`} ref={ref} style={{ scrollMarginTop: '1rem' }}>
+      <span style={{ paddingTop: '.1rem' }}><PmZeichen name={absenderName(m.absender)} gross /></span>
+      <div className="mail-inhalt">
+        <div className="mail-kopf">
+          <h2 className="mail-titel"><MailTitel a={m} icon={false} /></h2>
+          <span className="sehr-leise">{!m.gelesen && <><b style={{ color: 'var(--akzent-text)' }}>ungelesen</b> · </>}{zeitText(m.datum)}</span>
         </div>
-      )}
-      <div style={{ marginTop: 12 }}>
-        <Knopf className="klein" icon={Sparkles} onClick={() => setOffen(!offen)}>{offen ? 'Zuklappen' : 'Verlauf, Details und Antwort'}</Knopf>
+        {!doppelt && <p>{m.zusammenfassung || `Betreff: ${m.betreff}`}</p>}
+        {offene.length > 0 && (
+          <div className="kasten-karte" style={{ padding: '.35rem .9rem' }}>
+            {offene.map((a) => (
+              <div key={a.id} className="s-zeile" style={{ borderTop: 0, padding: '.4rem .5rem' }}>
+                <button type="button" className="kreis-knopf" disabled={laeuft} onClick={() => erledigt(a)} title="Erledigt? Klicken zum Abhaken" aria-label={`Erledigt: ${a.text}`}><i><Check size={17} strokeWidth={3.2} /></i></button>
+                <div><span style={{ fontWeight: 640 }}>{a.text}</span>{a.frist && <span className="leise"> · {fristSatz(a.frist)}</span>}</div>
+                <Knopf art="leise" className="klein" icon={Trash2} title="Das ist keine Aufgabe (wird gelernt)" onClick={() => loeschen(a)} />
+              </div>
+            ))}
+          </div>
+        )}
+        {m.status !== 'offen' && offene.length > 0 && (
+          <div className="zeile"><span className="leise">Die Mail ist beantwortet. Sind die Aufgaben auch erledigt?</span>
+            <Knopf className="klein" icon={CheckCheck} laeuft={laeuft} onClick={async () => { await los(() => post('/mail/aufgaben_erledigt', { id: m.id }), 'Aufgaben abgehakt'); fertig() }}>Ja, alle abhaken</Knopf></div>
+        )}
+        <div className="mail-fuss">
+          <div className="badges">
+            {m.dran ? <Badge farbe="rot" icon={Hand}>Du bist dran</Badge> : m.status_text ? <Badge farbe={m.status === 'beantwortet' ? 'gruen' : ''} icon={m.status === 'beantwortet' ? Check : Forward}>{m.status_text}</Badge> : m.wer === 'andere' && <Badge icon={Hourglass}>Andere sind dran</Badge>}
+            {m.prio === 'hoch' && <Badge farbe="rot" icon={Flag}>Wichtig</Badge>}
+            <Badge icon={Tag}>{m.kategorie}</Badge>
+            {m.verlauf_anzahl > 1 && <Badge icon={MessagesSquare}>{m.verlauf_anzahl} Nachrichten</Badge>}
+            {m.postfach && <Badge icon={Inbox}>{m.postfach}</Badge>}
+            {m.wartet && <Badge icon={Hourglass}>KI schaut noch drüber</Badge>}
+          </div>
+          <div className="zeile">
+            {(m.dran || nachfassen) && !offen && <Knopf className="klein" art={m.dran ? 'haupt' : undefined} icon={Sparkles} onClick={() => { setOffen('antwort'); setSofort(true) }}>{m.dran ? 'Antwort vorschlagen' : 'Nachfassen'}</Knopf>}
+            {m.quelle === 'outlook' && <Knopf className="klein" icon={ExternalLink} laeuft={laeuft} onClick={() => los(() => post('/mail/oeffnen', { id: m.id }), 'In Outlook geöffnet')}>In Outlook</Knopf>}
+            <Knopf className="klein" art="leise" icon={offen ? ChevronUp : ChevronDown} aria-expanded={!!offen} onClick={() => setOffen(offen ? null : m.dran ? 'antwort' : 'verlauf')}>{offen ? 'Weniger' : 'Mehr'}</Knopf>
+          </div>
+        </div>
+        {offen && (
+          <div className="mail-details">
+            <Reiter name="Einzelheiten" aktiv={offen} onChange={setOffen} reiter={[['antwort', 'Antwort', Reply], ['verlauf', 'Verlauf', MessagesSquare, m.verlauf_anzahl > 1 ? m.verlauf_anzahl : undefined], ...(m.quelle === 'outlook' ? [['anhang', 'Anhänge', Paperclip]] : []), ['einordnung', 'Einordnung', Tag]]} />
+            {/* Antwort bleibt geladen, damit ein Vorschlag beim Wechseln nicht verloren geht */}
+            <div hidden={offen !== 'antwort'}><Vorschlaege m={m} info={info} sofort={sofort} vorgabe={nachfassen ? 'Freundlich nachfragen, wie der Stand ist' : ''} /></div>
+            {offen === 'verlauf' && <Verlauf m={m} />}
+            {offen === 'anhang' && <Anhaenge mailId={m.id} />}
+            {offen === 'einordnung' && <Einordnung m={m} info={info} geaendert={fertig} />}
+          </div>
+        )}
       </div>
-      {offen && <MailDetails m={m} info={info} geaendert={geaendert} />}
-    </Karte>
+    </article>
   )
 }
 
@@ -372,120 +306,104 @@ function MailKarte({ m, info, geaendert, offen: anfangOffen }) {
 // ---------------------------------------------------------------------------
 export default function Mails() {
   const { farbe } = useThema()
-  const [info, setInfo] = useState(null)
+  const [info, neuInfo, infoFehler, setInfo] = useDaten(() => get('/mail/info'))
   const [liste, setListe] = useState(null)
-  const [laden_, los] = useAktion()
-  const [bereich, setBereich] = useState(null)
-  const [nurDran, setNurDran] = useState(false)
-  const [kats, setKats] = useState([])
+  const [holt, los] = useAktion()
   const [params, setParams] = useSearchParams()
+  const [bereich, setBereich] = useState(null)
+  const [zeigen, setZeigen] = useState(params.get('zeigen'))
+  const [kat, setKat] = useState('')
+  const [suche, setSuche] = useState('')
   const fokus = params.get('fokus')
   const autoGeladen = useRef(false)
 
-  const listeLaden = useCallback(async () => { try { setListe(await get('/mail/liste')) } catch (e) { /* später */ } }, [])
-  useEffect(() => { get('/mail/info').then(setInfo); listeLaden() }, [listeLaden])
+  const listeLaden = useCallback(async () => { try { setListe(await get('/mail/liste')) } catch (e) { /* die Verbindungs-Anzeige meldet es */ } }, [])
+  useEffect(() => { listeLaden() }, [listeLaden])
   useEffect(() => {
     if (!liste?.ki?.laeuft) return undefined
     const t = setInterval(listeLaden, 2000)
     return () => clearInterval(t)
   }, [liste?.ki?.laeuft, listeLaden])
-  useEffect(() => {
-    if (liste && !bereich && liste.bereiche.length) setBereich(liste.bereiche[0].key)
-  }, [liste, bereich])
 
+  const uebernehmen = (r) => { if (r) { setListe(r); geaendertMelden() } }
   const laden = async (o) => {
-    const r = await los(() => (o.quelle === 'outlook' ? post('/mail/laden', o)
-      : hochladen('/mail/laden_dateien', { dateien: o.dateien, neu_einordnen: o.neu_einordnen ? 'true' : 'false' })))
-    if (r) { setListe(r); setBereich(r.bereiche[0]?.key || null) }
+    const r = await los(() => (o.quelle === 'outlook' ? post('/mail/laden', o) : hochladen('/mail/laden_dateien', { dateien: o.dateien, neu_einordnen: o.neu_einordnen ? 'true' : 'false' })))
+    uebernehmen(r)
+    if (r) setBereich(r.bereiche[0]?.key || null)
   }
+  const aktualisieren = async () => uebernehmen(await los(() => post('/mail/aktualisieren'), 'Mails sind auf dem neusten Stand'))
 
-  // Von der Startseite angeklickt: Mail anzeigen, bei Bedarf Outlook verbinden und laden
+  // Von Start oder «Was steht an» angeklickt: Mail zeigen, bei Bedarf Outlook verbinden und laden
   useEffect(() => {
     if (!fokus || !info || !liste || autoGeladen.current) return
-    const da = liste.bereiche.some((b) => b.mails.some((m) => m.id === fokus))
-    if (da || !info.outlook) return
+    if (liste.bereiche.some((b) => b.mails.some((m) => m.id === fokus)) || !info.outlook) return
     autoGeladen.current = true
     ;(async () => {
       let pf = info.postfaecher
       if (!pf) { pf = await los(() => post('/mail/verbinden')); if (pf) setInfo((i) => ({ ...i, postfaecher: pf })) }
       if (pf) await laden({ quelle: 'outlook', tage: 14, anzahl: 60, unterordner: false, neu_einordnen: false })
     })()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fokus, info, liste])
+  }, [fokus, info, liste]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const alleMails = liste ? liste.bereiche.flatMap((b) => b.mails) : []
-  const fokusMail = fokus ? alleMails.find((m) => m.id === fokus) : null
-  const aktiv = liste?.bereiche.find((b) => b.key === bereich) || liste?.bereiche[0]
-  const kategorien = aktiv ? [...new Set(aktiv.mails.map((m) => m.kategorie))] : []
-  const gezeigt = aktiv ? aktiv.mails.filter((m) => (!nurDran || m.dran) && (!kats.length || kats.includes(m.kategorie)) && m.id !== fokus) : []
+  const kopf = (
+    <Kopf titel="Mails" icon={Mail} farbe={farbe('mail')} hilfe="mails" text="Der Assistent liest mit, zeigt dir, wo du dran bist, und schlägt Antworten vor. Gesendet wird nie etwas von selbst.">
+      {liste?.geladen && info?.outlook && <>{liste.stand && <span className="sehr-leise">Stand {zeitText(liste.stand.zeit)}</span>}<Knopf art="haupt" icon={RefreshCw} laeuft={holt} onClick={aktualisieren}>Aktualisieren</Knopf></>}
+    </Kopf>
+  )
+  if (!info || !liste) return <>{kopf}<Zustand fehler={infoFehler} neu={() => { neuInfo(); listeLaden() }} /></>
 
+  const fokusMail = fokus ? liste.bereiche.flatMap((b) => b.mails).find((m) => m.id === fokus) : null
+  const aktiv = liste.bereiche.find((b) => b.key === bereich) || liste.bereiche[0]
+  const mails = aktiv?.mails || []
+  const istAndere = (m) => !m.dran && (m.wer === 'andere' || m.status !== 'offen')
+  const zahlen = { dran: mails.filter((m) => m.dran).length, andere: mails.filter(istAndere).length, alle: mails.length }
+  const ansicht = ['dran', 'andere', 'alle'].includes(zeigen) ? zeigen : zahlen.dran ? 'dran' : 'alle'
+  const kategorien = [...new Set(mails.map((m) => m.kategorie))]
+  const q = suche.trim().toLowerCase()
+  const gezeigt = mails.filter((m) => m.id !== fokusMail?.id && (ansicht === 'alle' || (ansicht === 'dran' ? m.dran : istAndere(m))) && (!kat || m.kategorie === kat)
+    && (!q || [m.betreff, m.absender, m.zusammenfassung, m.kategorie, ...(m.stichworte || []), ...m.aufgaben.map((a) => a.text)].some((x) => (x || '').toLowerCase().includes(q))))
+  const s = liste.stand
   return (
     <div>
-      <Kopf titel="Mail-Assistent" icon={Mail} farbe={farbe('mail')}
-        text="Mailverläufe im Zusammenhang einordnen (WEP, Artikeleröffnung, Kundenanfrage …, wer ist dran?), Aufgaben mit Fristen erkennen, Anhänge auswerten und Antworten vorschlagen – gesendet wird nie automatisch." />
-      {fokus && info && (
-            <Karte style={{ borderColor: 'var(--akzent)', marginBottom: 18 }}>
-              <div className="zeile-zwischen">
-                <div className="karte-titel"><Pin size={18} style={{ color: 'var(--akzent-text)' }} />Von der Startseite geöffnet</div>
-                <Knopf art="leise" className="klein" icon={X} onClick={() => { params.delete('fokus'); setParams(params) }}>Schliessen</Knopf>
-              </div>
-              {fokusMail ? <div style={{ marginTop: 12 }}><MailKarte m={fokusMail} info={info} geaendert={listeLaden} offen /></div>
-                : (laden_ || !liste?.geladen) && info.outlook ? <Laedt text="Mail wird gesucht (Outlook wird gelesen) …" />
-                  : <Hinweis>Diese Mail ist nicht in den geladenen Mails (älter oder in einem anderen Ordner). Erhöhe den Zeitraum und lade neu – oder öffne sie direkt in Outlook.</Hinweis>}
-            </Karte>
-          )}
-      <AutoKarte />
-      {liste?.geladen && liste.stand && (
-        <Karte style={{ marginTop: 18 }}>
-          <div className="zeile-zwischen">
-            <div>
-              <div className="karte-titel"><Clock size={20} style={{ color: 'var(--akzent-text)' }} />Stand vom {datumText(liste.stand.zeit)}</div>
-              <div className="karte-unter">
-                {liste.nur_gemerkt ? 'Aus dem letzten Abgleich gemerkt – du musst nicht neu synchronisieren.' : 'Zuletzt mit Outlook abgeglichen.'}
-                {liste.stand.tage ? ` Zeitraum ${liste.stand.tage} Tag${liste.stand.tage === 1 ? '' : 'e'}, höchstens ${liste.stand.anzahl} Mails.` : ''}
-              </div>
-              {liste.neu_seit_stand > 0 && <div style={{ marginTop: 8 }}><Badge farbe="akzent" icon={Mail}>{liste.neu_seit_stand} neue Mail{liste.neu_seit_stand === 1 ? '' : 's'} seither (im Hintergrund schon eingeordnet)</Badge></div>}
+      {kopf}
+      <div className="stapel">
+        {holt && <Karte><Laedt text="Mails werden aus Outlook geholt und eingeordnet …" /><Balken unbestimmt name="Mails werden geholt" /></Karte>}
+        {fokus && (
+          <section className="stapel" style={{ gap: '.7rem' }} aria-label="Ausgewählte Mail">
+            <div className="zeile-zwischen"><b>Ausgewählte Mail</b><Knopf className="klein" icon={X} onClick={() => { params.delete('fokus'); setParams(params, { replace: true }) }}>Alle Mails zeigen</Knopf></div>
+            {fokusMail ? <MailKarte key={fokusMail.id} m={fokusMail} info={info} geaendert={listeLaden} fokus /> : !holt && <Hinweis titel="Diese Mail ist gerade nicht geladen.">Sie ist älter oder liegt in einem anderen Ordner. Wähle unten einen längeren Zeitraum oder öffne sie direkt in Outlook.</Hinweis>}
+          </section>
+        )}
+        {!liste.geladen && !holt && <Karte><div className="stapel"><Leer icon={Inbox} titel="Hol zuerst deine Mails">Der Assistent liest sie, sortiert sie nach Wichtigkeit und erkennt, was du tun musst. Das bleibt alles auf diesem Laptop.</Leer><Quelle info={info} setInfo={setInfo} laden={laden} laeuft={holt} /></div></Karte>}
+        {liste.ki?.laeuft && (
+          <Karte>
+            <div className="zeile-zwischen"><span>Die KI schaut sich die Mails genauer an: <b>{liste.ki.erledigt} von {liste.ki.gesamt}</b>. Du kannst schon weiterarbeiten.</span><Knopf art="leise" className="klein" icon={StopCircle} onClick={() => los(() => post('/mail/ki_anhalten')).then(listeLaden)}>Anhalten</Knopf></div>
+            <div style={{ marginTop: '.6rem' }}><Balken anteil={liste.ki.erledigt / Math.max(1, liste.ki.gesamt)} name="KI ordnet Mails ein" /></div>
+          </Karte>
+        )}
+        {liste.warnung && <Hinweis art="warnung">{liste.warnung}</Hinweis>}
+        {liste.ki?.fehler && <Hinweis art="warnung" titel="Die KI hat unterbrochen.">{liste.ki.fehler}</Hinweis>}
+        {liste.ki_fehler && <Hinweis>Einige Mails wurden mit festen Regeln statt mit der KI eingeordnet ({liste.ki_fehler}).</Hinweis>}
+        {liste.neu_seit_stand > 0 && <Hinweis titel={`${n(liste.neu_seit_stand, 'neue Mail', 'neue Mails')} seit dem letzten Mal.`} rechts={<Knopf className="klein" icon={RefreshCw} laeuft={holt} onClick={aktualisieren}>Anzeigen</Knopf>}>Im Hintergrund schon eingeordnet.</Hinweis>}
+
+        {liste.geladen && (
+          <>
+            {liste.bereiche.length > 1 && <Reiter name="Postfach" aktiv={aktiv?.key} onChange={(k) => { setBereich(k); setKat('') }} reiter={liste.bereiche.map((b) => [b.key, b.name, Inbox, b.mails.filter((m) => m.dran).length])} />}
+            <div className="mail-filter">
+              <Segmente name="Welche Mails" optionen={[['dran', `Du bist dran (${zahlen.dran})`], ['andere', `Andere sind dran (${zahlen.andere})`], ['alle', `Alle (${zahlen.alle})`]]} wert={ansicht} onChange={setZeigen} />
+              {kategorien.length > 1 ? <Auswahl wert={kat} leer="Alle Themen" optionen={kategorien} onChange={setKat} aria-label="Thema" /> : <span />}
+              <Suchfeld wert={suche} onChange={setSuche} placeholder="In den Mails suchen …" name="In den Mails suchen" />
             </div>
-            {info?.outlook && <Knopf art="haupt" icon={RefreshCw} laeuft={laden_} title="Neue Mails holen. Bekannte Mails gehen nicht nochmals an die KI."
-              onClick={async () => { const r = await los(() => post('/mail/aktualisieren')); if (r) setListe(r) }}>Aktualisieren</Knopf>}
-          </div>
-        </Karte>
-      )}
-      {info && (liste?.geladen
-        ? <div style={{ marginTop: 14 }}><Klapp titel="Quelle, Postfach oder Zeitraum ändern" icon={Inbox}><QuelleKarte info={info} setInfo={setInfo} laden={laden} laeuft={laden_} /></Klapp></div>
-        : <QuelleKarte info={info} setInfo={setInfo} laden={laden} laeuft={laden_} />)}
-      {laden_ && <Karte><Laedt text="Mails werden gelesen und eingeordnet …" /><Balken unbestimmt /></Karte>}
-      <div className="abstand" />
-      {liste?.ki?.laeuft && (
-        <Karte>
-          <div className="zeile-zwischen">
-            <span>Lokale KI ordnet im Hintergrund ein: <b>{liste.ki.erledigt} von {liste.ki.gesamt}</b>
-              {liste.ki.aktuell ? ` · ${liste.ki.aktuell.slice(0, 60)}` : ''}{liste.ki.schnitt ? ` · Ø ${liste.ki.schnitt} s pro Mail` : ''}</span>
-            <Knopf art="leise" className="klein" icon={StopCircle} onClick={() => post('/mail/ki_anhalten').then(listeLaden)}>KI anhalten</Knopf>
-          </div>
-          <div style={{ marginTop: 10 }}><Balken anteil={liste.ki.erledigt / Math.max(1, liste.ki.gesamt)} /></div>
-        </Karte>
-      )}
-      {liste?.warnung && <Hinweis art="warnung">{liste.warnung}</Hinweis>}
-      {liste?.ki?.fehler && <Hinweis art="warnung">KI-Einordnung unterbrochen: {liste.ki.fehler}</Hinweis>}
-      {liste?.ki_fehler && <Hinweis>Teilweise mit Regeln statt KI eingeordnet: {liste.ki_fehler}</Hinweis>}
-      {liste && !liste.geladen && !laden_ && <Karte><Leer icon={Inbox}>Noch keine Mails geladen.</Leer></Karte>}
-      {liste?.geladen && info && (
-        <>
-          <div className="abstand" />
-          <Kennzahlen liste={[['Verläufe', liste.kennzahlen.verlaeufe], ['Du bist dran', liste.kennzahlen.dran, 'Verläufe, bei denen du antworten oder etwas tun musst'],
-            ['Priorität hoch', liste.kennzahlen.hoch], ['Erkannte Aufgaben', liste.kennzahlen.aufgaben, 'Alle offenen Aufgaben: «Was steht an»']]} />
-          {liste.dauer && <div className="sehr-leise" style={{ marginTop: -10, marginBottom: 16 }}>⏱ {liste.dauer}</div>}
-          <Reiter reiter={liste.bereiche.map((b) => [b.key, `${b.name} (${b.mails.filter((m) => m.dran).length} für dich)`, Inbox])}
-            aktiv={aktiv?.key} onChange={(k) => { setBereich(k); setKats([]) }} />
-          <div className="zeile-zwischen" style={{ marginBottom: 14 }}>
-            <Schalter an={nurDran} onChange={setNurDran}>Nur wo ich dran bin</Schalter>
-            {kategorien.length > 1 && <Pillen optionen={kategorien} gewaehlt={kats} onChange={setKats} />}
-          </div>
-          {!gezeigt.length && <div className="sehr-leise">Keine Mails mit diesem Filter.</div>}
-          {gezeigt.map((m) => <MailKarte key={m.id} m={m} info={info} geaendert={listeLaden} />)}
-        </>
-      )}
+            {!gezeigt.length && !fokusMail && <Karte><Leer icon={Mail} titel={q || kat ? 'Nichts gefunden' : ansicht === 'dran' ? 'Du bist nirgends dran' : 'Keine Mails'}>{q || kat ? 'Ändere die Suche oder das Thema.' : ansicht === 'dran' ? 'Alles beantwortet. Schön!' : 'In diesem Zeitraum gibt es keine.'}</Leer></Karte>}
+            {gezeigt.map((m) => <MailKarte key={m.id} m={m} info={info} geaendert={listeLaden} />)}
+            <section className="stapel" style={{ gap: '.7rem', marginTop: '.75rem' }} aria-label="Einstellungen für Mails">
+              <Klapp titel="Postfach und Zeitraum" unter={s ? `Stand ${zeitText(s.zeit)}${s.tage ? `, letzte ${n(s.tage, 'Tag', 'Tage')}, höchstens ${s.anzahl} Mails` : ''}` : undefined} icon={Inbox}><Quelle info={info} setInfo={setInfo} stand={s} laden={laden} laeuft={holt} /></Klapp>
+              <Automatik />
+            </section>
+          </>
+        )}
+        {!liste.geladen && <Automatik />}
+      </div>
     </div>
   )
 }
