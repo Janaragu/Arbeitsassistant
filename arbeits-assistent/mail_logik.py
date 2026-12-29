@@ -428,6 +428,14 @@ def einordnen(mail, verlauf=""):
 #  Antwortentwurf
 # -----------------------------------------------------------------------------
 
+def _gemerktes(mail):
+    """Was im Gedächtnis zu dieser Mail passt («Lumina gibt 2 % Skonto»), als Zusatz für den Prompt."""
+    import gedaechtnis
+    neu, _ = teilen(mail.text or "")
+    text = gedaechtnis.fuer_ki(f"{mail.absender}\n{mail.betreff}\n{neu[:3000]}")
+    return f"\n{text}\n" if text else ""
+
+
 def antwort_entwurf(mail, kategorie, hinweis=""):
     """Entwurf einer Antwort (nur Text, wird nie gesendet). Rückgabe: (text, ki_info). Wirft KiNichtVerfuegbar."""
     beispiele = lernen.antwort_beispiele(kategorie)
@@ -443,6 +451,7 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
         "[Platzhalter] markieren.\n"
         + (f"\nZusätzlicher Hinweis von mir: {hinweis}\n" if hinweis else "")
         + (f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
+        + _gemerktes(mail)
         + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{text_fuer_ki(mail.text, 2500) or mail.text[:2500]}"
     )
     erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",
@@ -503,6 +512,7 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis="", stil_texte=None
         + "«titel» = 1–3 Wörter, was der Vorschlag macht. "
         "«allen_antworten» nur, wenn weitere Personen beteiligt sind und informiert sein sollten.\n"
         + (f"\nHinweis von mir: {hinweis}\n" if hinweis else "")
+        + _gemerktes(mail)
         + (f"\n{stil}\n" if echte else
            f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
         + f"\nBetreff: {mail.betreff}\n\n{verlauf}"

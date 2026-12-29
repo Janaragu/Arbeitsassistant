@@ -2,7 +2,7 @@
 vergleich.py – alte und neue Preisliste abgleichen (ohne Oberfläche)
 
 Eingabe sind zwei bereinigte Artikeltabellen aus kern.umwandeln().
-Abgleich über Artikelnummer, für die übrigen Artikel über EAN, danach über E-Nr.
+Abgleich über Artikelnummer, für die übrigen Artikel über Herstellernummer, EAN, danach über E-Nr.
 """
 
 import io
@@ -15,7 +15,7 @@ from openpyxl.styles import Alignment
 import excel_stil
 import kern
 
-SCHLUESSEL = ("Artikelnummer", "EAN", "E-Nr")
+SCHLUESSEL = ("Artikelnummer", "Herstellernummer", "EAN", "E-Nr")
 PREISFELDER = ("Einkaufspreis", "UVP", "Bruttopreis")
 DATENFELDER = ("Bezeichnung", "Einheit", "EAN")
 
@@ -35,6 +35,12 @@ def _text(v):
 
 def _zahl(v):
     return None if v is None or (isinstance(v, float) and pd.isna(v)) else float(v)
+
+
+def _preis_text(v):
+    """1234.5 -> «1’234.50», 0.0345 -> «0.0345» (Kleinteile haben oft mehr als zwei Stellen)."""
+    t = f"{v:,.2f}" if abs(v - round(v, 2)) < 0.00005 else f"{v:,.4f}".rstrip("0")
+    return t.replace(",", "’")
 
 
 def abgleichen(alt, neu):
@@ -70,9 +76,10 @@ def abgleichen(alt, neu):
             if p not in alt or p not in neu:
                 continue
             a, n = _zahl(alt.at[i, p]), _zahl(neu.at[j, p])
-            if a is None or n is None or abs(n - a) < 0.005:
+            # unter einem halben Rappen gleich – ausser bei Kleinteilen (0.034 -> 0.036)
+            if a is None or n is None or abs(n - a) < 0.005 and abs(n - a) < 0.005 * abs(a) + 0.00005:
                 continue
-            preise.append({**basis, "Preisfeld": p, "Alt": a, "Neu": n, "Differenz": round(n - a, 2),
+            preise.append({**basis, "Preisfeld": p, "Alt": a, "Neu": n, "Differenz": round(n - a, 4),
                            "Differenz %": (n - a) / a if a else None})
         for d in DATENFELDER:
             if d not in alt or d not in neu:
@@ -110,9 +117,10 @@ def abgleichen(alt, neu):
     for s in ("Alt", "Neu"):
         zu_aendern[s] = zu_aendern[s].map(
             lambda v: "" if v is None or (isinstance(v, float) and pd.isna(v))
-            else f"{v:,.2f}".replace(",", "’") if isinstance(v, (int, float)) else str(v))
+            else _preis_text(v) if isinstance(v, (int, float)) else str(v))
 
     return {"preise": preise, "neu": neu_art, "weggefallen": weg_art, "daten": daten, "zu_aendern": zu_aendern,
+            "neu_zeilen": sorted(offen_neu),                    # Zeilennummern in der neuen Liste (für «Artikel eröffnen»)
             "kennzahlen": kennzahlen(preise, neu_art, weg_art, daten, len(paare))}
 
 
@@ -177,7 +185,7 @@ def excel_erstellen(erg, name_alt="alt", name_neu="neu", waehrung="CHF"):
     for titel, eintrag in (("Grösste Erhöhung", k["groesste_erhoehung"]), ("Grösste Senkung", k["groesste_senkung"])):
         if eintrag:
             ws.append([titel, f"{eintrag['Artikelnummer']} {eintrag['Bezeichnung']}: "
-                              f"{eintrag['Alt']:.2f} → {eintrag['Neu']:.2f} {waehrung} ({eintrag['Differenz %']:+.1%})"])
+                              f"{_preis_text(eintrag['Alt'])} → {_preis_text(eintrag['Neu'])} {waehrung} ({eintrag['Differenz %']:+.1%})"])
     ws.column_dimensions["A"].width = 34
     ws.column_dimensions["B"].width = 78
     excel_stil.zellen(ws, 3)

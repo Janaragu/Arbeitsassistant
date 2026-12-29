@@ -18,11 +18,11 @@ export default {
   },
   preisliste: {
     schritte: [
-      ['Preisliste wählen', 'Zieh das PDF oder die Excel vom Lieferanten auf die Fläche.'],
-      ['Kurz prüfen', 'Gelb markierte Zeilen anschauen – dort fehlt etwas oder eine Nummer stimmt nicht.'],
-      ['Excel herunterladen', 'Du bekommst eine saubere Liste mit Artikelnummer, EAN, Bezeichnung und Preisen.'],
+      ['Preisliste wählen', 'Zieh das PDF oder die Excel vom Lieferanten auf die Fläche. Auch lange PDFs mit vielen Seiten gehen.'],
+      ['Kurz prüfen', 'Schau die Zeilen im Reiter «Zu prüfen» an – dort fehlt etwas oder eine Nummer stimmt nicht.'],
+      ['Datei wählen', 'CSV für das ImportTool, Excel für neue Artikel in Navision oder eine saubere Liste.'],
     ],
-    tipp: 'Korrigierst du die Spalten einmal, merkt sich das Tool das für diesen Lieferanten.',
+    tipp: 'Korrigierst du die Spalten einmal, merke ich mir das für diesen Lieferanten.',
   },
   vergleich: {
     schritte: [
@@ -40,11 +40,11 @@ export default {
   },
   artikel: {
     schritte: [
-      ['Datenblätter wählen', 'Ein oder mehrere PDFs vom Lieferanten, dazu wenn möglich die Preisliste.'],
-      ['Gelbe Werte prüfen', 'Der Assistent zeigt, was er nicht sicher gefunden hat. Klick ins Feld, um es zu korrigieren.'],
-      ['Excel herunterladen', 'Fertig ausgefüllt in eurem Format, mit Titel und Kurzbeschreibung.'],
+      ['Dateien wählen', 'Die Preisliste vom Lieferanten und, wenn du hast, die Datenblätter.'],
+      ['Angaben ergänzen', 'Vorlage-Artikel und Kreditorennr. einmal eintragen – sie gelten für alle. Lücken sind in der Tabelle gelb.'],
+      ['Excel für Navision herunterladen', 'Im Artikelerfassungsjournal importieren, prüfen lassen und mit F11 anlegen.'],
     ],
-    tipp: 'Es wird nichts erfunden: Bei jedem Wert steht, wo er im Datenblatt gefunden wurde.',
+    tipp: 'Nummer und Nummer 2 bleiben immer leer, die vergibt Navision. Kreditorennr. und Vorlage-Artikel merke ich mir pro Lieferant.',
   },
   praesentation: {
     schritte: [
@@ -64,9 +64,9 @@ export default {
   trends: {
     schritte: [
       ['Aktualisieren', 'Der Assistent liest Fachseiten und die Liste neuer Smart-Home-Geräte.'],
-      ['Durchsehen', 'Neue Produkte und Themen, schon dem passenden PM zugeordnet.'],
+      ['Durchsehen', 'Unter «Für deine PMs» stehen nur Neuheiten zu Themen, die ein PM betreut. Auf jeder Karte steht, warum.'],
       ['Vormerken', 'Ein Klick legt beim PM die Aufgabe «Trend prüfen» an.'],
     ],
-    tipp: 'Es werden nur öffentliche Seiten gelesen. Aus der Firma wird nichts gesendet.',
+    tipp: 'Falscher PM? Ändere ihn auf der Karte – mit einem Klick gleich für das ganze Thema. Es werden nur öffentliche Seiten gelesen, aus der Firma wird nichts gesendet.',
   },
 }

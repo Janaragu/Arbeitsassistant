@@ -2,14 +2,14 @@
 trends.py – Trend-Radar für Licht & Haustechnik (ohne Oberfläche testbar)
 
 Quellen (alle öffentlich und kostenlos, es werden nur Seiten GELESEN – es wird nichts gesendet):
-  - Fach-News als RSS-Feeds (Liste änderbar): neue Produkte, Marktthemen, Hersteller-News
+  - Fach-News als RSS-Feeds (Liste änderbar): neue Produkte, Hersteller-News
   - Matter-Datenbank der Connectivity Standards Alliance (DCL): neu zertifizierte Smart-Home-Geräte
     (Lampen, Schalter, Steckdosen, Sensoren, Thermostate, Beschattung …)
-Auswertung lokal auf diesem Laptop:
-  - Themen (Präsenzmelder, Aussenleuchten, Matter …) per Stichwort; «im Aufwind» = mehr Meldungen in den
-    letzten 30 Tagen als in den 30 Tagen davor
-  - Zuordnung zum PM über die Zuständigkeitsliste (Hersteller -> PM, sonst Warengruppe -> PM)
+Auswertung lokal auf diesem Laptop (Regeln in trend_regeln.py):
+  - nur Meldungen, die zum Sortiment passen (Thema muss im Titel stehen; Staubsauger, Firmennews usw. fallen weg)
+  - Zuordnung zum PM über die Kategorien der Zuständigkeitsliste, mit Begründung; Themen ohne PM kommen zu «Andere Themen»
   - «Hersteller schon bei uns», wenn der Hersteller in der Zuständigkeitsliste steht
+  - «im Aufwind» = mehr Meldungen in den letzten 30 Tagen als in den 30 Tagen davor
   - optional kurze deutsche Zusammenfassung mit der lokalen KI (kleines Modell)
 Gespeichert in daten/trends.sqlite (nur öffentliche Meldungen, keine Firmendaten).
 """
@@ -28,6 +28,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 import lernen
+import trend_regeln
 
 DB = lernen.DATEN / "trends.sqlite"
 AGENT = "Mozilla/5.0 (Arbeits-Assistent; Trend-Radar; nur lesen)"
@@ -37,44 +38,27 @@ FEEDS_STANDARD = [
     {"name": "smarthomeassistent.de", "url": "https://www.smarthomeassistent.de/feed/", "region": "Europa", "an": True},
     {"name": "LED professional", "url": "https://www.led-professional.com/rss.xml", "region": "Europa", "an": True},
     {"name": "Matter Alpha", "url": "https://www.matteralpha.com/feed", "region": "Welt", "an": True},
+    {"name": "Baulinks Licht", "url": "https://www.baulinks.de/rssfeed/bauportale/licht.rss", "region": "Europa", "an": True},
+    {"name": "Baulinks Haustechnik", "url": "https://www.baulinks.de/rssfeed/bauportale/haustechnik.rss", "region": "Europa", "an": True},
+    {"name": "Baulinks Photovoltaik", "url": "https://www.baulinks.de/rssfeed/erneuerbare-energien/photovoltaik.rss", "region": "Europa", "an": True},
+    {"name": "electrive Laden", "url": "https://www.electrive.net/category/energie-infrastruktur/feed/", "region": "Europa", "an": True},
 ]
+FEEDS_STAND = 2               # erhöhen, wenn Standard-Quellen dazukommen: sie werden dann einmal ergänzt
 DCL = "https://on.dcl.csa-iot.org/dcl"
-STANDARD = {"an": False, "matter": True, "feeds": FEEDS_STANDARD, "ki": True, "uhrzeit": 7}
-
-# Themen: Name -> (Stichworte im Text, Wörter für die Warengruppen der Zuständigkeitsliste)
-THEMEN = {
-    "Matter / Thread": (r"\bmatter\b|\bthread\b|zigbee|bridge|hub\b", ("smart home", "haussteuerung", "automation")),
-    "Präsenzmelder & Sensoren": (r"präsenz|praesenz|bewegungsmelder|presence|occupancy|motion sensor|mmwave|sensor",
-                                 ("sensor", "melder", "smart home")),
-    "Smarte Lampen": (r"smart (bulb|lamp|light)|leuchtmittel|glühbirne|gluehbirne|\bbulb\b|\bgu10\b|\be27\b|rgbw?\b",
-                      ("leuchtmittel", "lampe", "beleuchtung", "licht", "leucht")),
-    "Leuchten & Design": (r"leuchte|luminaire|pendel|downlight|deckenleuchte|stehleuchte|tischleuchte|wandleuchte|lamp\b",
-                          ("leuchte", "lampe", "beleuchtung", "licht", "leucht")),
-    "Lichtleisten & LED-Streifen": (r"lichtleiste|led-?streifen|light ?strip|lightstrip|led strip|wled", ("led", "beleuchtung", "licht", "leucht")),
-    "Aussen & Solar": (r"aussen|außen|outdoor|garten|solar|wetterfest|ip6[5-8]", ("aussen", "garten", "solar")),
-    "Schalter & Dimmer": (r"schalter|dimmer|taster|switch|wall ?panel", ("schalter", "elektro", "installation", "dimmer")),
-    "Steckdosen & Energie": (r"steckdose|zwischenstecker|\bplug\b|energie|strommess|energy|wallbox|batteriespeicher|balkonkraftwerk",
-                             ("steckdose", "energie", "elektro", "solar")),
-    "Heizung & Klima": (r"thermostat|heiz|klima|heating|hvac|wärmepumpe|waermepumpe|ventilator|fan\b|luftreiniger",
-                        ("heiz", "klima", "thermostat")),
-    "Beschattung": (r"rollladen|rolladen|jalousie|beschattung|blind|shade|window covering|vorhang|curtain", ("beschattung", "rolll", "storen")),
-    "Sicherheit": (r"kamera|camera|türschloss|tuerschloss|lock\b|alarm|rauchmelder|smoke|türklingel|doorbell", ("sicherheit", "kamera", "alarm")),
-}
+STANDARD = {"an": False, "matter": True, "feeds": FEEDS_STANDARD, "feeds_stand": 1, "ki": True, "uhrzeit": 7, "unbekannte": False, "ausblenden": []}
+THEMEN = trend_regeln.THEMEN
 
 # Matter-Gerätetypen (aus der Matter-Spezifikation), die zu Licht & Haustechnik passen
+LICHT, SMART, SICHER = "Smarte Beleuchtung", "Smart Home & Automation", "Sicherheit & Zutritt"
 GERAETETYPEN = {
-    0x0100: ("Lampe ein/aus", "Smarte Lampen"), 0x0101: ("Dimmbare Lampe", "Smarte Lampen"),
-    0x010C: ("Lampe mit Farbtemperatur", "Smarte Lampen"), 0x010D: ("Farbige Lampe (RGBW)", "Smarte Lampen"),
-    0x010A: ("Zwischenstecker", "Steckdosen & Energie"), 0x010B: ("Dimmbarer Zwischenstecker", "Steckdosen & Energie"),
-    0x0103: ("Lichtschalter", "Schalter & Dimmer"), 0x0104: ("Dimmer-Schalter", "Schalter & Dimmer"),
-    0x0105: ("Farb-Dimmer-Schalter", "Schalter & Dimmer"), 0x010F: ("Unterputz-Schaltaktor", "Schalter & Dimmer"),
-    0x0110: ("Unterputz-Dimmaktor", "Schalter & Dimmer"), 0x000F: ("Taster", "Schalter & Dimmer"),
-    0x0107: ("Präsenzmelder", "Präsenzmelder & Sensoren"), 0x0106: ("Lichtsensor", "Präsenzmelder & Sensoren"),
-    0x0015: ("Kontaktsensor", "Präsenzmelder & Sensoren"), 0x0302: ("Temperatursensor", "Präsenzmelder & Sensoren"),
-    0x0307: ("Feuchtesensor", "Präsenzmelder & Sensoren"), 0x0301: ("Thermostat", "Heizung & Klima"),
-    0x0202: ("Rollladen / Beschattung", "Beschattung"), 0x000A: ("Türschloss", "Sicherheit"),
-    0x0076: ("Rauch-/CO-Melder", "Sicherheit"), 0x000E: ("Bridge", "Matter / Thread"),
-    0x0510: ("Energiemessung", "Steckdosen & Energie"), 0x050C: ("Wallbox (E-Auto)", "Steckdosen & Energie"),
+    0x0100: ("Lampe ein/aus", LICHT), 0x0101: ("Dimmbare Lampe", LICHT), 0x010C: ("Lampe mit Farbtemperatur", LICHT),
+    0x010D: ("Farbige Lampe (RGBW)", LICHT), 0x010A: ("Zwischenstecker", SMART), 0x010B: ("Dimmbarer Zwischenstecker", SMART),
+    0x0103: ("Lichtschalter", SMART), 0x0104: ("Dimmer-Schalter", SMART), 0x0105: ("Farb-Dimmer-Schalter", SMART),
+    0x010F: ("Unterputz-Schaltaktor", SMART), 0x0110: ("Unterputz-Dimmaktor", SMART), 0x000F: ("Taster", SMART),
+    0x0107: ("Präsenzmelder", SMART), 0x0106: ("Lichtsensor", SMART), 0x0015: ("Kontaktsensor", SMART), 0x0302: ("Temperatursensor", SMART),
+    0x0307: ("Feuchtesensor", SMART), 0x0301: ("Thermostat", SMART), 0x0202: ("Rollladen / Beschattung", SMART), 0x000A: ("Türschloss", SICHER),
+    0x0076: ("Rauch-/CO-Melder", "Rauch- & CO-Melder"), 0x000E: ("Bridge", SMART), 0x0510: ("Energiemessung", SMART),
+    0x050C: ("Wallbox (E-Auto)", "E-Mobilität"),
 }
 MATTER_TAGE = 120             # so weit zurück werden neu zertifizierte Geräte gemerkt
 
@@ -90,6 +74,11 @@ def einstellungen():
         e = json.loads(lernen.wert("trends") or "{}")
     except ValueError:
         e = {}
+    if "feeds" in e and e.get("feeds_stand", 1) < FEEDS_STAND:         # neue Standard-Quellen einmal dazunehmen
+        da = {f.get("url") for f in e["feeds"]}
+        e["feeds"] = e["feeds"] + [f for f in FEEDS_STANDARD if f["url"] not in da]
+        e["feeds_stand"] = FEEDS_STAND
+        lernen.wert_setzen("trends", json.dumps(e, ensure_ascii=False))
     return {**STANDARD, **e}
 
 
@@ -114,6 +103,11 @@ def _db():
         CREATE TABLE IF NOT EXISTS hersteller (vid INTEGER PRIMARY KEY, name TEXT);
         CREATE TABLE IF NOT EXISTS laeufe (zeit TEXT, neu INTEGER, fehler TEXT);
     """)
+    da = {r["name"] for r in con.execute("PRAGMA table_info(eintraege)")}
+    # später dazugekommen: Originaltext, Begründung, weitere PMs, von Hand zugeordnet, bekannter Hersteller
+    for spalte, typ in (("text", "TEXT"), ("grund", "TEXT DEFAULT ''"), ("auch", "TEXT DEFAULT ''"), ("fest", "INTEGER DEFAULT 0"), ("bekannt", "INTEGER DEFAULT 1")):
+        if spalte not in da:
+            con.execute(f"ALTER TABLE eintraege ADD COLUMN {spalte} {typ}")
     return con
 
 
@@ -220,36 +214,67 @@ def matter_lesen(seit_tage=MATTER_TAGE):
 
 
 # -----------------------------------------------------------------------------
-#  Einordnen: Thema, PM, Hersteller bei uns
+#  Einordnen (Regeln: trend_regeln.py)
 # -----------------------------------------------------------------------------
-def thema_fuer(text):
-    t = (text or "").lower()
-    treffer = [(len(re.findall(muster, t)), name) for name, (muster, _) in THEMEN.items()]
-    treffer = [x for x in treffer if x[0]]
-    return max(treffer)[1] if treffer else None
+REGELN_STAND = "3"            # erhöhen, wenn sich trend_regeln.py ändert: gespeicherte Meldungen werden neu eingeordnet
 
 
-def pm_fuer(text, thema, hersteller=""):
-    """(pm, hersteller_bei_uns) über die Zuständigkeitsliste."""
-    import zustaendigkeit
+def _bewerten(zuordner, quelle, titel, text, hersteller, thema, ausblenden):
+    """-> {thema, pm, auch, grund, bei_uns, hersteller, bekannt} oder None (passt nicht zum Sortiment)."""
+    if quelle == "matter":                       # Gerätetyp steht fest, der Titel ist oft nur eine Typennummer
+        if ausblenden and trend_regeln.einordnen(f"Neue LED {hersteller} {titel}", "", ausblenden)[0] is None:
+            return None
+        q = zuordner.zuordnen(titel, thema, hersteller)
+        return {**q, "bekannt": q["bei_uns"] or trend_regeln.bekannte_marke(hersteller)}
+    q = zuordner.pruefen(titel, text, ausblenden)
+    return q and {**q, "bekannt": True}
+
+
+def neu_einordnen():
+    """Alle gespeicherten Meldungen nochmals einordnen (neue Zuständigkeitsliste, andere Regeln). Was nicht mehr passt, fällt weg –
+    ausser es ist vorgemerkt oder von dir zugeordnet. Rückgabe: Anzahl entfernter Meldungen."""
+    zuordner, ausblenden, weg = trend_regeln.Zuordner(), einstellungen().get("ausblenden") or [], 0
+    themen = {geraet: thema for geraet, thema in GERAETETYPEN.values()}
+    con = _db()
     try:
-        pm, h = zustaendigkeit.pm_fuer_text(hersteller, text)
-    except Exception:  # noqa: BLE001 – keine Liste geladen
-        pm, h = None, None
-    if pm:
-        return pm, h
-    if thema:
-        try:
-            for wort in THEMEN[thema][1]:
-                pm, _ = zustaendigkeit.pm_fuer_kategorie(wort)
-                if pm:
-                    return pm, None
-            for pm, kats in zustaendigkeit.kategorien_pro_pm().items():   # Warengruppe enthält ein Themenwort
-                if any(w in k.lower() for k, _ in kats for w in THEMEN[thema][1]):
-                    return pm, None
-        except Exception:  # noqa: BLE001
-            pass
-    return None, None
+        for r in con.execute("SELECT * FROM eintraege").fetchall():
+            hersteller = r["hersteller"] if r["quelle"] == "matter" else ""
+            q = _bewerten(zuordner, r["quelle"], r["titel"], r["text"] or ("" if r["ki"] else r["kurz"]), hersteller, themen.get(r["geraet"], r["thema"]), ausblenden)
+            if q is None:
+                if r["status"] != "vorgemerkt" and not r["fest"]:
+                    con.execute("DELETE FROM eintraege WHERE id=?", (r["id"],))
+                    weg += 1
+                continue
+            con.execute("UPDATE eintraege SET thema=?, hersteller=?, bei_uns=?, bekannt=?, pm=?, grund=?, auch=? WHERE id=?",
+                        (q["thema"], q["hersteller"], int(q["bei_uns"]), int(q["bekannt"]), r["pm"] if r["fest"] else q["pm"],
+                         r["grund"] if r["fest"] else q["grund"], json.dumps([x for x in q["auch"] if x != q["pm"]], ensure_ascii=False), r["id"]))
+        con.commit()
+    finally:
+        con.close()
+    lernen.wert_setzen("trends_regeln", REGELN_STAND)
+    return weg
+
+
+def bereit():
+    """Beim ersten Öffnen nach einem Update: gespeicherte Meldungen nach den neuen Regeln einordnen."""
+    if DB.exists() and lernen.wert("trends_regeln") != REGELN_STAND:
+        neu_einordnen()
+
+
+def pm_setzen(eintrag_id, pm):
+    """Eine Meldung von Hand einem PM geben (pm None = niemand). Rückgabe: Thema der Meldung."""
+    con = _db()
+    r = con.execute("SELECT thema FROM eintraege WHERE id=?", (eintrag_id,)).fetchone()
+    con.execute("UPDATE eintraege SET pm=?, fest=1, grund='von dir zugeordnet' WHERE id=?", (pm or None, eintrag_id))
+    con.commit()
+    con.close()
+    return r["thema"] if r else None
+
+
+def thema_pm_setzen(thema, pm):
+    """«Smarte Beleuchtung» immer zu diesem PM (None = wieder nach deiner Liste, «-» = niemand)."""
+    trend_regeln.eigene_wahl_setzen(thema, pm)
+    neu_einordnen()
 
 
 KI_SYSTEM = ("Du hilfst einem Product Manager Assistant (Licht & Haustechnik, Schweizer Onlinehändler). Fasse eine "
@@ -281,6 +306,7 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
     with _lock:
         STAND.update(laeuft=True, text="", fehler={})
     con = _db()
+    zuordner, ausblenden = trend_regeln.Zuordner(), e.get("ausblenden") or []
     try:
         bekannt = {r["id"] for r in con.execute("SELECT id FROM eintraege")}
         for f in [x for x in e["feeds"] if x.get("an", True) and x.get("url")]:
@@ -295,23 +321,18 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
                 i = _id(x["link"] or x["titel"])
                 if i in bekannt:
                     continue
-                volltext = f"{x['titel']} {x['text']}"
-                thema = thema_fuer(volltext)
-                if not thema:                      # kein Bezug zu Licht & Haustechnik: nicht merken
+                q = _bewerten(zuordner, "news", x["titel"], x["text"], "", None, ausblenden)
+                if q is None:                      # passt nicht zum Sortiment: nicht merken
                     bekannt.add(i)
                     continue
-                pm, h = pm_fuer(volltext, thema)
                 kurz, ki_genutzt = x["text"][:260], 0
-                if thema and ki_frei > 0:
+                if q["pm"] and ki_frei > 0:
                     satz, _ = _ki_satz(x["titel"], x["text"])
                     ki_frei -= 1
                     if satz:
                         kurz, ki_genutzt = satz, 1
-                con.execute("INSERT OR IGNORE INTO eintraege (id, quelle, feed, region, titel, kurz, link, datum, hersteller, "
-                            "bei_uns, thema, pm, gefunden, ki) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (i, "news", f["name"], f.get("region", "Welt"), x["titel"], kurz, x["link"],
-                             (x["datum"] or jetzt).isoformat(timespec="minutes"), h or "", 1 if h else 0, thema, pm,
-                             jetzt.isoformat(timespec="minutes"), ki_genutzt))
+                _speichern(con, q, id=i, quelle="news", feed=f["name"], region=f.get("region", "Welt"), titel=x["titel"], kurz=kurz, text=x["text"],
+                           link=x["link"], datum=(x["datum"] or jetzt).isoformat(timespec="minutes"), gefunden=jetzt.isoformat(timespec="minutes"), ki=ki_genutzt)
                 bekannt.add(i)
                 neu += 1
             con.commit()
@@ -324,13 +345,12 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
                     i = _id(g["id"])
                     if i in bekannt:
                         continue
-                    pm, h = pm_fuer(g["titel"], g["thema"], g["hersteller"])
-                    con.execute("INSERT OR IGNORE INTO eintraege (id, quelle, feed, region, titel, kurz, link, datum, hersteller, "
-                                "bei_uns, thema, geraet, pm, gefunden) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                (i, "matter", "Matter-Datenbank", "Welt", g["titel"],
-                                 f"{g['geraet']} von {g['hersteller'] or 'unbekanntem Hersteller'}, neu Matter-zertifiziert.",
-                                 g["link"], g["datum"].isoformat(timespec="minutes"), g["hersteller"], 1 if h else 0,
-                                 g["thema"], g["geraet"], pm, jetzt.isoformat(timespec="minutes")))
+                    q = _bewerten(zuordner, "matter", g["titel"], "", g["hersteller"], g["thema"], ausblenden)
+                    if q is None:
+                        continue
+                    _speichern(con, q, id=i, quelle="matter", feed="Matter-Datenbank", region="Welt", titel=g["titel"], geraet=g["geraet"], text="",
+                               kurz=f"{g['geraet']} von {g['hersteller'] or 'unbekanntem Hersteller'}, neu Matter-zertifiziert.", link=g["link"],
+                               datum=g["datum"].isoformat(timespec="minutes"), gefunden=jetzt.isoformat(timespec="minutes"), ki=0)
                     bekannt.add(i)
                     neu += 1
                 con.commit()
@@ -346,6 +366,12 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
         with _lock:
             STAND.update(laeuft=False, text="", fehler=fehler, letzte=jetzt)
     return {"neu": neu, "fehler": fehler}
+
+
+def _speichern(con, q, **werte):
+    werte.update(thema=q["thema"], hersteller=q["hersteller"], bei_uns=int(q["bei_uns"]), bekannt=int(q["bekannt"]), pm=q["pm"], grund=q["grund"],
+                 auch=json.dumps([x for x in q["auch"] if x != q["pm"]], ensure_ascii=False))
+    con.execute(f"INSERT OR IGNORE INTO eintraege ({', '.join(werte)}) VALUES ({', '.join('?' * len(werte))})", list(werte.values()))
 
 
 def _fehlertext(f):
@@ -370,12 +396,20 @@ def letzter_lauf():
         return None
 
 
-def eintraege(tage=60, alle_status=False):
+def eintraege(tage=60, alle_status=False, unbekannte=None):
+    """Gespeicherte Meldungen, neueste zuerst. Geräte unbekannter Hersteller nur, wenn eingeschaltet («unbekannte»)."""
+    unbekannte = einstellungen().get("unbekannte") if unbekannte is None else unbekannte
     con = _db()
     grenze = (dt.datetime.now() - dt.timedelta(days=tage)).isoformat()
-    sql = "SELECT * FROM eintraege WHERE datum >= ?" + ("" if alle_status else " AND status != 'verworfen'")
+    sql = "SELECT * FROM eintraege WHERE datum >= ?" + ("" if alle_status else " AND status != 'verworfen'") + ("" if unbekannte else " AND (bekannt = 1 OR status = 'vorgemerkt')")
     liste = [dict(r) for r in con.execute(sql + " ORDER BY datum DESC", (grenze,))]
     con.close()
+    for x in liste:
+        x.pop("text", None)
+        try:
+            x["auch"] = json.loads(x["auch"] or "[]")
+        except ValueError:
+            x["auch"] = []
     return liste
 
 
@@ -386,7 +420,7 @@ def themen_im_aufwind(liste=None):
     a, b = jetzt - dt.timedelta(days=30), jetzt - dt.timedelta(days=60)
     zahlen = {}
     for x in liste:
-        if not x["thema"]:
+        if not x["thema"] or not x["pm"]:            # nur Themen, die jemand betreut
             continue
         d = dt.datetime.fromisoformat(x["datum"])
         z = zahlen.setdefault(x["thema"], [0, 0])
@@ -424,12 +458,13 @@ def kurzfassung(pms=None):
     """Kurzer Text für den Assistenten auf der Startseite."""
     e = einstellungen()
     if not e["an"]:
-        return ("Der Trend-Radar ist noch ausgeschaltet. Auf der Seite «Trends» kannst du ihn einschalten – er liest "
+        return ("Der Trend-Radar ist noch ausgeschaltet. Auf der Seite «Trend-Radar» kannst du ihn einschalten – er liest "
                 "dann täglich Fach-News und neue Matter-Geräte und ordnet sie deinen PMs zu.")
-    liste = eintraege(7)
+    bereit()
+    liste = [x for x in eintraege(7) if x["pm"]]
     if not liste:
-        return "Im Trend-Radar ist diese Woche noch nichts Neues. Auf der Seite «Trends» kannst du jetzt aktualisieren."
-    zeilen = [f"Diese Woche **{len(liste)} neue Einträge** im Trend-Radar."]
+        return "Im Trend-Radar ist diese Woche noch nichts Neues für deine PMs. Auf der Seite «Trend-Radar» kannst du jetzt aktualisieren."
+    zeilen = [f"Diese Woche **{len(liste)} neue {'Meldung' if len(liste) == 1 else 'Meldungen'}** für deine PMs im Trend-Radar."]
     auf = [t for t in themen_im_aufwind() if t[3] is None or t[3] > 0][:3]
     if auf:
         zeilen.append("Im Aufwind: " + ", ".join(f"**{t}**" for t, *_ in auf) + ".")
@@ -439,7 +474,7 @@ def kurzfassung(pms=None):
             pro_pm.setdefault(x["pm"], []).append(x)
     for pm, l in list(pro_pm.items())[:4]:
         zeilen.append(f"- {pm}: {len(l)} – z.B. «{l[0]['titel'][:70]}»")
-    zeilen.append("\nAlles mit Links auf der Seite «Trends».")
+    zeilen.append("\nAlles mit Links auf der Seite «Trend-Radar».")
     return "\n".join(zeilen)
 
 

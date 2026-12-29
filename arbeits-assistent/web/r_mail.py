@@ -421,6 +421,16 @@ def anhang_excel(d: dict = Body(...)):
     return {"token": a["excel_token"], "name": name}
 
 
+@router.post("/anhang/oeffnen")
+def anhang_oeffnen(d: dict = Body(...)):
+    """Anhang auf der passenden Seite weiterbearbeiten: Datenblatt oder Preisliste (Hintergrund-Auftrag)."""
+    from web import r_werkzeuge
+    a = _anhang(d)
+    if d.get("als") == "datenblatt":
+        return r_werkzeuge.datenblatt_ablegen(a["name"], a["inhalt"])
+    return r_werkzeuge.liste_auftrag(a["name"], a["inhalt"])
+
+
 @router.post("/anhang/wissen")
 def anhang_wissen(d: dict = Body(...)):
     a = _anhang(d)

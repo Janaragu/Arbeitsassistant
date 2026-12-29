@@ -298,6 +298,7 @@ button.kennzahl:focus-visible { outline-offset: -4px; }
 .dateien { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-top: .75rem; }
 .datei { display: flex; align-items: center; gap: .7rem; padding: .45rem .5rem .45rem .9rem; min-height: 3.1rem; border-radius: .75rem; background: var(--mulde); border: 1px solid var(--karte-rand); }
 .datei .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 660; }
+@container inhalt (max-width: 30rem) { .datei { flex-wrap: wrap; row-gap: 0; } .datei .name { flex-basis: 70%; } .datei .sehr-leise { flex: 1; padding-left: 1.95rem; } }
 
 /* ---------- Schritte ---------- */
 .schritte { display: flex; align-items: center; list-style: none; margin: 0 0 1.25rem; padding: 0; gap: .9rem; }
@@ -311,6 +312,27 @@ button.kennzahl:focus-visible { outline-offset: -4px; }
 .schritte .fertig .kreis { background: var(--gruen-voll); border-color: transparent; color: #FFFFFF; }
 .schritte .fertig:not(:last-child)::after { background: var(--gruen-voll); }
 @container inhalt (max-width: 40rem) { .schritte li:not(.aktiv) > span:last-child { display: none; } }
+
+/* ---------- Wege nach dem Lesen («Preise einlesen», «Artikel eröffnen») und Kontrolle pro Seite ---------- */
+.ziel { display: flex; flex-direction: column; gap: .7rem; }
+@container inhalt (min-width: 35.2rem) and (max-width: 53.2rem) { .raster-3 > .ziel:last-child { grid-column: 1 / -1; } }
+.ziel h3 { display: flex; align-items: center; gap: .7rem; font-size: 1.1563rem; font-weight: 760; }
+.ziel p { margin: 0; color: var(--text2); }
+.ziel-icon { width: 2.5rem; height: 2.5rem; flex: none; border-radius: .75rem; display: grid; place-items: center; background: var(--akzent-weich); color: var(--akzent-text); }
+.ziel.haupt { border-color: color-mix(in srgb, var(--akzent) 55%, transparent); }
+.ziel.haupt .ziel-icon { background: var(--verlauf); color: #FFFFFF; }
+.ziel-knopf { margin-top: auto; padding-top: .3rem; }
+.ziel-knopf .knopf { width: 100%; }
+.ziel-frage { display: grid; gap: .35rem; justify-items: start; color: var(--text2); overflow-wrap: anywhere; }
+.anleitung { margin: 0; padding: 0; list-style: none; counter-reset: schritt; display: grid; gap: .8rem; }
+.anleitung li { counter-increment: schritt; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .8rem; }
+.anleitung li::before { content: counter(schritt); grid-row: span 2; width: 1.9rem; height: 1.9rem; border-radius: 50%; display: grid; place-items: center; font-weight: 780; background: var(--akzent-weich); color: var(--akzent-text); }
+.anleitung li span { color: var(--text2); }
+.seiten-raster { display: flex; flex-wrap: wrap; gap: .5rem; }
+.seiten-feld { display: grid; justify-items: center; min-width: 5rem; padding: .4rem .6rem; border-radius: .7rem; background: var(--gruen-weich); }
+.seiten-feld b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.seiten-feld small { color: var(--text2); font-size: .875rem; }
+.seiten-feld.leer-feld { background: var(--mulde); }
 
 /* ---------- Tabelle ---------- */
 .tabelle-kopf { display: flex; justify-content: space-between; align-items: center; gap: .75rem 1rem; flex-wrap: wrap; margin-bottom: .75rem; }
@@ -326,6 +348,7 @@ table.tabelle { width: 100%; border-collapse: separate; border-spacing: 0; font-
 .tabelle th > span { display: block; padding: .7rem .85rem; }
 .tabelle th.zahl > button { justify-content: flex-end; }
 .tabelle td { padding: .6rem .85rem; border-bottom: 1px solid var(--linie); vertical-align: top; max-width: 26rem; background: var(--tabelle-fest); overflow-wrap: break-word; }
+.tabelle tr:has(select) td { vertical-align: middle; }
 .tabelle td.kurz, .tabelle td.nr { white-space: nowrap; }
 .tabelle td.lang { min-width: 13rem; }
 .tabelle tr:last-child td { border-bottom: 0; }
@@ -340,10 +363,41 @@ table.tabelle { width: 100%; border-collapse: separate; border-spacing: 0; font-
 .tabelle td.fehlt { background: color-mix(in srgb, #F59E0B 15%, var(--tabelle-fest)); }
 .tabelle input.zelle { width: 100%; min-width: 9rem; min-height: 2.4rem; border: 1.5px solid var(--karte-rand); background: var(--feld); padding: .25rem .6rem; border-radius: .55rem; font-weight: 600; }
 .tabelle input.zelle:hover { border-color: var(--feld-rand); }
+.tabelle.navision td { padding: .4rem .45rem; vertical-align: middle; }
+.tabelle.navision th > span { padding: .7rem .55rem; white-space: nowrap; }
+.tabelle.navision input.zelle, .tabelle.navision select.zelle { min-width: 7.5rem; }
+.tabelle.navision input.zelle.weit { min-width: 17rem; }
+.tabelle.navision input.zelle.zahl { min-width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.tabelle.navision tr.aus td:not(:first-child) { opacity: .45; }
+.tabelle.navision th:first-child, .tabelle.navision td:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--linie); }
+.tabelle.navision th:first-child { z-index: 3; }
+.tabelle .badge { white-space: nowrap; }
+.tabelle.navision td.fehlt input.zelle, .tabelle.navision td.fehlt select.zelle { border-color: var(--gelb); }
+.tabelle.navision td.lang { min-width: 18rem; font-size: .9375rem; }
+.tabelle select.zelle { min-height: 2.4rem; border: 1.5px solid var(--karte-rand); background: var(--feld); padding: .2rem .5rem; border-radius: .5rem; color: var(--text); font: inherit; }
+.tabelle select.zelle:focus-visible { outline: none; border-color: var(--fokus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fokus) 35%, transparent); }
+.pflicht { color: var(--rot); }
 .zell-hinweis { display: inline-flex; gap: .35rem; color: var(--gelb); font-weight: 660; }
 .zell-hinweis svg { flex: none; margin-top: .22rem; }
 .plus { color: var(--rot); font-weight: 680; } .minus { color: var(--gruen); font-weight: 680; }
 .tabelle-fuss { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-top: .6rem; color: var(--text3); font-size: .9375rem; flex-wrap: wrap; }
+
+/* ---------- Gedächtnis ---------- */
+.notizen { display: grid; }
+.notiz { display: flex; align-items: center; gap: .75rem 1rem; flex-wrap: wrap; padding: .55rem 0; border-bottom: 1px solid var(--linie); overflow-wrap: anywhere; }
+.notiz:last-child { border-bottom: 0; }
+.notiz .waechst { flex-basis: 16rem; }
+.notiz .haken { min-height: 2.1rem; }
+
+/* ---------- Trend-Radar ---------- */
+.trend-pm { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; min-width: 0; flex: 1 1 20rem; }
+.trend-pm .feld { width: 12rem; }
+.trend-pm > .sehr-leise { flex: 1 1 14rem; }
+.themen-pms { display: grid; gap: .2rem; }
+.themen-pms > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 12rem); gap: .75rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--linie); }
+.themen-pms > div:last-child { border-bottom: 0; }
+.themen-pms small { display: block; color: var(--text3); font-size: .875rem; }
+.themen-pms b { font-weight: 660; }
 
 /* ---------- Reiter ---------- */
 .reiter { display: flex; gap: .25rem; border-bottom: 1px solid var(--linie); margin-bottom: 1.1rem; overflow-x: auto; scrollbar-width: none; }

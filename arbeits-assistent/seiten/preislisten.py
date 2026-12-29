@@ -80,7 +80,7 @@ if roh.empty:
         balken = st.progress(0.0, "KI liest …")
         try:
             st.session_state["erg_text"], st.session_state["erg_text_info"] = kern.artikel_aus_text_ki(
-                info["text"], lambda i, n: balken.progress(i / n, f"Seite {i + 1} von {n} …"))
+                info["text"], lambda i, n, anteil=0: balken.progress(min(1.0, max(0.0, anteil)), f"Seite {i + 1} von {n} …"))
         except ki.KiNichtVerfuegbar as fehler:
             balken.empty()
             st.error(f"Die KI konnte den Text nicht lesen: {fehler}", icon=":material/error:")

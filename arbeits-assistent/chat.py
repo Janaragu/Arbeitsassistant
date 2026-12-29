@@ -11,6 +11,7 @@ Die Mail-Quelle ist ein Objekt mit .mails(tage, stichwort=None) -> [Mail] (Outlo
 import datetime as dt
 import re
 
+import gedaechtnis
 import ki
 import mail_logik
 import pendenzen
@@ -202,9 +203,29 @@ def _aufgaben_text(liste, titel):
     return f"{titel}:\n\n" + "\n".join(zeilen) + mehr
 
 
+def gemerkt(frage, ab=0.62):
+    """Antwort aus dem Gedächtnis oder ""."""
+    eintraege = gedaechtnis.antwort(frage, ab)
+    if not eintraege:
+        return ""
+    if len(eintraege) == 1:
+        text = f"Das habe ich mir gemerkt: **{gedaechtnis.lesbar(eintraege[0])}**"
+    else:
+        text = "Das habe ich mir dazu gemerkt:\n\n" + "\n".join(f"- {gedaechtnis.lesbar(e)}" for e in eintraege)
+    return text + "\n\n:gray[Aus dem Gedächtnis. Ändern kannst du es unter Einstellungen › Gedächtnis.]"
+
+
 def beantworten(frage, quelle=None, letzte=None, jetzt=None):
     """Rückgabe: dict(text, treffer [Mail], absicht, entwurf (Mail, Text) oder None, ki)"""
     jetzt = jetzt or dt.datetime.now()
+    # «Merk dir …», «Was weisst du über …?», «Vergiss …» – und Fragen, deren Antwort im Gedächtnis steht
+    g = gedaechtnis.gespraech(frage, pendenzen.aufgabe_verstehen)
+    if g:
+        return {"absicht": "gedaechtnis", "treffer": None, "entwurf": None, "ki": None, "text": g["text"]}
+    regeln = verstehen_regeln(frage)["absicht"]
+    notiz = gemerkt(frage) if regeln in (None, "wissen") else ""
+    if notiz and regeln is None:
+        return {"absicht": "gedaechtnis", "treffer": None, "entwurf": None, "ki": None, "text": notiz}
     v = verstehen(frage)
     absicht, letzte = v["absicht"], letzte or []
     antwort = {"absicht": absicht, "treffer": None, "entwurf": None, "ki": v["ki"], "text": ""}
@@ -214,7 +235,8 @@ def beantworten(frage, quelle=None, letzte=None, jetzt=None):
                            "- «Bei welchen Mails wird eine Antwort erwartet?»\n- «Welche Mails habe ich übersehen?»\n"
                            "- «Suche Mails zu Lumina» oder «Mails von Petra der letzten 2 Wochen»\n"
                            "- «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1 entwerfen»\n"
-                           "- «Welche Konditionen hat Lumina laut Vertrag?» (aus «Dokumente fragen»)")
+                           "- «Welche Konditionen hat Lumina laut Vertrag?» (aus «Dokumente fragen»)\n"
+                           "- «Merk dir, Lumina gibt 2 % Skonto», «Was weisst du über Lumina?», «Vergiss das mit Lumina»")
         return antwort
 
     if absicht == "wissen":
@@ -226,6 +248,8 @@ def beantworten(frage, quelle=None, letzte=None, jetzt=None):
         if not r["ki"] and r["treffer"]:                 # ohne KI: die besten Stellen kurz zeigen
             antwort["text"] += "\n\n" + "\n\n".join(
                 f"**{wissen.quelle_text(t)}**  \n{wissen.ausschnitt(t['text'], frage, 240)}" for t in r["treffer"][:3])
+        if notiz:                                         # was du selbst gesagt hast, steht zuerst
+            antwort["text"] = notiz + (f"\n\nIn deinen Dokumenten: {antwort['text']}" if r["treffer"] else "")
         return antwort
 
     if absicht in ("aufgaben_heute", "aufgaben"):

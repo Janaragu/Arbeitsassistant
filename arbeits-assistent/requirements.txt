@@ -5,7 +5,7 @@ python-multipart>=0.0.9
 # Altes Tool (start-alt.bat), bleibt als Reserve
 streamlit>=1.67
 # PDF lesen, Tabellen, Excel
-pdfplumber>=0.11
+pdfplumber>=0.11.3
 pandas>=2.0
 openpyxl>=3.1
 jinja2>=3.1

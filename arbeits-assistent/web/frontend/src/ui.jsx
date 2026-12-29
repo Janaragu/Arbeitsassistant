@@ -36,7 +36,7 @@ function Meldung({ m, weg }) {
       <Icon size={22} aria-hidden="true" />
       <span>{m.text}</span>
       {m.aktion && (
-        <button type="button" className="meldung-aktion" onClick={() => { m.aktion.los(); weg() }}><Undo2 size={16} aria-hidden="true" />{m.aktion.text}</button>
+        <button type="button" className="meldung-aktion" onClick={() => { m.aktion.los(); weg() }}>{m.aktion.icon !== null && <Undo2 size={16} aria-hidden="true" />}{m.aktion.text}</button>
       )}
       <button type="button" className="meldung-zu" onClick={weg} aria-label="Meldung schliessen"><X size={18} /></button>
     </div>
@@ -146,6 +146,12 @@ export function useBleibt(schluessel, start) {
   return [wert, setzen]
 }
 
+// Einen solchen Wert von einer anderen Seite aus setzen (z.B. «Damit Artikel eröffnen»)
+export function bleibtSetzen(schluessel, wert) {
+  speicher.set(schluessel, wert)
+  hoerer.get(schluessel)?.forEach((fn) => fn())
+}
+
 // Im Browser gemerkt (Filter, Ansichten)
 export function useMerken(schluessel, start) {
   const [w, setW] = useState(() => { try { return localStorage.getItem(schluessel) || start } catch (e) { return start } })
@@ -250,6 +256,16 @@ export function Balken({ anteil, unbestimmt, warm, name }) {
   return (
     <div className={klassen('balken', unbestimmt && 'unbestimmt', warm && 'warm')} role="progressbar" aria-label={name || 'Fortschritt'}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={unbestimmt ? undefined : p}><i style={{ width: `${p}%` }} /></div>
+  )
+}
+
+// Fortschritt eines Hintergrund-Auftrags («Seite 12 von 80»)
+export function Fortschritt({ stand, text }) {
+  return (
+    <Karte>
+      <div className="zeile-zwischen" style={{ marginBottom: '.6rem' }} role="status"><span className="fett">{text}</span><span className="leise">{stand?.text}</span></div>
+      <Balken anteil={stand?.anteil} unbestimmt={!stand?.anteil} name={text} />
+    </Karte>
   )
 }
 
@@ -601,7 +617,7 @@ export function zahlFormat(wert, art) {
   if (wert === null || wert === undefined || wert === '') return ''
   if (typeof wert !== 'number') return String(wert)
   if (art === 'prozent') return `${(wert * 100).toFixed(1)} %`
-  if (art === 'preis') return wert.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  if (art === 'preis') return wert.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
   return wert.toLocaleString('de-CH', { maximumFractionDigits: 4 })
 }
 

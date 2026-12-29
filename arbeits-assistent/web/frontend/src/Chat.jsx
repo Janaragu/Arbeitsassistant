@@ -30,7 +30,7 @@ function TabellenAntwort({ erg, los }) {
   )
 }
 
-const VORSCHLAEGE = ['Was ist heute dringend?', 'Bei welchen Mails wird eine Antwort erwartet?', 'Welche Mails habe ich übersehen?', 'Was kann ich dich fragen?']
+const VORSCHLAEGE = ['Was ist heute dringend?', 'Bei welchen Mails wird eine Antwort erwartet?', 'Welche Mails habe ich übersehen?', 'Was hast du dir gemerkt?', 'Was kann ich dich fragen?']
 
 export default function Chat({ zu }) {
   const [gross, setGross] = useState(false)

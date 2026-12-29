@@ -1,16 +1,16 @@
 // Einstellungen: alles an einem Ort – Anzeige, über mich, PMs und Zuständigkeiten, KI, Gelerntes
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ALargeSmall, Brain, Check, Cpu, FileSpreadsheet, FlaskConical, Mail, Network, PenLine, PowerOff, RotateCcw, Save, Settings, Trash2, User, Users } from 'lucide-react'
-import { del, get, hochladen, post } from '../api'
+import { ALargeSmall, Brain, Building2, Check, Cpu, FileSpreadsheet, FlaskConical, Mail, Network, NotebookPen, Pencil, PenLine, Plus, PowerOff, RotateCcw, Save, Settings, Trash2, User, Users } from 'lucide-react'
+import { aufWarten, del, get, hochladen, post } from '../api'
 import {
-  Ablage, Auswahl, Badge, Feld, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Regler, Reiter, Segmente, Tabelle, Zustand,
+  Ablage, Auswahl, Badge, Feld, Fortschritt, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Regler, Reiter, Segmente, Tabelle, Zustand,
   useAktion, useDaten, useFrage,
 } from '../ui'
 import { AnzeigeWahl, useThema } from '../anzeige'
 import { kiZustand } from '../Layout'
 import PmFormular from '../PmFormular'
-import { PmName } from '../teile'
+import { PmZeichen } from '../teile'
 import { n, zeitText } from '../texte'
 
 // ---------------------------------------------------------------------------
@@ -42,27 +42,25 @@ function Zustaendigkeiten({ pms, farben }) {
   const [probe, setProbe] = useState('')
   const [ergebnis, setErgebnis] = useState(null)
   const [geprueft, setGeprueft] = useState(null)
+  const [stand, setStand] = useState(null)              // Fortschritt beim Lesen
   const [laeuft, los] = useAktion()
   const fragen = useFrage()
   if (!z) return <Zustand fehler={fehler} neu={neu} />
   const unbekannt = Object.keys(z.unbekannt || {}), neuUnbekannt = Object.keys(geprueft?.unbekannt || {})      // {Kürzel: Anzahl Artikel}
   return (
     <div className="stapel">
-      <p className="leise" style={{ margin: 0 }}>Eine Excel- oder CSV-Liste mit den Spalten Code, PM (Kürzel), HerstellerID, Artikel, Hersteller, Shop Bezeichnung und Kategorie. Damit kommen Mails eines Herstellers automatisch zum richtigen PM.</p>
+      <p className="leise" style={{ margin: 0 }}>Deine Liste «Herstellercode» als Excel, CSV oder PDF, mit PM (Kürzel), Hersteller, Shop Bezeichnung, Kategorie und Anzahl Artikel. Damit kommen Mails eines Herstellers und Neuheiten im Trend-Radar zum richtigen PM.</p>
       {unbekannt.length > 0 && (
-        <Hinweis art="warnung" titel={unbekannt.length === 1 ? 'Ein Kürzel kenne ich noch nicht.' : `${unbekannt.length} Kürzel kenne ich noch nicht.`}>Zu welchem PM gehören sie?
-          <div className="stapel" style={{ gap: '.5rem', marginTop: '.7rem' }}>
-            {unbekannt.map((k) => (
-              <div key={k} className="zeile"><b style={{ minWidth: '4rem' }}>{k}</b>
-                <Auswahl wert="" leer="PM wählen …" optionen={pms} style={{ maxWidth: '18rem' }} aria-label={`PM für ${k}`} onChange={async (pm) => { if (pm && await los(() => post('/zustaendigkeiten/kuerzel', { kuerzel: k, pm }), `${k} gehört zu ${pm}`)) neu() }} /></div>
-            ))}
-          </div>
+        <Hinweis art="warnung" titel={unbekannt.length === 1 ? `Zu wem gehört ${unbekannt[0]}?` : `Zu wem gehören ${unbekannt.slice(0, -1).join(', ')} und ${unbekannt.at(-1)}?`}>
+          {unbekannt.length === 1 ? 'Dieses Kürzel kenne ich noch nicht. Wähle den PM in der obersten Zeile der Tabelle.' : 'Diese Kürzel kenne ich noch nicht. Wähle den PM in den obersten Zeilen der Tabelle.'}
         </Hinweis>
       )}
       {z.anzahl > 0 && (
         <>
-          <Tabelle name="Zuständigkeiten" zellen={{ PM: (x) => (x ? <PmName name={x} farbe={farben[x]} /> : <span className="zell-hinweis">noch offen</span>) }}
-            daten={{ spalten: ['Kürzel', 'PM', 'Hersteller', 'Artikel', 'Kategorien'], zeilen: z.uebersicht.map((u) => [u.kuerzel, u.pm || '', u.hersteller, u.artikel, (u.kategorien || []).slice(0, 5).join(', ')]), gesamt: z.uebersicht.length }} />
+          <Tabelle name="Zuständigkeiten" zellen={{ PM: (x, r) => (
+            <span className="zeile" style={{ flexWrap: 'nowrap' }}>{x && <PmZeichen name={x} farbe={farben[x]} />}
+              <Auswahl className="klein" wert={x} leer="PM wählen …" optionen={pms} style={{ minWidth: '11rem' }} aria-label={`PM für ${r[0]}`} onChange={async (pm) => { if (pm && await los(() => post('/zustaendigkeiten/kuerzel', { kuerzel: r[0], pm }), `${r[0]} gehört zu ${pm}`)) neu() }} /></span>) }}
+            daten={{ spalten: ['Kürzel', 'PM', 'Hersteller', 'Artikel', 'Kategorien'], zeilen: [...z.uebersicht].sort((a, b) => !!a.pm - !!b.pm).map((u) => [u.kuerzel, u.pm || '', u.hersteller, u.artikel, (u.kategorien || []).slice(0, 5).join(', ')]), gesamt: z.uebersicht.length }} />
           <form className="zeile" style={{ alignItems: 'flex-end' }} onSubmit={async (e) => { e.preventDefault(); if (probe.trim()) setErgebnis(await los(() => get(`/zustaendigkeiten/test?text=${encodeURIComponent(probe)}`))) }}>
             <div className="waechst" style={{ maxWidth: '28rem', flexBasis: '16rem' }}><Feld titel="Ausprobieren"><input className="feld" value={probe} onChange={(e) => { setProbe(e.target.value); setErgebnis(null) }} placeholder="Absender, Mail-Adresse oder Betreff" /></Feld></div>
             <Knopf icon={FlaskConical} type="submit" disabled={!probe.trim()}>Wer ist zuständig?</Knopf>
@@ -70,11 +68,18 @@ function Zustaendigkeiten({ pms, farben }) {
           {ergebnis && <Hinweis art={ergebnis.pm ? 'ok' : 'info'} titel={ergebnis.pm ? `Zuständig: ${ergebnis.pm}.` : 'Kein Hersteller erkannt.'}>{ergebnis.pm ? `Erkannt am Hersteller «${ergebnis.hersteller}».` : 'Dazu steht nichts in deiner Liste.'}</Hinweis>}
         </>
       )}
-      <Ablage typen={['xlsx', 'xls', 'csv']} kompakt text={z.anzahl ? 'Neue Liste hierher ziehen (ersetzt die bisherige)' : 'Zuständigkeitsliste hierher ziehen'} onDateien={async ([f]) => { const r = await los(() => hochladen('/zustaendigkeiten/pruefen', { datei: f })); if (r) setGeprueft(r) }} />
+      {stand ? <Fortschritt stand={stand} text="Die Liste wird gelesen" /> : (
+        <Ablage typen={['xlsx', 'xls', 'csv', 'pdf']} kompakt text={z.anzahl ? 'Neue Liste hierher ziehen (ersetzt die bisherige)' : 'Zuständigkeitsliste hierher ziehen'} onDateien={async ([f]) => {
+          setGeprueft(null); setStand({ anteil: 0 })
+          const r = await los(async () => aufWarten(await hochladen('/zustaendigkeiten/pruefen', { datei: f }), setStand))
+          setStand(null)
+          if (r) setGeprueft(r)
+        }} />
+      )}
       {geprueft && (geprueft.fehlende_spalten.length
         ? <Hinweis art="fehler" titel="In der Liste fehlen Spalten:">{geprueft.fehlende_spalten.join(', ')}. Erkannt habe ich: {geprueft.erkannte_spalten.join(', ') || 'keine'}.</Hinweis>
-        : <Hinweis art="ok" titel={`${n(geprueft.zeilen, 'Zeile', 'Zeilen')} erkannt.`} rechts={<Knopf art="haupt" icon={Check} laeuft={laeuft} onClick={async () => { if (await los(() => post('/zustaendigkeiten/uebernehmen', { token: geprueft.token }), 'Zuständigkeiten gespeichert')) { setGeprueft(null); neu() } }}>Liste übernehmen</Knopf>}>
-          {neuUnbekannt.length ? `${neuUnbekannt.length} Kürzel musst du danach noch einem PM zuordnen (${neuUnbekannt.slice(0, 5).join(', ')}${neuUnbekannt.length > 5 ? ' …' : ''}).` : 'Alle Kürzel sind bekannt.'}</Hinweis>)}
+        : <Hinweis art="ok" titel={`${n(geprueft.zeilen, 'Hersteller-Zeile', 'Hersteller-Zeilen')} erkannt.`} rechts={<Knopf art="haupt" icon={Check} laeuft={laeuft} onClick={async () => { if (await los(() => post('/zustaendigkeiten/uebernehmen', { token: geprueft.token }), 'Zuständigkeiten gespeichert')) { setGeprueft(null); neu() } }}>Liste übernehmen</Knopf>}>
+          {neuUnbekannt.length ? `${neuUnbekannt.length} Kürzel musst du danach noch einem PM zuordnen (${neuUnbekannt.slice(0, 5).join(', ')}${neuUnbekannt.length > 5 ? ' …' : ''}).` : 'Alle Kürzel sind bekannt.'}{geprueft.hinweis ? ` ${geprueft.hinweis}` : ''}</Hinweis>)}
       {z.anzahl > 0 && <div><Knopf art="gefahr" icon={Trash2} onClick={async () => { if (await fragen({ titel: 'Zuständigkeitsliste löschen?', text: 'Mails werden dann nur noch über die Namen und Kurzformen der PMs zugeordnet.', ja: 'Löschen', gefahr: true }) && await los(() => del('/zustaendigkeiten'), 'Liste gelöscht')) neu() }}>Liste löschen</Knopf></div>}
     </div>
   )
@@ -172,6 +177,76 @@ function Liste({ art, zeilen, spalten, leer, neu }) {
   )
 }
 
+// ---------------------------------------------------------------------------
+//  Gedächtnis: Notizen («Merk dir …») und Angaben zu Lieferanten – ändern, ergänzen, löschen
+// ---------------------------------------------------------------------------
+function Notiz({ e, titel, neu }) {
+  const [text, setText] = useState(null)                // null = nicht am Bearbeiten
+  const [laeuft, los] = useAktion()
+  const speichern = async (x, meldung) => { if (await los(() => post(`/gedaechtnis/${e.id}`, x), meldung)) { setText(null); neu() } }
+  const weg = async () => {
+    const r = await los(() => post('/gedaechtnis/loeschen', { ids: [e.id] }))
+    if (r) { await los(async () => r, 'Vergessen', { text: 'Rückgängig', los: async () => { await los(() => post('/gedaechtnis/wiederherstellen', { eintraege: r.geloescht })); neu() } }); neu() }
+  }
+  if (text !== null) {
+    return (
+      <form className="notiz" onSubmit={(x) => { x.preventDefault(); if (text.trim()) speichern({ text }, 'Gespeichert') }}>
+        <div className="waechst">{titel && <label className="fett" htmlFor={`n${e.id}`}>{titel}</label>}<input id={`n${e.id}`} className="feld" value={text} autoFocus onChange={(x) => setText(x.target.value)} aria-label={titel || 'Notiz'} /></div>
+        <div className="zeile"><Knopf className="klein" type="submit" icon={Check} laeuft={laeuft} disabled={!text.trim()}>Speichern</Knopf><Knopf className="klein" art="leise" onClick={() => setText(null)}>Abbrechen</Knopf></div>
+      </form>
+    )
+  }
+  return (
+    <div className="notiz">
+      <div className="waechst">{titel ? <><span className="leise">{titel}: </span><b>{e.text}</b></> : e.text}
+        {!titel && <div style={{ marginTop: '.15rem' }}><Haken an={e.immer} onChange={(immer) => speichern({ immer })}><span className="leise" style={{ fontWeight: 500 }}>bei jedem Antwort-Vorschlag beachten</span></Haken></div>}</div>
+      <div className="zeile" style={{ flexWrap: 'nowrap' }}><Knopf className="klein" art="leise" icon={Pencil} title="Ändern" onClick={() => setText(e.text)} /><Knopf className="klein" art="leise" icon={Trash2} title="Vergessen" onClick={weg} /></div>
+    </div>
+  )
+}
+
+function Gedaechtnis() {
+  const [d, neu, fehler] = useDaten(() => get('/gedaechtnis'))
+  const [text, setText] = useState('')
+  const [angabe, setAngabe] = useState({ name: '', feld: 'Kreditorennr.', text: '' })
+  const [laeuft, los] = useAktion()
+  if (!d) return <Zustand fehler={fehler} neu={neu} />
+  const lieferanten = {}
+  d.lieferanten.forEach((e) => { (lieferanten[e.name] ||= []).push(e) })
+  return (
+    <>
+      <Karte>
+        <KartenTitel icon={NotebookPen} unter="Du kannst es auch einfach sagen: «Merk dir, Lumina gibt 2 % Skonto», «Was weisst du über Lumina?» oder «Vergiss das mit Lumina».">Das soll ich mir merken</KartenTitel>
+        <div className="stapel">
+          <form className="zeile" onSubmit={async (e) => { e.preventDefault(); if (text.trim() && await los(() => post('/gedaechtnis', { text }), 'Gemerkt')) { setText(''); neu() } }}>
+            <input className="feld waechst" style={{ flexBasis: '18rem' }} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ein Satz, zum Beispiel: Petra Muster ist bei Lumina für Rabatte zuständig" aria-label="Was soll ich mir merken?" />
+            <Knopf art="haupt" type="submit" icon={Plus} laeuft={laeuft} disabled={!text.trim()}>Merken</Knopf>
+          </form>
+          {!d.notizen.length ? <p className="leise" style={{ margin: 0 }}>Noch keine Notizen. Ich nutze sie, wenn du mich etwas fragst oder ich dir eine Antwort auf eine Mail vorschlage.</p>
+            : <div className="notizen">{d.notizen.map((e) => <Notiz key={e.id} e={e} neu={neu} />)}</div>}
+        </div>
+      </Karte>
+      <Karte>
+        <KartenTitel icon={Building2} unter="Füllt «Artikel eröffnen» und «Preisliste umwandeln» vor. Beim Herunterladen merke ich mir diese Angaben von selbst.">Angaben zu Lieferanten</KartenTitel>
+        <div className="stapel">
+          {Object.entries(lieferanten).map(([name, l]) => (
+            <div key={name}><h3 className="unter-titel" style={{ marginBottom: '.2rem' }}>{name}</h3>
+              <div className="notizen">{l.map((e) => <Notiz key={e.id} e={e} titel={`${e.feld}${e.zusatz ? ` (${e.zusatz})` : ''}`} neu={neu} />)}</div></div>
+          ))}
+          <Klapp titel="Angabe hinzufügen" icon={Plus} offen={!d.lieferanten.length}>
+            <form className="raster raster-4" style={{ alignItems: 'end' }} onSubmit={async (e) => { e.preventDefault(); if (await los(() => post('/gedaechtnis', angabe), 'Gemerkt')) { setAngabe({ ...angabe, text: '' }); neu() } }}>
+              <Feld titel="Lieferant"><input className="feld" value={angabe.name} onChange={(e) => setAngabe({ ...angabe, name: e.target.value })} /></Feld>
+              <Feld titel="Angabe"><Auswahl wert={angabe.feld} optionen={d.felder.filter((f) => !f.startsWith('Nummer'))} onChange={(feld) => setAngabe({ ...angabe, feld })} /></Feld>
+              <Feld titel="Wert"><input className="feld" value={angabe.text} onChange={(e) => setAngabe({ ...angabe, text: e.target.value })} /></Feld>
+              <Knopf type="submit" icon={Plus} laeuft={laeuft} disabled={!angabe.name.trim() || !angabe.text.trim()}>Merken</Knopf>
+            </form>
+          </Klapp>
+        </div>
+      </Karte>
+    </>
+  )
+}
+
 function Gelerntes() {
   const [d, neu, fehler] = useDaten(() => get('/gelerntes'))
   const [reiter, setReiter] = useState('profile')
@@ -180,14 +255,15 @@ function Gelerntes() {
   if (!d) return <Zustand fehler={fehler} neu={neu} />
   const zuordnung = (z) => Object.entries(z || {}).filter(([, v]) => v)
   const alles = async () => {
-    if (await fragen({ titel: 'Alles Gelernte vergessen?', text: 'Lieferanten-Spalten, Mail-Korrekturen und Antwort-Beispiele werden gelöscht. Das lässt sich nicht rückgängig machen.', ja: 'Alles vergessen', gefahr: true })
-      && await los(() => post('/gelerntes/zuruecksetzen'), 'Alles Gelernte wurde gelöscht')) neu()
+    if (await fragen({ titel: 'Alle Beispiele aus deinen Korrekturen vergessen?', text: 'Lieferanten-Spalten, Mail-Korrekturen und Antwort-Beispiele werden gelöscht. Deine Notizen oben bleiben. Das lässt sich nicht rückgängig machen.', ja: 'Beispiele vergessen', gefahr: true })
+      && await los(() => post('/gelerntes/zuruecksetzen'), 'Die Beispiele sind gelöscht')) neu()
   }
   return (
     <div className="stapel">
+      <Gedaechtnis />
       <Karte>
-        <KartenTitel icon={Brain} unter="Was sich das Tool aus deinen Korrekturen gemerkt hat. Alles bleibt auf diesem Laptop." rechts={<Knopf art="leise" icon={RotateCcw} onClick={alles}>Alles vergessen</Knopf>}>Gelerntes</KartenTitel>
-        <Reiter name="Gelerntes" aktiv={reiter} onChange={setReiter} reiter={[['profile', 'Lieferanten', FileSpreadsheet, d.anzahl.profile], ['mail', 'Mails', Mail, d.anzahl.mail], ['antwort', 'Antwort-Stil', PenLine, d.anzahl.antwort]]} />
+        <KartenTitel icon={Brain} unter="Was ich mir aus deinen Änderungen gemerkt habe. Alles bleibt auf diesem Laptop." rechts={<Knopf art="leise" icon={RotateCcw} onClick={alles}>Diese Beispiele vergessen</Knopf>}>Aus deinen Korrekturen gelernt</KartenTitel>
+        <Reiter name="Gelerntes" aktiv={reiter} onChange={setReiter} reiter={[['profile', 'Spalten der Preislisten', FileSpreadsheet, d.anzahl.profile], ['mail', 'Mails', Mail, d.anzahl.mail], ['antwort', 'Antwort-Stil', PenLine, d.anzahl.antwort]]} />
         {reiter === 'profile' && <><p className="leise" style={{ margin: '0 0 .9rem' }}>So sind die Spalten in den Preislisten dieser Lieferanten. Wird beim nächsten Mal automatisch angewendet.</p>
           <Liste art="profile" zeilen={d.profile} neu={neu} leer="Noch nichts gelernt. Korrigierst du bei einer Preisliste die Spalten, erscheint der Lieferant hier." spalten={[
             ['Lieferant', (z) => <b>{z.Lieferant ?? z.name}</b>], ['Spalten', (z) => (typeof z.Zuordnung === 'string' ? z.Zuordnung.split(', ').map((x) => <div key={x}>{x.replace(' ← ', ' aus «')}{x.includes(' ← ') ? '»' : ''}</div>) : zuordnung(z.Zuordnung).map(([k, v]) => <div key={k}>{k} aus «{v}»</div>))],
@@ -203,7 +279,7 @@ function Gelerntes() {
   )
 }
 
-const BEREICHE = [['anzeige', 'Anzeige', ALargeSmall], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'KI', Cpu], ['gelerntes', 'Gelerntes', Brain]]
+const BEREICHE = [['anzeige', 'Anzeige', ALargeSmall], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'KI', Cpu], ['gelerntes', 'Gedächtnis', Brain]]
 export default function Einstellungen() {
   const { farbe } = useThema()
   const [params, setParams] = useSearchParams()

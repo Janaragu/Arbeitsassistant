@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ALargeSmall, ArrowRight, Bookmark, Bot, CalendarDays, Check, Clock, Download, ListChecks, Mail, PartyPopper, Presentation, RotateCcw, Square, Volume2, X,
+  ALargeSmall, ArrowRight, Bookmark, Bot, CalendarDays, Check, Clock, Download, ListChecks, Mail, Package, PartyPopper, Presentation, RotateCcw, Square, Volume2, X,
 } from 'lucide-react'
 import { get, hochladen, post, tokenLaden } from '../api'
 import { Ablage, Hinweis, Karte, KartenTitel, Knopf, Laedt, Md, Schalter, Zustand, useAktion, useBleibt, useDaten, useMerken } from '../ui'
@@ -12,13 +12,16 @@ import { AufgabeTitel, MailTitel, PmZeichen, istMail } from '../teile'
 import { absenderName, fristSatz, istTabelle, kurzDatum, mailTitelText, n, tageBis } from '../texte'
 import Kugel from '../Kugel'
 import { useVorlesen } from '../vorlesen'
+import { artikelEroeffnen, preislisteOeffnen } from './Preisliste'
 
-const CHIPS = [['Was ist dringend?', 'Was ist heute dringend?'], ['Termine heute', 'Was habe ich heute im Kalender?'], ['Etwas notieren', null],
-  ['PowerPoint erstellen', 'Erstelle eine PowerPoint']]
+// [Name, Frage] oder [Name, null, Anfang des Satzes zum Weiterschreiben]
+const CHIPS = [['Was ist dringend?', 'Was ist heute dringend?'], ['Termine heute', 'Was habe ich heute im Kalender?'], ['Aufgabe notieren', null, 'Notiere: '],
+  ['Etwas merken', null, 'Merk dir, '], ['PowerPoint', 'Erstelle eine PowerPoint']]
 
 const HIERHER = { excel: 'Excel hierher ziehen', vorlage: 'Eigene Vorlage hierher ziehen', alt: 'Alte Preisliste hierher ziehen', neu: 'Neue Preisliste hierher ziehen' }
 
 function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft, vorlagen }) {
+  const navigate = useNavigate()
   const [merken, setMerken] = useState(false)
   const unten = useRef(null)
   useEffect(() => {                                    // so weit rollen, dass die Antwort sichtbar wird – die Frage bleibt oben stehen
@@ -39,6 +42,13 @@ function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft, vorlagen }
             <div className="waechst">
               <Md text={x.text} />
               {x.download && <Knopf art="haupt" icon={Download} style={{ marginTop: '.75rem' }} onClick={() => tokenLaden(x.download.token, x.download.name)}>{x.download.name} herunterladen</Knopf>}
+              {(x.liste || x.blaetter) && (
+                <div className="zeile" style={{ marginTop: '.75rem' }}>
+                  {(x.downloads || []).map((w, j) => <Knopf key={w.token} art={j ? '' : 'haupt'} icon={Download} title={w.name} onClick={() => tokenLaden(w.token, w.name)}>{w.titel}</Knopf>)}
+                  {(x.blaetter || !x.liste.leer) && <Knopf art={x.downloads ? '' : 'haupt'} icon={Package} onClick={() => artikelEroeffnen(navigate, x.liste || null, null, null, x.blaetter)}>Artikel eröffnen</Knopf>}
+                  {x.liste && !x.nur_artikel && <Knopf art={x.liste.leer ? 'haupt' : 'leise'} icon={ArrowRight} onClick={() => preislisteOeffnen(navigate, x.liste)}>Genauer ansehen</Knopf>}
+                </div>
+              )}
             </div>
           </div>
         ))}
@@ -207,7 +217,7 @@ export default function Start() {
       dateien: keys.map((k) => a.dateien[k]), schluessel: keys,
     }))
     setAblauf(null)
-    sagen('ki', r ? r.text : 'Das hat nicht geklappt. Du kannst es mit einer anderen Datei nochmals versuchen.', r?.download ? { download: r.download } : {})
+    sagen('ki', r ? r.text : 'Das hat nicht geklappt. Du kannst es mit einer anderen Datei nochmals versuchen.', r || {})
   }
   const weiter = (key, datei, vorlage, merken) => {
     const a = { ...ablauf, dateien: { ...ablauf.dateien }, merken: ablauf.merken || merken }
@@ -259,7 +269,7 @@ export default function Start() {
             <Knopf art="haupt" type="submit" disabled={laeuft || !frage.trim()}>Fragen</Knopf>
           </form>
           <div className="chips">
-            {CHIPS.map(([name, f]) => <button key={name} type="button" className="pille" disabled={laeuft} onClick={() => (f ? fragen(f) : (setFrage('Notiere: '), eingabe.current?.focus()))}>{name}</button>)}
+            {CHIPS.map(([name, f, anfang]) => <button key={name} type="button" className="pille" disabled={laeuft} onClick={() => (f ? fragen(f) : (setFrage(anfang), eingabe.current?.focus()))}>{name}</button>)}
           </div>
         </div>
       </section>

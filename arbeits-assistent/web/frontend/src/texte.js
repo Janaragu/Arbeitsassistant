@@ -73,7 +73,7 @@ export const mailTitelText = (a) => `Mail von ${absenderName(a.absender || a.auf
 
 export function geld(x, w = '') {
   if (x === null || x === undefined) return '–'
-  return `${w ? `${w} ` : ''}${x.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return `${w ? `${w} ` : ''}${x.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
 }
 export const prozent = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)} %`
 

@@ -7,21 +7,24 @@ import datetime as dt
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Form, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 import aufgaben_bilder
 import assistent
 import chat
+import gedaechtnis
 import hintergrund
 import ki
 import lernen
 import mail_quelle
 import pendenzen
 import zustaendigkeit
-from web.gemeinsam import (AUFTRAEGE, DATEIEN, DOWNLOADS, PPTX, XLSX, datei_antwort, download_merken, fehler,
+from web.gemeinsam import (AUFTRAEGE, DATEIEN, DOWNLOADS, PPTX, XLSX, auftrag_starten, datei_antwort, download_merken, fehler,
                            im_outlook_thread, outlook, sauber)
 
 router = APIRouter(prefix="/api")
@@ -292,6 +295,13 @@ def aufgaben_export(format: str = "json", quellen: str = ""):
     return datei_antwort(pendenzen.export_json(liste), "aufgaben.json", "application/json")
 
 
+def _trends_neu():
+    """Andere Zuständigkeiten: gespeicherte Trend-Meldungen im Hintergrund neu zuteilen."""
+    import trends
+    if trends.DB.exists():
+        threading.Thread(target=trends.neu_einordnen, name="trends-einordnen", daemon=True).start()
+
+
 @router.get("/pms")
 def pms():
     return pendenzen.pms()
@@ -300,6 +310,7 @@ def pms():
 @router.post("/pms")
 def pms_setzen(liste: list = Body(...)):
     pendenzen.pms_setzen([{"name": p.get("name", ""), "kurz": p.get("kurz", [])} for p in liste])
+    _trends_neu()
     return pendenzen.pms()
 
 
@@ -315,26 +326,30 @@ def zustaendigkeiten():
 
 @router.post("/zustaendigkeiten/pruefen")
 async def zustaendigkeiten_pruefen(datei: UploadFile = File(...)):
-    inhalt = await datei.read()
-    try:
-        gelesen = zustaendigkeit.lesen(inhalt, datei.filename)
-    except Exception as f:  # noqa: BLE001
-        fehler(f"Liste nicht lesbar: {f}")
-    token = DATEIEN.neu({"zust": gelesen})
-    unbekannt = zustaendigkeit.unbekannte_kuerzel(gelesen["zeilen"]) if not gelesen["fehlende_spalten"] else []
-    return sauber({"token": token, "zeilen": len(gelesen["zeilen"]), "fehlende_spalten": gelesen["fehlende_spalten"],
-                   "erkannte_spalten": list(gelesen["erkannte_spalten"].values()), "unbekannt": unbekannt})
+    """Liest die Liste (Excel, CSV oder PDF) im Hintergrund und zeigt, was darin steht – gespeichert wird erst mit «übernehmen»."""
+    inhalt, name = await datei.read(), datei.filename or ""
+
+    def lauf(auftrag):
+        gelesen = zustaendigkeit.lesen(inhalt, name, lambda i, n: auftrag.melden(0.9 * i / max(1, n), f"Seite {i + 1} von {n}"))
+        zeilen, token = gelesen["zeilen"], DATEIEN.neu({"zust": gelesen})
+        ok = not gelesen["fehlende_spalten"]
+        return {"token": token, "zeilen": len(zeilen), "fehlende_spalten": gelesen["fehlende_spalten"], "hinweis": gelesen["hinweis"],
+                "erkannte_spalten": list(gelesen["erkannte_spalten"].values()), "unbekannt": zustaendigkeit.unbekannte_kuerzel(zeilen) if ok else {},
+                "artikel": sum(z.get("artikel") or 0 for z in zeilen)}
+    return auftrag_starten(lauf).json()
 
 
 @router.post("/zustaendigkeiten/uebernehmen")
 def zustaendigkeiten_uebernehmen(d: dict = Body(...)):
     zustaendigkeit.speichern(DATEIEN.get(d["token"])["zust"]["zeilen"])
+    _trends_neu()
     return {"ok": True}
 
 
 @router.post("/zustaendigkeiten/kuerzel")
 def kuerzel_zuordnen(d: dict = Body(...)):
     zustaendigkeit.kuerzel_zuordnen(d["kuerzel"], d["pm"])
+    _trends_neu()
     return {"ok": True}
 
 
@@ -347,6 +362,7 @@ def zustaendigkeit_test(text: str):
 @router.delete("/zustaendigkeiten")
 def zustaendigkeiten_loeschen():
     zustaendigkeit.loeschen()
+    _trends_neu()
     return {"ok": True}
 
 
@@ -404,6 +420,49 @@ def gelerntes_zuruecksetzen():
     return {"ok": True}
 
 
+@router.get("/gedaechtnis")
+def gedaechtnis_liste():
+    return sauber({"notizen": gedaechtnis.alle("notiz"), "lieferanten": gedaechtnis.alle("lieferant"), "felder": gedaechtnis.ANGABEN})
+
+
+@router.post("/gedaechtnis")
+def gedaechtnis_neu(d: dict = Body(...)):
+    if d.get("feld"):
+        if not (d.get("name") or "").strip() or not (d.get("text") or "").strip():
+            fehler("Bitte Lieferant und Wert ausfüllen.")
+        gedaechtnis.angabe_setzen(d["name"], d["feld"], d["text"], d.get("zusatz") or "")
+        return {"ok": True}
+    if gedaechtnis.GEHEIM.search(d.get("text") or ""):
+        fehler(gedaechtnis.GEHEIM_TEXT)
+    e = gedaechtnis.merken(d.get("text") or "", d.get("immer"))
+    if not e:
+        fehler("Bitte einen Satz eingeben.")
+    return sauber(e)
+
+
+@router.post("/gedaechtnis/loeschen")
+def gedaechtnis_loeschen(d: dict = Body(...)):
+    if d.get("alles"):
+        return sauber({"geloescht": gedaechtnis.vergessen([e["id"] for e in gedaechtnis.alle()])})
+    return sauber({"geloescht": gedaechtnis.vergessen(d.get("ids") or [])})
+
+
+@router.post("/gedaechtnis/wiederherstellen")
+def gedaechtnis_wiederherstellen(d: dict = Body(...)):
+    gedaechtnis.wiederherstellen(d.get("eintraege") or [])
+    return {"ok": True}
+
+
+@router.post("/gedaechtnis/{eintrag_id}")
+def gedaechtnis_aendern(eintrag_id: int, d: dict = Body(...)):
+    if gedaechtnis.GEHEIM.search(d.get("text") or ""):
+        fehler(gedaechtnis.GEHEIM_TEXT)
+    e = gedaechtnis.aendern(eintrag_id, d.get("text"), d.get("immer"))
+    if not e:
+        fehler("Bitte einen Text eingeben.")
+    return sauber(e)
+
+
 @router.post("/einstellung")
 def einstellung(d: dict = Body(...)):
     if d.get("schluessel") not in EINSTELLUNGEN_ERLAUBT:
@@ -448,6 +507,9 @@ def vorlagen():
     return [p.name for p in sorted(VORLAGEN.glob("*.pptx"))] if VORLAGEN.exists() else []
 
 
+# In der neuen Oberfläche nimmt «Artikel eröffnen» auch Preislisten
+SCHRITTE = {**assistent.SCHRITTE, "artikel": [("pdf", "Schick mir die **Preisliste** oder das **Datenblatt** (PDF, Excel oder CSV).",
+                                               ["pdf", "xlsx", "xlsm", "csv"])]}
 SEITEN = {"praesentation": "/praesentation", "vergleich": "/vergleich", "preisliste": "/preisliste", "artikel": "/artikel"}
 HILFE = ("Das kannst du mich fragen oder mir auftragen:\n\n"
          "- **Aufgaben:** «Was ist heute dringend?», «Was ist für Ben offen?»\n"
@@ -456,6 +518,7 @@ HILFE = ("Das kannst du mich fragen oder mir auftragen:\n\n"
          "- **Mails:** «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina», danach «Fasse Nr. 2 zusammen» oder "
          "«Antwort auf Nr. 1 entwerfen»\n"
          "- **Dokumente:** «Welche Konditionen hat Lumina laut Vertrag?»\n"
+         "- **Gedächtnis:** «Merk dir, Lumina gibt 2 % Skonto», «Was weisst du über Lumina?», «Vergiss das mit Lumina»\n"
          "- **Werkzeuge:** «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen», «Erstelle eine PowerPoint»\n"
          "- **Trends:** «Was gibt es Neues bei den Trends?»")
 
@@ -468,15 +531,22 @@ def assistent_frage(d: dict = Body(...)):
     im_chat = d.get("ort") == "chat"             # rechts am Rand: dort werden keine Dateien angenommen
     if re.match(r"(hilfe|was kannst du|was kann ich|was kann man)\b", frage, re.IGNORECASE):
         return {"text": HILFE}
+    g = gedaechtnis.gespraech(frage, pendenzen.aufgabe_verstehen)      # «Merk dir …», «Was weisst du über …?», «Vergiss …»
+    if g:
+        return g
+    if re.search(r"\?\s*$|^(was|wer|wie|wann|wo|welche\w*|wieviel)\b", frage, re.IGNORECASE) and not re.search(assistent.MAILFRAGE, frage.lower()):
+        notiz = chat.gemerkt(frage, 0.85)        # fast die ganze Frage steht im Gedächtnis: das ist die Antwort
+        if notiz:
+            return {"text": notiz}
     key = assistent.erkennen(frage)
-    if key in assistent.SCHRITTE:
+    if key in SCHRITTE:
         w = assistent.WERKZEUGE[key]
         if im_chat:
             return {"text": f"Das geht am besten auf der Seite **{w['name']}**. Dort ziehst du die Dateien einfach auf die Fläche.",
                     "seite": {"pfad": SEITEN[key], "name": w["name"]}}
-        return {"text": f"Gern, ich helfe dir: **{w['name']}**. " + assistent.SCHRITTE[key][0][1],
+        return {"text": f"Gern, ich helfe dir: **{w['name']}**. " + SCHRITTE[key][0][1],
                 "werkzeug": {"key": key, "name": w["name"],
-                             "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in assistent.SCHRITTE[key]]}}
+                             "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in SCHRITTE[key]]}}
     if key == "trends":
         import trends
         return {"text": trends.kurzfassung()}
@@ -513,6 +583,34 @@ async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: s
     elif vorlage_merken and daten.get("vorlage"):
         VORLAGEN.mkdir(exist_ok=True)
         (VORLAGEN / Path(daten["vorlage"][0]).name).write_bytes(daten["vorlage"][1])
+    if werkzeug not in SCHRITTE:
+        fehler("Das Werkzeug kenne ich noch nicht.")
+    if any(k not in daten for k, _, _ in SCHRITTE[werkzeug] if k != "vorlage"):
+        fehler("Es fehlt noch eine Datei.")
+    return sauber(await run_in_threadpool(_werkzeug_ausfuehren, werkzeug, daten))     # lange PDFs blockieren so nicht den Rest
+
+
+def _artikel_im_gespraech(r_werkzeuge, name, inhalt):
+    """«Artikel eröffnen» auf der Startseite: Preisliste oder Datenblatt erkennen und zur Seite weitergeben."""
+    pdf = name.lower().endswith(".pdf")
+    liste = r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(name, inhalt))
+    if liste["mit_preis"] or (liste["anzahl"] and not pdf):
+        return {"text": f"Ich habe **{liste['anzahl']} Artikel** gelesen. Klick auf «Artikel eröffnen»: Dort ergänzt du Vorlage-Artikel "
+                        "und Kreditorennummer, dann ist die Excel für Navision bereit.", "liste": liste["liste"], "nur_artikel": True}
+    if not pdf:
+        return liste
+    blatt = r_werkzeuge.datenblatt_ablegen(name, inhalt)
+    zeilen = assistent.artikel_daten(inhalt)
+    if not zeilen:
+        return {"text": "Im Datenblatt habe ich keine technischen Daten gefunden. Auf der Seite kannst du die Angaben selbst eintragen.",
+                "blaetter": [blatt]}
+    tabelle_md = "\n".join(f"| {f} | {str(v).replace('|', '/')} |" for f, v, _ in zeilen)
+    return {"text": f"Diese Daten habe ich im Datenblatt gefunden:\n\n| Merkmal | Wert |\n|---|---|\n{tabelle_md}"
+                    "\n\nMit «Artikel eröffnen» geht es weiter zur Excel für Navision.", "blaetter": [blatt]}
+
+
+def _werkzeug_ausfuehren(werkzeug, daten):
+    from web import r_werkzeuge          # erst hier: r_werkzeuge braucht seinerseits r_start
     try:
         if werkzeug == "praesentation":
             vorlage = daten.get("vorlage")
@@ -527,13 +625,7 @@ async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: s
             name = Path(daten["excel"][0]).stem + ".pptx"
             return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}}
         if werkzeug == "preisliste":
-            excel, n, hinweise, waehrung, lesehinweis = assistent.preisliste(*daten["pdf"])
-            text = (f"Fertig: **{n} Artikel** gelesen ({waehrung})"
-                    + (f", **{hinweise}** davon bitte kurz prüfen (in der Excel gelb)." if hinweise else ".")
-                    + (f"\n\n⚠️ {lesehinweis}" if lesehinweis else "")
-                    + "\n\nMit Spalten-Prüfung und KI geht es genauer auf der Seite «Preisliste umwandeln».")
-            name = Path(daten["pdf"][0]).stem + "_bereinigt.xlsx"
-            return {"text": text, "download": {"token": download_merken(excel, name, XLSX), "name": name}}
+            return r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(*daten["pdf"]))
         if werkzeug == "vergleich":
             excel, k = assistent.vergleichen(*daten["alt"], *daten["neu"])
             text = (f"Fertig: **{k.get('gefunden', 0)}** Artikel verglichen – **{k.get('erhoehungen', 0)}** teurer, "
@@ -541,18 +633,9 @@ async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: s
                     f"**{k.get('weggefallen', 0)}** weggefallen.")
             return {"text": text, "download": {"token": download_merken(excel, "Preisvergleich.xlsx", XLSX),
                                                "name": "Preisvergleich.xlsx"}}
-        if werkzeug == "artikel":
-            zeilen = assistent.artikel_daten(daten["pdf"][1])
-            if not zeilen:
-                return {"text": "Im Datenblatt habe ich keine technischen Daten gefunden."}
-            tabelle_md = "\n".join(f"| {f} | {str(v).replace('|', '/')} |" for f, v, _ in zeilen)
-            return {"text": f"Diese Daten habe ich im Datenblatt gefunden:\n\n| Merkmal | Wert |\n|---|---|\n{tabelle_md}"
-                            "\n\nFür die Eröffnungs-Excel mit eurer Vorlage öffne die Seite «Artikel eröffnen»."}
-    except KeyError as f:
-        fehler(f"Es fehlt noch eine Datei ({f}).")
+        return _artikel_im_gespraech(r_werkzeuge, *daten["pdf"])
     except Exception as f:  # noqa: BLE001 – im Gespräch verständlich melden
         return {"text": f"Das hat nicht geklappt: {f}"}
-    fehler("Das Werkzeug kenne ich noch nicht.")
 
 
 # -----------------------------------------------------------------------------

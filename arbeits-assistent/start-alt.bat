@@ -13,6 +13,13 @@ if not errorlevel 1 (
 set "PY=python"
 if exist "..\.venv\Scripts\python.exe" set "PY=..\.venv\Scripts\python.exe"
 if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+REM Ist das Paket zum PDF-Lesen zu alt? Dann einmal aktualisieren.
+"%PY%" -c "from importlib.metadata import version as v; assert tuple(int(x) for x in v('pdfplumber').split('.')[:3]) >= (0, 11, 3)" 2>nul
+if errorlevel 1 (
+  echo Einmalig: Pakete werden aktualisiert ...
+  "%PY%" -m pip install -r requirements.txt
+)
+
 echo Arbeits-Assistent laeuft. Dieses Fenster offen lassen - schliessen beendet das Tool.
 "%PY%" -m streamlit run app.py
 if errorlevel 1 (

@@ -37,7 +37,7 @@ WERKZEUGE = {
 }
 # Reihenfolge wichtig: «Preislisten vergleichen» vor «Preisliste», «Artikel aus Datenblatt» vor allem anderen
 REIHENFOLGE = ("aufgabe_neu", "kalender", "vergleich", "praesentation", "artikel", "preisliste", "trends", "aufgaben")
-AUFGABEN_MUSTER = r"dringend|was steht an|aufgabe|\boffen\b|zu tun|erledigen|fällig|faellig|frist|überfällig"
+AUFGABEN_MUSTER = r"dringend|was steht an|aufgabe|\boffen\b|zu tun|erledigen|fällig|faellig|\bfrist|überfällig"
 
 SCHRITTE = {
     "praesentation": [("excel", "Schick mir die **Excel-Datei** mit den Zahlen.", ["xlsx", "xlsm", "csv"]),
@@ -309,7 +309,7 @@ def preisliste_lesen(name, inhalt):
     if roh.empty:
         raise ValueError("In der Datei wurde keine Tabelle erkannt. Öffne sie auf der Seite «Preisliste "
                          "umwandeln» – dort kann die KI den Text lesen.")
-    zuordnung = kern.zuordnung_regeln(list(roh.columns))
+    zuordnung = kern.zuordnung_schnell(roh)
     waehrung = kern.waehrung_erkennen(info.get("text") or [" ".join(map(str, roh.columns))]) or "CHF"
     artikel, ausgelassen = kern.umwandeln(roh, zuordnung, waehrung)
     artikel.attrs["lesehinweis"] = info.get("hinweis")       # z.B. «im PDF stehen 24 Preise, erkannt 3»

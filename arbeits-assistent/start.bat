@@ -14,8 +14,8 @@ set "PY=python"
 if exist "..\.venv\Scripts\python.exe" set "PY=..\.venv\Scripts\python.exe"
 if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
 
-REM Fehlen die Pakete fuer die Website? Dann einmal nachinstallieren.
-"%PY%" -c "import fastapi, uvicorn, multipart, PIL, winrt.windows.media.ocr" 2>nul
+REM Fehlen Pakete oder ist das zum PDF-Lesen zu alt? Dann einmal nachinstallieren.
+"%PY%" -c "import fastapi, uvicorn, multipart, PIL, winrt.windows.media.ocr; from importlib.metadata import version as v; assert tuple(int(x) for x in v('pdfplumber').split('.')[:3]) >= (0, 11, 3)" 2>nul
 if errorlevel 1 (
   echo Einmalig: fehlende Pakete werden installiert ...
   "%PY%" -m pip install -r requirements.txt

@@ -11,6 +11,7 @@ Gespeichert wird nur, wenn man den Anhang ausdrücklich zu «Dokumente fragen» 
 """
 
 import io
+import re
 import tempfile
 from pathlib import Path
 
@@ -29,6 +30,8 @@ SCHEMA = {"type": "object", "properties": {
     "zusammenfassung": {"type": "string"},
     "wichtig": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
     "required": ["art", "zusammenfassung", "wichtig"]}
+
+DATENBLATT = r"datenbl(a|ä)tt|data.?sheet|produktblatt|technische daten|technical data|spec(ification)?.?sheet"
 
 
 def lesbar(name):
@@ -95,6 +98,8 @@ def analysieren(name, inhalt, mit_ki=True, betreff=""):
     erg["preisliste"] = _preisliste(name, inhalt)
     if erg["preisliste"]:
         erg["art"] = "Preisliste"
+    elif name.lower().endswith(".pdf") and (re.search(DATENBLATT, Path(name).stem, re.I) or re.search(DATENBLATT, text[:600], re.I)):
+        erg["art"] = "Datenblatt"
 
     if mit_ki:
         auszug = text[:3500]

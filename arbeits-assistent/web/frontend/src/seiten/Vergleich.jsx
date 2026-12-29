@@ -1,31 +1,33 @@
 // Preislisten vergleichen: alte und neue Liste (PDF, Excel, CSV) -> teurer, günstiger, neu, weggefallen, zu ändern
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, CheckSquare, Download, FileDiff, MinusCircle, Pencil, PlusCircle, Tag } from 'lucide-react'
-import { beispielDatei, herunterladen, hochladen, post } from '../api'
+import { useNavigate } from 'react-router-dom'
+import { ArrowDownRight, ArrowUpRight, CheckSquare, Download, FileDiff, MinusCircle, Package, Pencil, PlusCircle, Tag } from 'lucide-react'
+import { beispielDatei, herunterladen, listeLesen, post } from '../api'
 import {
-  Ablage, Auswahl, DateiZeile, Feld, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Regler, Reiter, Schritte, Segmente,
+  Ablage, Auswahl, DateiZeile, Feld, Fortschritt, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Regler, Reiter, Schritte, Segmente,
   Tabelle, useAktion, useBleibt,
 } from '../ui'
 import Zuordnung from '../Zuordnung'
-import { LISTEN_TYPEN } from './Preisliste'
+import { LISTEN_TYPEN, LeereListe, artikelEroeffnen } from './Preisliste'
 import { geld, n, prozent } from '../texte'
 import { useThema } from '../anzeige'
 
 const LEER = { alt: null, neu: null }
 
-function Liste({ titel, datei, info, lesen, weg, beispiel }) {
+function Liste({ titel, datei, info, stand, lesen, weg, beispiel }) {
   return (
     <section className="stapel" style={{ gap: '.6rem', alignContent: 'start' }} aria-label={titel}>
       <h2 className="unter-titel" style={{ margin: 0 }}>{titel}</h2>
       {!datei ? <Ablage typen={LISTEN_TYPEN} onDateien={([f]) => lesen(f)} text={`${titel} hierher ziehen`} beispiel={beispiel} />
-        : <DateiZeile name={datei.name} laeuft={!info} info={info ? n(info.zeilen, 'Zeile', 'Zeilen') : 'wird gelesen …'} entfernen={weg} entfernenText="Andere Datei" />}
-      {info?.leer && <Hinweis art="fehler">In «{datei?.name}» habe ich keine Tabelle erkannt.</Hinweis>}
+        : <DateiZeile name={datei.name} laeuft={!info} info={info ? `${n(info.artikel ?? info.zeilen, 'Artikel', 'Artikel')} auf ${n(info.seiten, 'Seite', 'Seiten')}` : ''} entfernen={weg} entfernenText="Andere Datei" />}
+      {datei && !info && <Fortschritt stand={stand} text="Wird gelesen" />}
+      {info?.leer && <LeereListe info={{ ...info, ki_bereit: false }} />}
       {info && !info.leer && info.hinweis && <Hinweis art="warnung">{info.hinweis}</Hinweis>}
     </section>
   )
 }
 
-const differenz = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? '+' : '−'}{Math.abs(x).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>)
+const differenz = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? '+' : '−'}{Math.abs(x).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>)
 const differenzProzent = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? <ArrowUpRight size={16} style={{ verticalAlign: '-.15em' }} aria-label="teurer" /> : <ArrowDownRight size={16} style={{ verticalAlign: '-.15em' }} aria-label="günstiger" />} {prozent(x).replace('-', '−')}</span>)
 
 function Extrem({ titel, x, w, art }) {
@@ -35,7 +37,9 @@ function Extrem({ titel, x, w, art }) {
 
 export default function Vergleich() {
   const { farbe } = useThema()
+  const navigate = useNavigate()
   const [dateien, setDateien] = useBleibt('vergleich-dateien', LEER)
+  const [stand, setStand] = useState(LEER)
   const [infos, setInfos] = useBleibt('vergleich-infos', LEER)
   const [auswahl, setAuswahl] = useBleibt('vergleich-auswahl', LEER)
   const [erg, setErg] = useBleibt('vergleich-erg', null)
@@ -72,7 +76,8 @@ export default function Vergleich() {
 
   const lesen = async (art, f) => {
     setGeladen(false); setDateien((d) => ({ ...d, [art]: { name: f.name } }))
-    const r = await los(() => hochladen('/tabelle/lesen', { datei: f }))
+    const r = await los(() => listeLesen(f, (a) => setStand((d) => ({ ...d, [art]: a }))))
+    setStand((d) => ({ ...d, [art]: null }))
     if (r) setInfos((d) => ({ ...d, [art]: r })); else setDateien((d) => ({ ...d, [art]: null }))
   }
   const weg = (art) => { for (const s of [setDateien, setInfos, setAuswahl]) s((d) => ({ ...d, [art]: null })); setGeladen(false) }
@@ -89,8 +94,8 @@ export default function Vergleich() {
       <Schritte aktiv={schritt} erledigt={geladen ? 3 : schritt} namen={['Listen wählen', 'Prüfen', 'Herunterladen']} />
       <div className="stapel">
         <div className="raster raster-2">
-          <Liste titel="Alte Preisliste" datei={dateien.alt} info={infos.alt} lesen={(f) => lesen('alt', f)} weg={() => weg('alt')} beispiel={!dateien.neu ? beispiel : undefined} />
-          <Liste titel="Neue Preisliste" datei={dateien.neu} info={infos.neu} lesen={(f) => lesen('neu', f)} weg={() => weg('neu')} />
+          <Liste titel="Alte Preisliste" datei={dateien.alt} info={infos.alt} stand={stand.alt} lesen={(f) => lesen('alt', f)} weg={() => weg('alt')} beispiel={!dateien.neu ? beispiel : undefined} />
+          <Liste titel="Neue Preisliste" datei={dateien.neu} info={infos.neu} stand={stand.neu} lesen={(f) => lesen('neu', f)} weg={() => weg('neu')} />
         </div>
         {bereit && !erg && <Laedt text="Die Listen werden verglichen …" />}
         {erg?.fehler && <Hinweis art="fehler">{erg.fehler}</Hinweis>}
@@ -119,7 +124,8 @@ export default function Vergleich() {
                   <Tabelle name="Preisänderungen" daten={preise} spalten={['Artikelnummer', 'Bezeichnung', ...(feld === 'alle' ? ['Preisfeld'] : []), 'Alt', 'Neu', 'Differenz', 'Differenz %']} zellen={{ Differenz: differenz, 'Differenz %': differenzProzent }} leer="Mit diesem Filter gibt es keine Änderung." />
                 </div>
               )}
-              {reiter === 'neu' && <Tabelle key="neu" name="Neue Artikel" daten={erg.neu} spalten={['Artikelnummer', 'EAN', 'Bezeichnung', 'Einkaufspreis', 'UVP']} formate={preisSpalten} leer="Keine neuen Artikel." />}
+              {reiter === 'neu' && <Tabelle key="neu" name="Neue Artikel" daten={erg.neu} spalten={['Artikelnummer', 'EAN', 'Bezeichnung', 'Einkaufspreis', 'UVP']} formate={preisSpalten} leer="Keine neuen Artikel."
+                rechts={k.neu > 0 && <Knopf icon={Package} onClick={() => artikelEroeffnen(navigate, infos.neu, auswahl.neu, erg.neu_zeilen)}>{k.neu === 1 ? 'Diesen Artikel eröffnen' : `Diese ${k.neu} Artikel eröffnen`}</Knopf>} />}
               {reiter === 'weg' && <Tabelle key="weg" name="Weggefallene Artikel" daten={erg.weggefallen} spalten={['Artikelnummer', 'EAN', 'Bezeichnung', 'Einkaufspreis', 'UVP']} formate={preisSpalten} leer="Es ist kein Artikel weggefallen." />}
               {reiter === 'daten' && <Tabelle key="daten" name="Andere Angaben" daten={erg.daten} spalten={['Artikelnummer', 'Bezeichnung', 'Feld', 'Alt', 'Neu']} leer="Bezeichnung, Einheit und EAN sind überall gleich." />}
               {reiter === 'aendern' && <><p className="leise" style={{ margin: '0 0 .9rem' }}>Das muss im System angepasst werden – gleiches Blatt wie in der Excel.</p><Tabelle key="aendern" name="Zu ändern" daten={erg.zu_aendern} leer="Es gibt nichts anzupassen." /></>}

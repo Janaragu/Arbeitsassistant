@@ -1,6 +1,7 @@
 """
-web/r_werkzeuge.py – Werkzeuge: Preisliste umwandeln, Preislisten vergleichen, Artikel eröffnen,
-Präsentation erstellen. Hochgeladene Dateien bleiben im Arbeitsspeicher (web.gemeinsam.DATEIEN).
+web/r_werkzeuge.py – Werkzeuge: Preisliste umwandeln (Excel und CSV fürs ImportTool), Preislisten vergleichen,
+Produktdaten aus Datenblättern, Präsentation erstellen. Die Excel für Navision steht in r_navision.py.
+Hochgeladene Dateien bleiben im Arbeitsspeicher (web.gemeinsam.DATEIEN).
 """
 
 import hashlib
@@ -14,6 +15,8 @@ from fastapi import APIRouter, Body, File, Form, UploadFile
 
 import artikel
 import assistent
+import gedaechtnis
+import importtool
 import jahresgespraech_generator as jg
 import kern
 import ki
@@ -27,7 +30,7 @@ router = APIRouter(prefix="/api")
 ORDNER = Path(__file__).resolve().parent.parent
 VORLAGEN = ORDNER / "vorlagen"
 MUSTER = VORLAGEN / jg.MUSTER_STANDARD
-WICHTIG = ["Pos", "Artikelnummer", "E-Nr", "EAN", "Bezeichnung", "Einkaufspreis", "Hinweis"]
+WICHTIG = ["Pos", "Artikelnummer", "Herstellernummer", "E-Nr", "EAN", "Bezeichnung", "Einkaufspreis", "Hinweis"]
 BILDFELDER = {"Logo": "Logo Lieferant", "LG_Bild_Wert": "Lagerwert & -reichweite", "LG_Bild_Mover": "Slow- & Nonmover",
               "WEP_Bild": "WEP-Auswertung", "MK_Bild": "Marketing-Bild"}
 
@@ -39,22 +42,29 @@ def _formate():
 # -----------------------------------------------------------------------------
 #  Tabellen lesen (PDF oder Excel) und Spaltenzuordnung
 # -----------------------------------------------------------------------------
+def liste_ablegen(name, inhalt, melden=None):
+    """Preisliste lesen und im Arbeitsspeicher ablegen. Rückgabe: Angaben für die Seiten «Preisliste» und «Artikel»."""
+    roh, info = kern.datei_lesen(name, inhalt, melden)          # wirft bei Problemen einen verständlichen Satz
+    info = dict(info)
+    datei_id = DATEIEN.neu({"name": name, "inhalt": inhalt, "roh": roh, "info": info, "textmodus": False,
+                            "md5": hashlib.md5(inhalt).hexdigest()})
+    return {"id": datei_id, "name": name, "seiten": info.get("seiten", 1), "zeilen": len(roh), "artikel": info.get("artikelzeilen"),
+            "leer": roh.empty, "hat_text": any(t.strip() for t in info.get("text", [])), "roh": tabelle(roh, 200),
+            "ki_bereit": _ki_bereit(), "hinweis": info.get("hinweis"), "preiszeilen": info.get("preiszeilen"),
+            "seiten_info": info.get("seiten_info") or [], "nebeneinander": info.get("nebeneinander", 1),
+            "bildseiten": len(info.get("bildseiten") or []), "ocr_seiten": len(info.get("ocr_seiten") or []),
+            "ocr_fehler": info.get("ocr_fehler"), "methode": info.get("methode")}
+
+
+def liste_auftrag(name, inhalt):
+    """Liest im Hintergrund (lange PDFs brauchen einige Sekunden) und meldet den Fortschritt Seite für Seite."""
+    return auftrag_starten(lambda auftrag: liste_ablegen(
+        name, inhalt, lambda i, n: auftrag.melden(0.9 * i / max(1, n), f"Seite {i + 1} von {n}"))).json()
+
+
 @router.post("/tabelle/lesen")
 async def tabelle_lesen(datei: UploadFile = File(...)):
-    inhalt = await datei.read()
-    name = datei.filename or "datei"
-    try:
-        roh, info = kern.tabellen_lesen(inhalt) if name.lower().endswith(".pdf") else kern.datei_lesen(name, inhalt)
-    except Exception as f:  # noqa: BLE001
-        fehler(f"Die Datei kann nicht gelesen werden: {f}")
-    info = dict(info)
-    eintrag = {"name": name, "inhalt": inhalt, "roh": roh, "info": info, "textmodus": False,
-               "md5": hashlib.md5(inhalt).hexdigest()}
-    datei_id = DATEIEN.neu(eintrag)
-    return sauber({"id": datei_id, "name": name, "seiten": info.get("seiten", 1), "zeilen": len(roh),
-                   "leer": roh.empty, "hat_text": any(t.strip() for t in info.get("text", [])),
-                   "roh": tabelle(roh, 200), "ki_bereit": _ki_bereit(), "hinweis": info.get("hinweis"),
-                   "preiszeilen": info.get("preiszeilen")})
+    return liste_auftrag(datei.filename or "datei", await datei.read())
 
 
 def _ki_bereit():
@@ -68,9 +78,10 @@ def tabelle_text_ki(datei_id: str):
 
     def lauf(auftrag):
         roh, info = kern.artikel_aus_text_ki(e["info"]["text"],
-                                             lambda i, n: auftrag.melden(i / n, f"Seite {i + 1} von {n} …"))
+                                             lambda i, n, anteil: auftrag.melden(anteil, f"Seite {i + 1} von {n} …"))
         e.update(roh=roh, textmodus=True, ki_info=info)
         e.pop("vorschlag", None)
+        e.pop("umgewandelt", None)
         return {"zeilen": len(roh), "roh": tabelle(roh, 200)}
     return auftrag_starten(lauf).json()
 
@@ -111,8 +122,23 @@ def zuordnung(datei_id: str):
 
 
 def _umwandeln(e, d):
+    """Bereinigte Artikel zu einer Datei und Spaltenzuordnung (gemerkt, bis sich die Zuordnung ändert)."""
     zuo = {z: (d["zuordnung"].get(z) or None) for z in kern.ZIELSPALTEN}
-    return kern.umwandeln(e["roh"], zuo, d.get("waehrung") or "CHF")
+    waehrung = d.get("waehrung") or "CHF"
+    schluessel = json.dumps([zuo, waehrung], ensure_ascii=False, sort_keys=True)
+    if e.get("umgewandelt", (None,))[0] != schluessel:
+        e["umgewandelt"] = (schluessel, *kern.umwandeln(e["roh"], zuo, waehrung))
+    return e["umgewandelt"][1].copy(), e["umgewandelt"][2].copy()
+
+
+def nummer_vorschlag(e, d, artikel_df):
+    """Von wem ist die Artikelnummer der Liste? Gemerkt pro Lieferant; sonst «Lieferant» nur, wenn die Überschrift danach
+    aussieht UND die Liste mehrere Marken enthält (Grosshändler)."""
+    gemerkt = gedaechtnis.angabe(d.get("lieferant") or "", gedaechtnis.NUMMER)
+    if gemerkt in (importtool.HERSTELLER, importtool.HAENDLER):
+        return gemerkt
+    marken = artikel_df["Hersteller"].replace("", None).nunique() if "Hersteller" in artikel_df else 0
+    return importtool.HAENDLER if marken > 1 and kern.nummer_art(d["zuordnung"].get("Artikelnummer")) == "Lieferant" else importtool.HERSTELLER
 
 
 def _profil_lernen(e, d):
@@ -147,7 +173,75 @@ def ergebnis(datei_id: str, d: dict = Body(...)):
     return sauber({"artikel": tabelle(artikel_df[spalten]), "wichtig": [c for c in WICHTIG if c in artikel_df.columns],
                    "ausgelassen": tabelle(ausgelassen), "mit_hinweis": int(len(mit_hinweis)),
                    "hinweis_arten": [[k, int(v)] for k, v in dict(arten).items()], "schnitt": schnitt,
-                   "waehrung": waehrung, "formate": _formate()})
+                   "waehrung": waehrung, "formate": _formate(), "importtool": _importtool(e, d, artikel_df)})
+
+
+def _importtool(e, d, artikel_df):
+    """Vorschau auf die CSV fürs ImportTool."""
+    zwei = bool(d["zuordnung"].get("Herstellernummer")) and bool(d["zuordnung"].get("Artikelnummer"))
+    art = d.get("nummer_art") or nummer_vorschlag(e, d, artikel_df)
+    spalten, fertig, weg, hinweise = importtool.zeilen(artikel_df, art)
+    beispiel = next((importtool._text(x) for x in artikel_df.get("Artikelnummer", []) if importtool._text(x)), "")
+    return {"spalten": spalten, "zeilen": [[f[s] for s in spalten] for f in fertig[:50]], "anzahl": len(fertig), "ausgelassen": weg[:200],
+            "ausgelassen_anzahl": len(weg), "hinweise": hinweise, "nummer_art": art, "zwei_nummern": zwei, "beispiel": beispiel}
+
+
+KEINE_TABELLE = ("In der Datei habe ich keine Tabelle mit Artikeln erkannt. Klick auf «Genauer ansehen»: Dort siehst du, was ich "
+                 "gelesen habe, und kannst die Spalten wählen.")
+
+
+def liste_zusammenfassen(info):
+    """Für das Gespräch auf der Startseite: was gelesen wurde, mit der CSV fürs ImportTool und der sauberen Excel."""
+    if info["leer"]:
+        return {"text": KEINE_TABELLE, "liste": info, "anzahl": 0, "mit_preis": 0}
+    e, z = DATEIEN.get(info["id"]), zuordnung(info["id"])
+    d = {"zuordnung": z["zuordnung"], "waehrung": z["waehrung"], "lieferant": z["lieferant"]}
+    artikel_df, ausgelassen = _umwandeln(e, d)
+    it, stamm = _importtool(e, d, artikel_df), Path(e["name"]).stem
+    if not len(artikel_df):
+        return {"text": KEINE_TABELLE, "liste": info, "anzahl": 0, "mit_preis": 0}
+    pruefen = int((artikel_df["Hinweis"] != "").sum())
+    preis = artikel_df["Einkaufspreis"].notna() if "Einkaufspreis" in artikel_df else None
+    seiten = f" auf {info['seiten']} Seiten" if (info["seiten"] or 1) > 1 else ""
+    text = f"Fertig: **{len(artikel_df)} Artikel**{seiten} gelesen ({d['waehrung'] or 'CHF'})"
+    text += f", **{pruefen}** davon bitte kurz prüfen (in der Excel gelb)." if pruefen else "."
+    if info.get("hinweis"):
+        text += f"\n\n⚠️ {info['hinweis']}"
+    downloads = []
+    if it["anzahl"]:
+        name = f"{stamm}_ImportTool.csv"
+        spalten, fertig, _, _ = importtool.zeilen(artikel_df, it["nummer_art"])
+        downloads.append({"titel": "CSV für das ImportTool", "name": name,
+                          "token": download_merken(importtool.csv_datei(spalten, fertig), name, "text/csv; charset=utf-8")})
+        if it["ausgelassen_anzahl"]:
+            fehlt = it["ausgelassen_anzahl"]
+            text += (f"\n\nIn die CSV {'kommt' if it['anzahl'] == 1 else 'kommen'} {it['anzahl']} davon. "
+                     f"{'Einem' if fehlt == 1 else str(fehlt)} {'fehlt' if fehlt == 1 else 'fehlen'} Nummer oder Einkaufspreis.")
+        if not it["zwei_nummern"] and it["beispiel"]:
+            text += (f"\n\nIch nehme an, «{it['beispiel']}» ist die Nummer vom {it['nummer_art']}. "
+                     "Stimmt das nicht, klick auf «Genauer ansehen».")
+    else:
+        text += "\n\nFür die CSV fehlen Artikelnummer oder Einkaufspreis. Klick auf «Genauer ansehen» und wähle die Spalten."
+    name = f"{stamm}_bereinigt.xlsx"
+    downloads.append({"titel": "Saubere Excel", "name": name,
+                      "token": download_merken(kern.excel_erstellen(artikel_df, ausgelassen, e["roh"]), name, XLSX)})
+    return {"text": text, "downloads": downloads, "liste": info, "anzahl": len(artikel_df),
+            "mit_preis": int(preis.sum()) if preis is not None else 0}
+
+
+@router.post("/tabelle/{datei_id}/importtool")
+def importtool_csv(datei_id: str, d: dict = Body(...)):
+    e = DATEIEN.get(datei_id)
+    artikel_df, _ = _umwandeln(e, d)
+    art = d.get("nummer_art") or nummer_vorschlag(e, d, artikel_df)
+    if d.get("geaendert"):
+        _profil_lernen(e, d)
+    if d.get("nummer_art") and (d.get("lieferant") or "").strip():     # selbst gewählt: für das nächste Mal merken
+        gedaechtnis.angabe_setzen(d["lieferant"], gedaechtnis.NUMMER, art)
+    spalten, fertig, _, _ = importtool.zeilen(artikel_df, art)
+    if not fertig:
+        fehler("Es gibt keinen Artikel mit Nummer und Einkaufspreis.")
+    return datei_antwort(importtool.csv_datei(spalten, fertig), f"{Path(e['name']).stem}_ImportTool.csv", "text/csv; charset=utf-8")
 
 
 @router.post("/tabelle/{datei_id}/excel")
@@ -180,7 +274,7 @@ def vergleichen(d: dict = Body(...)):
     return sauber({"kennzahlen": k, "felder": felder, "waehrung": d["neu"].get("waehrung") or "CHF",
                    "preise": tabelle(erg["preise"].sort_values("Differenz %", ascending=False)),
                    "neu": tabelle(erg["neu"]), "weggefallen": tabelle(erg["weggefallen"]),
-                   "daten": tabelle(erg["daten"]), "zu_aendern": tabelle(erg["zu_aendern"])})
+                   "daten": tabelle(erg["daten"]), "zu_aendern": tabelle(erg["zu_aendern"]), "neu_zeilen": erg["neu_zeilen"]})
 
 
 @router.post("/vergleich/excel")
@@ -200,12 +294,17 @@ def vergleich_excel(d: dict = Body(...)):
 KI_ERGAENZT = {}           # Datenblatt-Name -> {feld: merkmal} (von der KI gefunden, diese Sitzung)
 
 
+def datenblatt_ablegen(name, inhalt):
+    try:
+        text = artikel.datenblatt_text(inhalt)
+    except Exception as f:  # noqa: BLE001 – kaputte oder geschützte Datei
+        fehler(str(kern.lesefehler(name, inhalt, f)))
+    return {"id": DATEIEN.neu({"name": name, "inhalt": inhalt, "text": text}), "name": name, "zeichen": len(text), "size": len(inhalt)}
+
+
 @router.post("/artikel/datenblatt")
 async def datenblatt(datei: UploadFile = File(...)):
-    inhalt = await datei.read()
-    text = artikel.datenblatt_text(inhalt)
-    datei_id = DATEIEN.neu({"name": datei.filename, "inhalt": inhalt, "text": text})
-    return {"id": datei_id, "name": datei.filename, "zeichen": len(text)}
+    return datenblatt_ablegen(datei.filename, await datei.read())
 
 
 @router.get("/artikel/zielformat")
@@ -345,7 +444,7 @@ def artikel_excel(d: dict = Body(...)):
     ziel = d.get("zielformat") or zielformat()
     zuo = {s: (ziel["zuordnung"].get(s) or None) for s in ziel["spalten"]}
     inhalt = artikel.excel_erstellen(liste, ziel["spalten"], zuo)
-    return datei_antwort(inhalt, "Artikeleroeffnung.xlsx", XLSX)
+    return datei_antwort(inhalt, "Produktdaten.xlsx", XLSX)
 
 
 # -----------------------------------------------------------------------------

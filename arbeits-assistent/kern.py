@@ -2,11 +2,12 @@
 kern.py – Logik des Preislisten-Assistenten (ohne Oberfläche)
 
 Ablauf:
-  1. tabellen_lesen()      PDF -> Rohtabelle (pdfplumber, ohne KI)
+  1. tabellen_lesen()      PDF -> Rohtabelle (pdf_tabelle.py, ohne KI, alle Seiten)
   2. zuordnung_*()         Welche PDF-Spalte gehört zu welcher Zielspalte?
-                           (lokales LLM über Ollama, sonst Stichwort-Regeln)
+                           (Stichwörter und Inhalt; lokales LLM über Ollama nur, wenn etwas Wichtiges fehlt)
   3. umwandeln()           Zielspalten füllen, Preise/EAN bereinigen, Zeilen prüfen
   4. excel_erstellen()     Saubere Excel mit Blättern «Artikel», «Ausgelassen», «Rohdaten»
+Danach: importtool.py (CSV für das ImportTool) und navision.py (Excel für das Artikelerfassungsjournal)
 
 Alles läuft lokal. Es werden keine Daten ins Internet geschickt.
 """
@@ -15,16 +16,16 @@ import io
 import json
 import re
 import unicodedata
+from functools import lru_cache
 
 import pandas as pd
-import pdfplumber
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 import excel_stil
-
 import ki
+import pdf_tabelle
 
 # -----------------------------------------------------------------------------
 #  Einstellungen – hier Zielspalten anpassen (Modelle und KI-Einstellungen: ki.py)
@@ -33,14 +34,19 @@ import ki
 # Zielspalte -> Beschreibung für das LLM (Reihenfolge = Spalten in der Excel)
 ZIELSPALTEN = {
     "Pos": "Positionsnummer in Angebot/Rechnung (Pos, Position)",
-    "Artikelnummer": "Artikel-/Bestellnummer des Lieferanten (z.B. Art.-Nr., Artikel-Nr, Ref., SKU). Nicht die E-Nr",
+    "Artikelnummer": "Artikel-/Bestellnummer in der Liste (z.B. Art.-Nr., Artikel-Nr, Ref., SKU). Nicht die E-Nr",
+    "Herstellernummer": "Artikelnummer des Herstellers (MPN, Hersteller-Nr.), wenn die Liste zusätzlich eine eigene "
+                        "Nummer des Lieferanten hat",
     "E-Nr": "Schweizer Elektro-Nummer (E-Nr, E-Nummer), meist 9 Ziffern wie 646 030 740",
     "EAN": "EAN/GTIN-Strichcode, 8 oder 13 Ziffern",
     "Bezeichnung": "Produktname bzw. Artikelbeschreibung",
     "Hersteller": "Marke oder Hersteller",
     "Warengruppe": "Warengruppe / Produktgruppe / Kategorie-Code (z.B. 14.20)",
     "Menge": "Bestellte bzw. angebotene Menge (Anzahl)",
-    "Einheit": "Mengen- oder Verpackungseinheit (Stk, Stück, m, VE, Pack)",
+    "Einheit": "Mengeneinheit als Wort (Stk, Stück, m, Pack)",
+    "Verpackungsmenge": "Stück pro Verpackung (VE, VPE, Verpackungseinheit) als Zahl, z.B. 10",
+    "Mindestmenge": "Mindestbestellmenge oder Staffelmenge (MOQ, Mindestmenge) als Zahl",
+    "Lagerbestand": "Bestand beim Lieferanten (Lager, Bestand, Stock) als Zahl",
     "Bruttopreis": "Listen-/Bruttopreis VOR Rabatt, oft pro Preiseinheit (z.B. pro 100 Stk). "
                    "Heisst oft nur «Preis», wenn daneben eine Rabatt-Spalte steht",
     "Preiseinheit": "Auf wie viele Einheiten sich der Preis bezieht (PE, Preiseinheit, z.B. 1 oder 100)",
@@ -51,10 +57,10 @@ ZIELSPALTEN = {
     "Nettobetrag": "Gesamtbetrag der Position nach Rabatt (Nettobetrag, Betrag, Total) = Menge × Nettopreis",
 }
 PREISSPALTEN = ("Bruttopreis", "Einkaufspreis", "UVP", "Nettobetrag")
-ZAHLSPALTEN = ("Menge", "Preiseinheit")
+ZAHLSPALTEN = ("Menge", "Preiseinheit", "Verpackungsmenge", "Mindestmenge", "Lagerbestand")
 PROZENTSPALTEN = ("Rabatt",)
-TEXTSPALTEN = ("Pos", "Artikelnummer", "E-Nr", "EAN", "Warengruppe")   # nie als Zahl (14.20 bleibt 14.20)
-ID_SPALTEN = ("Artikelnummer", "E-Nr", "EAN")
+TEXTSPALTEN = ("Pos", "Artikelnummer", "Herstellernummer", "E-Nr", "EAN", "Warengruppe")   # nie als Zahl (14.20 bleibt 14.20)
+ID_SPALTEN = ("Artikelnummer", "Herstellernummer", "E-Nr", "EAN")
 GRUNDSPALTEN = ("Artikelnummer", "EAN", "Bezeichnung", "Hersteller", "Einheit", "Einkaufspreis", "UVP")
 KEINE = "(keine)"
 WAEHRUNGEN = ("CHF", "EUR", "USD")
@@ -63,34 +69,97 @@ WAEHRUNGEN = ("CHF", "EUR", "USD")
 SUMMEN_MUSTER = re.compile(r"(?i)\b(übertrag|uebertrag|zwischensumme|summe|total|warenwert|mwst|mehrwertsteuer|"
                            r"rundung\w*|versandkosten|porto|seite \d+)\b")
 
-# Stichwörter für die Zuordnung ohne KI (kleingeschrieben, ohne Sonderzeichen)
+# Stichwörter für die Zuordnung ohne KI (kleingeschrieben, ohne Sonderzeichen; das Eindeutigste zuerst)
 STICHWOERTER = {
-    "Pos": ["pos", "position", "pos nr"],
-    "Artikelnummer": ["artikelnummer", "artikelnr", "artikel nr", "artnr", "art nr", "bestellnummer", "bestellnr",
-                      "best nr", "sku", "referenz", "ref", "lieferantennr", "materialnummer", "item no",
-                      "item number", "part number", "nr"],
-    "E-Nr": ["e nr", "enr", "e nummer", "enummer", "e no"],
-    "EAN": ["ean", "gtin", "barcode", "ean code", "ean13"],
-    "Bezeichnung": ["bezeichnung", "beschreibung", "artikelbezeichnung", "produkt", "produktname",
-                    "description", "artikel", "name", "text", "artikeltext"],
+    "Pos": ["pos", "position", "pos nr", "lfd nr", "zeile"],
+    "Artikelnummer": ["artikelnummer", "artikelnr", "artikel nr", "artnr", "art nr", "artikel no", "art no", "bestellnummer",
+                      "bestellnr", "best nr", "bestell nr", "lieferantenartikelnummer", "lieferanten artikelnr",
+                      "lieferantennr", "lief art nr", "sku", "referenz", "ref", "ref nr", "materialnummer", "material nr",
+                      "produktnummer", "produkt nr", "artikelcode", "item no", "item number", "item code", "item", "code", "nr"],
+    "Herstellernummer": ["herstellerartikelnummer", "hersteller artikelnummer", "hersteller artikelnr", "hersteller art nr",
+                         "herstellernummer", "herstellernr", "hersteller nr", "herst art nr", "herst nr", "mpn",
+                         "manufacturer part number", "manufacturer no", "part number", "part no", "typennummer", "werksnummer"],
+    "E-Nr": ["e nr", "enr", "e nummer", "enummer", "e no", "eldas nr", "eldas", "elektronummer"],
+    "EAN": ["ean", "gtin", "barcode", "ean code", "ean13", "ean 13", "ean nr", "ean nummer", "ean gtin", "gtin ean", "strichcode"],
+    "Bezeichnung": ["bezeichnung", "beschreibung", "artikelbezeichnung", "produktbezeichnung", "artikelbeschreibung",
+                    "produktbeschreibung", "produktname", "artikelname", "artikeltext", "description", "produkt", "artikel",
+                    "name", "text", "product", "typ", "modell", "model"],
     "Hersteller": ["hersteller", "marke", "brand", "fabrikat", "manufacturer"],
-    "Warengruppe": ["warengruppe", "wg", "warengr", "produktgruppe", "artikelgruppe", "kategorie"],
-    "Menge": ["menge", "anzahl", "qty", "quantity", "anz"],
-    "Einheit": ["einheit", "ve", "vpe", "me", "mengeneinheit", "verpackungseinheit", "unit", "pack"],
+    "Warengruppe": ["warengruppe", "wg", "warengr", "produktgruppe", "artikelgruppe", "kategorie", "abschnitt", "sortiment",
+                    "category", "product group", "gruppe"],
+    "Menge": ["menge", "anzahl", "qty", "quantity", "anz", "bestellmenge"],
+    "Einheit": ["einheit", "me", "mengeneinheit", "unit", "uom", "einh"],
+    "Verpackungsmenge": ["verpackungseinheit", "ve", "vpe", "verpackungsmenge", "verpackung", "packung", "pack", "gebinde",
+                         "stk ve", "stk pro ve", "menge pro ve", "inhalt ve", "pcs box", "box qty", "packing"],
+    "Mindestmenge": ["mindestmenge", "mindestbestellmenge", "moq", "min menge", "min bestellmenge", "mbm", "staffelmenge",
+                     "ab menge", "min order", "min qty", "minimum order quantity"],
+    "Lagerbestand": ["lagerbestand", "bestand", "lager", "stock", "verfugbar", "verfuegbar", "lagermenge", "on stock"],
     "Bruttopreis": ["listenpreis brutto", "preis brutto", "brutto ek"],
     "Preiseinheit": ["preiseinheit", "pe", "preis pro"],
     "Rabatt": ["rabatt", "rab", "discount"],
-    "Einkaufspreis": ["einkaufspreis", "ek", "ek preis", "nettopreis", "netto", "haendlerpreis",
-                      "handlerpreis", "dealer price", "net price", "preis netto", "ihr preis", "preis"],
-    "UVP": ["uvp", "vk", "vk preis", "verkaufspreis", "bruttopreis", "brutto", "listenpreis",
-            "publikumspreis", "endkundenpreis", "retail price", "msrp", "empf vk", "rrp"],
-    "Nettobetrag": ["nettobetrag", "betrag", "gesamtbetrag", "positionsbetrag", "total", "gesamt", "amount"],
+    "Einkaufspreis": ["einkaufspreis", "einstandspreis", "ek", "ek netto", "netto ek", "ek preis", "handler ek", "haendler ek",
+                      "hek", "ihr nettopreis", "nettopreis", "netto", "handlerpreis", "haendlerpreis", "handler netto",
+                      "fachhandelspreis", "wiederverkaufspreis", "dealer price", "dealer net", "net price", "preis netto",
+                      "einkauf", "ihr preis", "ihr netto", "kundenpreis", "preis stk", "stuckpreis", "stueckpreis", "unit price",
+                      "einzelpreis", "preis", "price"],
+    "UVP": ["uvp", "vk", "vk preis", "verkaufspreis", "empf verkaufspreis", "empf vk", "unverbindliche preisempfehlung", "bvp",
+            "publikumspreis", "endkundenpreis", "ladenpreis", "richtpreis", "katalogpreis", "listenpreis", "bruttopreis",
+            "brutto", "vk brutto", "retail price", "msrp", "rrp", "srp", "list price", "verkauf"],
+    "Nettobetrag": ["nettobetrag", "betrag", "gesamtbetrag", "positionsbetrag", "gesamtpreis", "total", "gesamt", "summe", "amount"],
 }
 # Steht eine Rabatt-Spalte daneben, ist «Preis»/«Brutto»/«Listenpreis» der Preis VOR Rabatt
-BRUTTO_NAMEN = {"preis", "brutto", "bruttopreis", "listenpreis", "preis brutto", "vk", "vk preis"}
-# Spaltennamen, die zu unklar sind, um die KI zu überstimmen
-MEHRDEUTIG = {"nr", "artikel", "text", "name", "produkt", "netto", "total", "gesamt", "betrag", "ref",
-              "kategorie", "anz", "description"}
+BRUTTO_NAMEN = {"preis", "brutto", "bruttopreis", "listenpreis", "preis brutto", "vk", "vk preis", "einzelpreis", "price"}
+# Spaltennamen, die zu unklar sind, um dem Inhalt oder der KI zu widersprechen
+MEHRDEUTIG = {"nr", "artikel", "text", "name", "produkt", "netto", "total", "gesamt", "betrag", "ref", "code", "item", "typ",
+              "modell", "model", "product", "kategorie", "gruppe", "anz", "description", "pack", "summe"}
+# Zusätze in Überschriften, die nichts über die Spalte sagen («UVP inkl. MwSt. CHF» -> «uvp»)
+ZUSATZ = {"chf", "eur", "euro", "usd", "exkl", "inkl", "excl", "incl", "mwst", "ust", "vat", "vrg", "zzgl", "ohne", "in", "ab", "werk"}
+
+
+# -----------------------------------------------------------------------------
+#  Überschrift -> Zielspalte
+# -----------------------------------------------------------------------------
+
+def _norm(s):
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", s)).strip()
+
+
+@lru_cache(maxsize=8192)
+def _raenge(name):
+    """{Zielspalte: Punkte} zu einer Überschrift. Ganz gleich vor «beginnt mit» vor «enthält»."""
+    n = _norm(name)
+    kurz = " ".join(w for w in n.split() if w not in ZUSATZ) or n
+    kompakt = kurz.replace(" ", "")
+    if not n or len(n) > 60 or re.match(r"ihre? (art|artikel|best|sku|material)", n):      # «Ihre Artikel-Nr.» ist unsere Nummer
+        return {}
+    erg = {}
+    for ziel, woerter in STICHWOERTER.items():
+        beste = 0
+        for i, wort in enumerate(woerter):
+            abzug = 0.012 * i
+            if kurz == wort or n == wort or kompakt == wort.replace(" ", ""):
+                p = 3 - abzug
+            elif kurz.startswith(wort + " ") and len(wort) >= 2:
+                p = 2 - abzug + 0.02 * len(wort)
+            elif len(wort) >= 3 and len(kurz.split()) <= 4 and re.search(rf"\b{re.escape(wort)}\b", kurz):
+                p = 1 - abzug + 0.02 * len(wort)
+            else:
+                continue
+            beste = max(beste, p)
+        if beste:
+            erg[ziel] = beste
+    return erg
+
+
+def ziel_fuer(name, genau=False):
+    """Zielspalte zu einer Überschrift («Ihr Preis netto CHF» -> Einkaufspreis) oder None.
+    `genau`: nur, wenn die Überschrift ganz so heisst (nicht «beginnt mit»)."""
+    r = _raenge(str(name or ""))
+    if not r:
+        return None
+    ziel = max(r, key=r.get)
+    return ziel if not genau or r[ziel] > 2.3 else None
 
 
 # -----------------------------------------------------------------------------
@@ -125,24 +194,11 @@ def _eindeutige_namen(kopf):
     return namen
 
 
-def _stichwort_treffer(zellen):
-    """Wie viele Zellen sehen wie eine Spaltenüberschrift aus?"""
-    alle = {w for woerter in STICHWOERTER.values() for w in woerter}
-    treffer = 0
-    for z in zellen:
-        n = _norm(z)
-        kompakt = n.replace(" ", "")
-        if n and (n in alle or kompakt in {w.replace(" ", "") for w in alle}
-                  or any(n.startswith(w + " ") for w in alle if len(w) >= 2)):
-            treffer += 1
-    return treffer
-
-
 def _kopfzeile_finden(zeilen):
     """Zeile mit den meisten Überschrift-Stichwörtern, sonst erste textlastige Zeile."""
     beste, punkte = None, 1
     for i, z in enumerate(zeilen):
-        p = _stichwort_treffer(z)
+        p = sum(1 for zelle in z if zelle and ziel_fuer(zelle))
         if p > punkte:
             beste, punkte = i, p
     if beste is not None:
@@ -150,237 +206,184 @@ def _kopfzeile_finden(zeilen):
     return next((i for i, z in enumerate(zeilen) if _ist_kopfzeile(z)), None)
 
 
-def _zeilen_gruppieren(woerter, toleranz=3):
-    zeilen = []
-    for w in sorted(woerter, key=lambda w: (round(w["top"]), w["x0"])):
-        if zeilen and abs(zeilen[-1][0]["top"] - w["top"]) <= toleranz:
-            zeilen[-1].append(w)
+PREIS_IN_ZEILE = re.compile(r"(?<![\d.,'’])\d{1,3}(?:['’ ]?\d{3})*[.,]\d{2,4}(?![\d%])(?! ?(?:%|mm|cm|m\b|kg|V\b|W\b|A\b))")
+
+
+def _preiszeilen(text):
+    """Wie viele Textzeilen einer Seite einen Preis enthalten – grobe Erwartung, wie viele Artikel drin sind."""
+    return sum(1 for zeile in text.splitlines() if PREIS_IN_ZEILE.search(zeile) and not SUMMEN_MUSTER.search(zeile))
+
+
+def _texterkennung(png):
+    """Eingescannte Seite lesen – mit der Texterkennung, die in Windows eingebaut ist (lokal, siehe mpt.py)."""
+    import mpt
+    return mpt.texterkennung(png)[0]
+
+
+def _tabellen_waehlen(tabellen):
+    """Welche Tabellen des PDFs enthalten Artikel? (Kunde/Datum-Kästchen und Konditionen fallen weg)"""
+    def wert(t):
+        nr = [i for i, a in enumerate(t["arten"]) if a == "nummer"]
+        pr = [i for i, a in enumerate(t["arten"]) if a == "preis"]
+        return sum(1 for z in t["zeilen"] if z["art"] == "artikel" and any(z["zellen"][i] for i in nr) and any(z["zellen"][i] for i in pr))
+    def zeilen(t):
+        return sum(1 for z in t["zeilen"] if z["art"] == "artikel")
+    if not tabellen:
+        return []
+    punkte = [wert(t) for t in tabellen]
+    if max(punkte) > 0:
+        return [t for t, p in zip(tabellen, punkte) if p > 0]
+    return [max(tabellen, key=zeilen)]
+
+
+def _zusammenfuehren(tabellen):
+    """Tabellen mit verschiedenen Überschriften («Art.-Nr.» / «Artikelnummer») zu EINER Rohtabelle. Rückgabe
+    (DataFrame, Seite pro Zeile, Art pro Zeile)."""
+    spalten, schluessel_zu_name, reihen, seiten, arten = [], {}, [], [], []
+    mit_gruppe = 0
+    for t in tabellen:
+        namen, benutzt = [], set()
+        for i, name in enumerate(_eindeutige_namen(t["namen"])):
+            k = ziel_fuer(t["namen"][i]) or _norm(name) or name
+            if k in benutzt:
+                k = f"{k}|{name}"
+            benutzt.add(k)
+            if k not in schluessel_zu_name:
+                frei = name
+                while frei in spalten:
+                    frei += " "
+                schluessel_zu_name[k] = frei
+                spalten.append(frei)
+            namen.append(schluessel_zu_name[k])
+        for z in t["zeilen"]:
+            if z["art"] == "artikel":
+                reihe = dict(zip(namen, z["zellen"]))
+                if z["gruppe"]:
+                    reihe["__gruppe"] = z["gruppe"]
+                    mit_gruppe += 1
+            else:                                    # Zwischentitel, Summen, Hinweise: ganzer Text in eine Zelle
+                reihe = {namen[0]: z.get("text") or " ".join(x for x in z["zellen"] if x)}
+            reihen.append(reihe)
+            seiten.append(z["seite"])
+            arten.append(z["art"])
+    df = pd.DataFrame(reihen)
+    for s in spalten:
+        if s not in df:
+            df[s] = ""
+    df = df.reindex(columns=spalten + (["__gruppe"] if "__gruppe" in df else [])).fillna("")
+    if "__gruppe" in df:
+        gruppen = df["__gruppe"][[a == "artikel" for a in arten]]
+        if mit_gruppe >= 0.3 * max(1, arten.count("artikel")) and not any(ziel_fuer(s) == "Warengruppe" for s in spalten) and gruppen.nunique() >= 2:
+            df = df.rename(columns={"__gruppe": "Abschnitt"})
         else:
-            zeilen.append([w])
-    return [sorted(z, key=lambda w: w["x0"]) for z in zeilen]
+            df = df.drop(columns="__gruppe")
+    df = df[[c for c in df.columns if (df[c] != "").any()]]
+    df.columns = _eindeutige_namen([c.strip() for c in df.columns])
+    return df, seiten, arten
 
 
-def _zellen(woerter, luecke=8):
-    """Wörter einer Zeile zu Zellen zusammenfassen (grosse Lücke = neue Zelle)."""
-    zellen = []
-    for w in woerter:
-        if zellen and not w.get("geteilt") and w["x0"] - zellen[-1]["x1"] <= luecke:
-            zellen[-1]["text"] += " " + w["text"]
-            zellen[-1]["x1"] = w["x1"]
-        else:
-            zellen.append({"text": w["text"], "x0": w["x0"], "x1": w["x1"]})
-    return zellen
+EAN_IM_TEXT = re.compile(r"(?i)(?:\b(?:ean|gtin)(?:[- ]?(?:code|nr\.?|13))?\s*[:.]?\s*)?(?<![\d.\-])(\d{13})(?![\d\-])")
 
 
-KAMEL = re.compile(r"(?<=[a-zäöü])(?=[A-ZÄÖÜ])")              # «MengeEinheit» -> Menge | Einheit
-ZAHL_TEXT = re.compile(r"(?<=\d)(?=[A-Za-zÄÖÜäöü])")          # «1Stück» -> 1 | Stück
-
-
-def _wort_teilen(w, muster):
-    """Teilt ein Wort an den Stellen, die `muster` findet (mit echten x-Positionen der Buchstaben)."""
-    zeichen = w.get("chars")
-    if not zeichen or len(zeichen) != len(w["text"]):
-        return [w]
-    stellen = [m.start() for m in muster.finditer(w["text"]) if m.start() > 0]
-    if not stellen:
-        return [w]
-    teile, start = [], 0
-    for ende in stellen + [len(w["text"])]:
-        cs = zeichen[start:ende]
-        teile.append({**w, "text": w["text"][start:ende], "x0": cs[0]["x0"], "x1": cs[-1]["x1"], "chars": cs,
-                      "geteilt": start > 0})
-        start = ende
-    return teile
-
-
-def _kopf_zellen(woerter):
-    """Überschriften einer Zeile. Nur ein echtes Leerzeichen hält Wörter zusammen («VK brutto»),
-    eine grössere Lücke oder ein Grossbuchstabe mitten im Wort trennt («Pos  MengeEinheit»)."""
-    teile = [t for w in woerter for t in _wort_teilen(w, KAMEL)]
-    return _zellen(teile, luecke=3.5)
-
-
-def _ueberlappungen(w, kopf):
-    return [(min(w["x1"], k["x1"]) - max(w["x0"], k["x0"]), i) for i, k in enumerate(kopf)]
-
-
-def _spalte_fuer(w, kopf):
-    """Spalte, unter deren Überschrift das Wort steht. Zuerst nach Überlappung (erfasst auch
-    rechtsbündige Zahlen), sonst nach Startposition (lange Texte links unter der Überschrift)."""
-    u, i = max(_ueberlappungen(w, kopf))
-    if u > 0:
-        return i
-    return max([i for i, k in enumerate(kopf) if w["x0"] >= k["x0"] - 15] or [0])
-
-
-def _unterkopf(woerter, kopf, kopf_unten):
-    """Zweite Kopfzeile unter EINER Spalte, z.B. «E-Nr / Artikel-Nr / Warengruppe» unter «Bezeichnung».
-    Rückgabe (spalte, [namen]) oder None."""
-    if not woerter or woerter[0]["top"] - kopf_unten > 12:
+def _ean_herausziehen(df, arten):
+    """EAN steht unter der Artikelnummer oder im Text («EAN 7612…»): in eine eigene Spalte."""
+    if any(ziel_fuer(s) == "EAN" for s in df.columns) or df.empty:
+        return df
+    artikel = [i for i, a in enumerate(arten) if a == "artikel"]
+    def suchen(t):
+        for m in EAN_IM_TEXT.finditer(t):
+            if ean_pruefen(m.group(1))[1] and m.group(1) != t.strip():
+                return m
         return None
-    text = " ".join(w["text"] for w in woerter)
-    namen = [t.strip() for t in re.split(r"\s*/\s*", text) if t.strip()]
-    spalten = {_spalte_fuer(w, kopf) for w in woerter}
-    if len(namen) < 2 or len(spalten) != 1 or re.search(r"\d", text) or _stichwort_treffer(namen) < 1:
-        return None
-    return spalten.pop(), namen
+    for s in df.columns:
+        treffer = {i: m for i in artikel if (m := suchen(df.at[i, s]))}
+        if len(treffer) >= max(2, 0.4 * len(artikel)):
+            df = df.copy()
+            werte = [""] * len(df)
+            for i, m in treffer.items():
+                t = df.at[i, s]
+                werte[i] = m.group(1)
+                df.at[i, s] = re.sub(r"\s+", " ", (t[:m.start()] + " " + t[m.end():])).strip(" ,;/|-")
+            df.insert(list(df.columns).index(s) + 1, "EAN (aus dem Text)", werte)
+            neu = re.sub(r"(?i)[\s/|,]*\b(ean|gtin)\b(-?code)?", "", s).strip(" /|,-")
+            return df.rename(columns={s: neu}) if neu and neu not in df.columns else df
+    return df
 
 
-def _tabelle_aus_woertern(seite, zustand):
-    """Für Tabellen ohne Linien: Kopfzeile über Stichwörter finden, dann jedes Wort der Spalte
-    zuordnen, unter deren Überschrift es steht.
-
-    Artikel über mehrere Zeilen (Angebote/Rechnungen) werden zu einer Zeile zusammengefasst:
-      1 1Stück UP-Steckdose NEVO …   9’510.00 100 36% 60.86   <- neue Zeile
-               87×87×32mm IP55 lgu                            <- Fortsetzung der Bezeichnung
-               646 030 740 / 882299 / 14.20                   <- Werte zur Unterkopfzeile (E-Nr / …)
-    `zustand` wird von Seite zu Seite weitergegeben (Spalten, offener Artikel)."""
-    zeilen = _zeilen_gruppieren(seite.extract_words(return_chars=True))
-    ergebnis, start = [], 0
-
-    # Kopfzeile auf dieser Seite suchen; alles darüber (Briefkopf, «Übertrag») überspringen
-    for i, woerter in enumerate(zeilen):
-        zellen = _kopf_zellen(woerter)
-        if _stichwort_treffer([z["text"] for z in zellen]) >= 2:
-            unten = max(w["bottom"] for w in woerter)
-            sub = _unterkopf(zeilen[i + 1] if i + 1 < len(zeilen) else [], zellen, unten)
-            zustand.update(kopf=zellen, sub=sub)
-            namen = [z["text"] for z in zellen]
-            ergebnis.append(namen[:sub[0] + 1] + sub[1] + namen[sub[0] + 1:] if sub else namen)
-            start = i + (2 if sub else 1)
-            break
-    if zustand.get("kopf") is None:
-        return ergebnis
-    kopf, sub = zustand["kopf"], zustand["sub"]
-    n_sub = len(sub[1]) if sub else 0
-
-    def erweitert(i):               # Spaltenindex inkl. eingefügter Unterkopf-Spalten
-        return i + n_sub if sub and i > sub[0] else i
-
-    letzte_top = None               # nur innerhalb derselben Seite Zeilen zusammenfügen
-    for woerter in zeilen[start:]:
-        zeile = [""] * len(kopf)
-        for w in woerter:
-            teile = [w]
-            if sum(1 for u, _ in _ueberlappungen(w, kopf) if u > 0) >= 2:
-                teile = _wort_teilen(w, ZAHL_TEXT)        # «1Stück» liegt unter Menge UND Einheit
-            for t in teile:
-                idx = _spalte_fuer(t, kopf)
-                zeile[idx] = (zeile[idx] + " " + t["text"]).strip()
-        gefuellt = [i for i, t in enumerate(zeile) if t]
-        if not gefuellt:
-            continue
-        top, hoehe = woerter[0]["top"], max(w["bottom"] - w["top"] for w in woerter)
-        nah = letzte_top is not None and top - letzte_top <= 1.8 * hoehe
-        letzte_top = top
-        offen = zustand.get("offen")
-
-        # Zeile mit den Werten zur Unterkopfzeile, z.B. «646 030 740 / 882299 / 14.20»
-        if sub and offen is not None and gefuellt == [sub[0]]:
-            werte = [t.strip() for t in re.split(r"\s+/\s+", zeile[sub[0]])]
-            if len(werte) == n_sub and not any(offen[sub[0] + 1:sub[0] + 1 + n_sub]):
-                offen[sub[0] + 1:sub[0] + 1 + n_sub] = werte
-                zustand["offen"] = None           # Artikel ist vollständig
-                continue
-        # Fortsetzung eines Textes (zweite Zeile der Bezeichnung)
-        if (offen is not None and nah and len(gefuellt) == 1 and offen[erweitert(gefuellt[0])]
-                and sum(1 for t in offen if t) >= 2):
-            j = erweitert(gefuellt[0])
-            offen[j] = f"{offen[j]} {zeile[gefuellt[0]]}"
-            continue
-
-        neu = zeile[:sub[0] + 1] + [""] * n_sub + zeile[sub[0] + 1:] if sub else zeile
-        ergebnis.append(neu)
-        zustand["offen"] = neu if len(gefuellt) >= 2 else None
-    return ergebnis
+def _bezeichnung_bauen(df, arten):
+    """Kataloge nennen das Produkt oft nur im Zwischentitel («LED Panel Aurora») und darunter die Varianten («36 W | weiss»).
+    Dann aus Titel und Eigenschaften eine Bezeichnung zusammensetzen."""
+    if "Abschnitt" not in df or any(ziel_fuer(s) == "Bezeichnung" for s in df.columns):
+        return df
+    artikel = [i for i, a in enumerate(arten) if a == "artikel"]
+    if any(_passt("Bezeichnung", [df.at[i, s] for i in artikel]) for s in df.columns if s != "Abschnitt" and not ziel_fuer(s)):
+        return df
+    eigenschaften = [s for s in df.columns if s != "Abschnitt" and not ziel_fuer(s)
+                     and not _passt("Artikelnummer", [df.at[i, s] for i in artikel]) and max((len(df.at[i, s]) for i in artikel), default=0) <= 40]
+    werte = [""] * len(df)
+    for i in artikel:
+        werte[i] = " ".join(x for x in [df.at[i, "Abschnitt"]] + [df.at[i, s] for s in eigenschaften] if x)
+    df = df.copy()
+    df.insert(1, "Bezeichnung (zusammengesetzt)", werte)
+    return df
 
 
-PREIS_IN_ZEILE = re.compile(r"(?<![\d.,'’])\d{1,3}(?:['’ ]?\d{3})*[.,]\d{2}(?![\d])")
+def tabellen_lesen(pdf_bytes, fortschritt=None):
+    """Liest alle Tabellen aus allen Seiten des PDFs und fügt sie zu einer Rohtabelle zusammen (pdf_tabelle.py).
 
-
-def _artikelartig(zeile):
-    """Zeile sieht nach Artikel aus: mind. 2 gefüllte Zellen, davon eine mit Zahl (Preis, Nummer, Menge)."""
-    gefuellt = [z for z in zeile if z]
-    return len(gefuellt) >= 2 and any(re.search(r"\d", z) for z in gefuellt)
-
-
-def _preiszeilen(texte):
-    """Wie viele Textzeilen im PDF einen Preis enthalten – grobe Erwartung, wie viele Artikel drin sind."""
-    return sum(1 for text in texte for zeile in text.splitlines() if PREIS_IN_ZEILE.search(zeile))
-
-
-def tabellen_lesen(pdf_bytes):
-    """Liest alle Tabellen aus allen Seiten des PDFs und fügt sie zu einer Rohtabelle zusammen.
-
-    Pro Seite werden beide Wege versucht: Tabellen mit Linien UND Spalten über die Kopfzeile/Wortpositionen.
-    Gewählt wird die Tabelle mit den meisten artikelartigen Zeilen – so verdrängt ein kleines Kästchen mit
-    Linien (Kunde / Gültig ab / Währung) nicht die eigentliche Artikelliste ohne Linien.
     Rückgabe: (DataFrame, info-dict). DataFrame ist leer, wenn keine Tabelle gefunden wurde.
-    """
-    gruppen = {}               # ("Linien"|"Textausrichtung", Spaltenanzahl) -> {"zeilen": [...], "seiten": set()}
-    seitentexte = []
-
-    zustand = {}
-    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        seiten = len(pdf.pages)
-        for nr, seite in enumerate(pdf.pages, start=1):
-            seitentexte.append(seite.extract_text() or "")
-            kandidaten = [("Linien", t) for t in (seite.extract_tables() or [])]
-            woerter = _tabelle_aus_woertern(seite, zustand)      # immer, damit die Kopfzeile weitergereicht wird
-            if woerter:
-                kandidaten.append(("Textausrichtung", woerter))
-            for methode, t in kandidaten:
-                for roh in t:
-                    zeile = [_zelle(z) for z in roh]
-                    if any(zeile):
-                        g = gruppen.setdefault((methode, len(zeile)), {"zeilen": [], "seiten": set()})
-                        g["zeilen"].append(zeile)
-                        if _artikelartig(zeile):
-                            g["seiten"].add(nr)
-
-    info = {"seiten": seiten, "methode": "Linien", "text": seitentexte}
-    if not gruppen:
+    info: seiten, methode, text (pro Seite), hinweis, seiten_info [{seite, artikel, bild}], bildseiten, ocr_seiten …"""
+    erg = pdf_tabelle.lesen(pdf_bytes, ziel_fuer, fortschritt, _texterkennung)
+    info = {k: erg[k] for k in ("seiten", "text", "bildseiten", "ocr_seiten", "ocr_fehler", "nebeneinander")}
+    gute = _tabellen_waehlen(erg["tabellen"])
+    info["methode"] = "Texterkennung" if erg["ocr_seiten"] else gute[0]["methode"] if gute else "Text"
+    if not gute:
         return pd.DataFrame(), info
-
-    # Die eigentliche Artikeltabelle: meiste artikelartige Zeilen (bei Gleichstand: Linien sind genauer)
-    def wertung(schluessel):
-        g = gruppen[schluessel]
-        return (sum(1 for z in g["zeilen"] if _artikelartig(z)), schluessel[0] == "Linien", len(g["zeilen"]))
-    gewaehlt = max(gruppen, key=wertung)
-    methode, breite = gewaehlt
-    zeilen = gruppen[gewaehlt]["zeilen"]
-    info["methode"] = methode
-    info["seiten_mit_artikeln"] = sorted(gruppen[gewaehlt]["seiten"])
-
-    # Leere Spalten entfernen
-    behalten = [i for i in range(breite) if any(z[i] for z in zeilen)]
-    zeilen = [[z[i] for i in behalten] for z in zeilen]
-
-    kopf_index = _kopfzeile_finden(zeilen[:15])
-    if kopf_index is None:
-        kopf = [f"Spalte {i + 1}" for i in range(len(zeilen[0]))]
-        daten = zeilen
-    else:
-        kopf = zeilen[kopf_index]
-        # wiederholte Kopfzeilen (auf Folgeseiten) entfernen
-        daten = [z for i, z in enumerate(zeilen) if i > kopf_index and z != kopf]
-
-    df = pd.DataFrame(daten, columns=_eindeutige_namen(kopf))
-    info["zeilen"] = len(df)
-
-    # Kontrolle: stehen im PDF deutlich mehr Preise, als Zeilen erkannt wurden?
-    erwartet = _preiszeilen(seitentexte)
-    info["preiszeilen"] = erwartet
-    ohne = [s for s in range(1, seiten + 1) if s not in info["seiten_mit_artikeln"]
-            and PREIS_IN_ZEILE.search(seitentexte[s - 1])]
-    if erwartet >= 5 and len(df) < 0.7 * erwartet:
-        info["hinweis"] = (f"Im PDF stehen etwa {erwartet} Zeilen mit Preisen, erkannt wurden {len(df)}"
-                           + (f" (nichts gelesen auf Seite {', '.join(map(str, ohne))})" if ohne else "")
-                           + ". Bitte prüfen – oder «Mit KI aus dem Text lesen» versuchen.")
-    elif ohne:
-        info["hinweis"] = (f"Auf Seite {', '.join(map(str, ohne))} stehen Preise, aber keine Artikel wurden "
-                           "erkannt. Bitte prüfen.")
+    df, seite_pro_zeile, arten = _zusammenfuehren(gute)
+    df = _bezeichnung_bauen(_ean_herausziehen(df, arten), arten)
+    pro_seite = {}
+    for s, a in zip(seite_pro_zeile, arten):
+        if a == "artikel":
+            pro_seite[s] = pro_seite.get(s, 0) + 1
+    artikel = sum(pro_seite.values())
+    info.update(zeilen=len(df), artikelzeilen=artikel, seiten_mit_artikeln=sorted(pro_seite))
+    info["seiten_info"] = [{"seite": i + 1, "artikel": pro_seite.get(i + 1, 0), "bild": (i + 1) in erg["ocr_seiten"]}
+                           for i in range(erg["seiten"])]
+    info["hinweis"] = _lesehinweis(info, pro_seite)
     return df, info
+
+
+def _seitenliste(seiten):
+    """[3, 4, 5, 9] -> «3–5, 9»"""
+    teile, start = [], None
+    for i, s in enumerate(seiten):
+        if start is None:
+            start = s
+        if i + 1 == len(seiten) or seiten[i + 1] != s + 1:
+            teile.append(str(start) if start == s else f"{start}–{s}" if s > start + 1 else f"{start}, {s}")
+            start = None
+    return ", ".join(teile)
+
+
+def _lesehinweis(info, pro_seite):
+    """Kontrolle: Stehen auf einer Seite deutlich mehr Preise, als Artikel gelesen wurden? Fehlt eine Bildseite?"""
+    hinweise = []
+    bild = [s for s in info["bildseiten"] if s not in info["ocr_seiten"]]
+    if bild:
+        hinweise.append(f"{'Seite' if len(bild) == 1 else 'Die Seiten'} {_seitenliste(bild)} {'ist' if len(bild) == 1 else 'sind'} "
+                        "eingescannt und konnte" + ("" if len(bild) == 1 else "n") + " nicht gelesen werden.")
+    if info["nebeneinander"] == 1:
+        erwartet = {i + 1: _preiszeilen(t) for i, t in enumerate(info["text"])}
+        info["preiszeilen"] = sum(erwartet.values())
+        # Angebote haben oft auch in den Textzeilen Zahlen – erst ein deutlicher Unterschied zählt
+        wenig = [s for s, n in erwartet.items() if n >= 4 and pro_seite.get(s, 0) < 0.6 * n]
+        if wenig:
+            fehlen = sum(erwartet[s] - pro_seite.get(s, 0) for s in wenig)
+            hinweise.append(f"Auf Seite {_seitenliste(wenig)} stehen mehr Preise, als Artikel erkannt wurden (etwa {fehlen} Zeilen). "
+                            "Bitte dort kurz vergleichen.")
+    if info["ocr_seiten"]:
+        hinweise.append("Das PDF ist eingescannt. Der Text wurde aus dem Bild gelesen, bitte Nummern und Preise genau prüfen.")
+    return " ".join(hinweise) or None
 
 
 def _excel_wert(v):
@@ -442,65 +445,174 @@ def tabelle_aus_csv(roh):
     return _tabelle_aus_zeilen([z for z in zeilen if any(z)], "CSV")
 
 
-def datei_lesen(name, inhalt):
-    """PDF, Excel oder CSV lesen, je nach Dateiendung."""
-    if name.lower().endswith((".xlsx", ".xlsm")):
-        return tabelle_aus_excel(inhalt)
-    if name.lower().endswith(".csv"):
-        return tabelle_aus_csv(inhalt)
-    return tabellen_lesen(inhalt)
+class LeseFehler(ValueError):
+    """Die Datei ist leer, kaputt oder geschützt. Der Text ist für die Anzeige gedacht."""
+
+
+def lesefehler(name, inhalt, fehler):
+    """Ausnahme mit einem verständlichen Satz statt der technischen Meldung der Bibliothek."""
+    if isinstance(fehler, LeseFehler):
+        return fehler
+    if not inhalt:
+        return LeseFehler("Die Datei ist leer.")
+    technisch = f"{type(fehler).__name__} {fehler!r} {fehler.args!r} {fehler.__cause__!r} {fehler.__context__!r}"
+    if name.lower().endswith(".pdf"):
+        if re.search("password|encrypt", technisch, re.IGNORECASE):
+            return LeseFehler("Das PDF ist mit einem Passwort geschützt. Öffne es mit dem Passwort, speichere es über «Drucken» als "
+                              "neues PDF und nimm dieses.")
+        if not inhalt[:1024].lstrip().startswith(b"%PDF") or re.search("pdf|EOF|PSSyntax", technisch, re.IGNORECASE):
+            return LeseFehler("Das PDF ist beschädigt oder keine richtige PDF-Datei. Öffne es kurz zur Kontrolle und lade es sonst "
+                              "nochmals herunter.")
+    elif inhalt[:4] == b"\xd0\xcf\x11\xe0":                    # altes .xls oder verschlüsselte .xlsx
+        return LeseFehler("Die Excel-Datei ist mit einem Passwort geschützt oder im alten Format. Öffne sie in Excel und speichere "
+                          "sie ohne Passwort als .xlsx.")
+    elif name.lower().endswith((".xlsx", ".xlsm")) and (inhalt[:2] != b"PK" or re.search("zip|no item", technisch, re.IGNORECASE)):
+        return LeseFehler("Die Datei ist beschädigt oder keine richtige Excel-Datei. Öffne sie in Excel und speichere sie als .xlsx.")
+    return RuntimeError(f"Beim Lesen ist etwas schiefgegangen ({type(fehler).__name__}: {fehler}).")
+
+
+def datei_lesen(name, inhalt, fortschritt=None):
+    """PDF, Excel oder CSV lesen, je nach Dateiendung. `fortschritt(seite, anzahl)` wird bei PDFs pro Seite aufgerufen.
+    Wirft LeseFehler mit einem verständlichen Satz, wenn die Datei kaputt oder geschützt ist."""
+    try:
+        if name.lower().endswith((".xlsx", ".xlsm")):
+            return tabelle_aus_excel(inhalt)
+        if name.lower().endswith(".csv"):
+            return tabelle_aus_csv(inhalt)
+        return tabellen_lesen(inhalt, fortschritt)
+    except Exception as f:  # noqa: BLE001
+        raise lesefehler(name, inhalt, f) from f
 
 
 # -----------------------------------------------------------------------------
-#  2a. Zuordnung ohne KI (Stichwörter)
+#  2a. Zuordnung ohne KI (Überschriften und Inhalt)
 # -----------------------------------------------------------------------------
 
-def _norm(s):
-    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", s)).strip()
+E_NR_MUSTER = re.compile(r"\d{3} ?\d{3} ?\d{3}")
+EINHEITEN = {"stk", "st", "stuck", "stueck", "m", "lfm", "m2", "m3", "pack", "pck", "pak", "ve", "vpe", "kg", "g",
+             "l", "rolle", "rol", "karton", "ktn", "krt", "set", "paar", "satz", "pce", "pcs", "ea", "box", "beutel",
+             "ring", "trommel", "pal", "palette", "eimer", "dose", "flasche", "tube"}
+PROZENT_MUSTER = re.compile(r"-?\d+(?:[.,]\d+)? ?%")
 
 
-def zuordnung_regeln(spalten):
-    """Ordnet anhand von Stichwörtern zu. Exakte Treffer vor Teil-Treffern."""
+def _kurzname(name):
+    """Überschrift ohne Währung und MwSt.-Zusatz, normalisiert."""
+    n = _norm(name)
+    return " ".join(w for w in n.split() if w not in ZUSATZ) or n
+
+
+def _artikelzeilen(df):
+    """Nur die gut gefüllten Zeilen ansehen (nicht Zwischentitel, Summen, Hinweistexte)."""
+    voll = df.apply(lambda z: sum(1 for v in z if _zelle(v)), axis=1)
+    mehrere = voll[voll >= 2]
+    return df[voll >= max(2, 0.5 * mehrere.median())] if len(mehrere) else df
+
+
+def _passt(ziel, werte):
+    """Sehen die Werte einer Spalte so aus, wie es die Zielspalte verlangt? (mind. 70 %)"""
+    werte = [w for w in werte if w][:200]
+    if not werte:
+        return False
+    verschieden = len(set(werte)) / len(werte)
+    laenge = sum(len(w) for w in werte) / len(werte)
+    if ziel in ("Artikelnummer", "Herstellernummer"):   # kurzer Code mit Ziffern, fast immer eindeutig, kein Preis
+        preisartig = sum(1 for w in werte if re.fullmatch(r"-?[\d'’.,]*\d[.,]\d{2}( ?[A-Z€]{1,3})?", w))
+        return (verschieden >= 0.8 and laenge <= 25 and preisartig < 0.3 * len(werte)
+                and sum(1 for w in werte if re.search(r"\d", w) and w.count(" ") <= 2) >= 0.7 * len(werte))
+    if ziel == "Bezeichnung":            # längerer Text, meist mehrere Wörter
+        return laenge >= 10 and sum(1 for w in werte if " " in w and re.search(r"[A-Za-zÄÖÜäöü]{2}", w)) \
+            >= 0.6 * len(werte)
+    if ziel == "Hersteller":             # wenige verschiedene Namen, Buchstaben
+        return verschieden <= 0.5 and laenge >= 2 and \
+            sum(1 for w in werte if re.fullmatch(r"[A-Za-zÄÖÜäöü&.\- ]+", w)) >= 0.8 * len(werte)
+    if ziel == "Einheit":                # übliche Kürzel (Stk, Stück, m, Pack …), auch «10 Stk»
+        return sum(1 for w in werte if _norm(re.sub(r"\d+", "", w)) in EINHEITEN) >= 0.7 * len(werte)
+    if ziel == "Pos":                    # fortlaufende kleine Ganzzahlen 1, 2, 3 …
+        zahlen = [int(w) for w in werte if w.isdigit() and len(w) <= 4]
+        steigend = sum(1 for a, b in zip(zahlen, zahlen[1:]) if b > a)
+        return len(zahlen) >= 0.9 * len(werte) and len(zahlen) > 2 and steigend >= 0.8 * (len(zahlen) - 1)
+    if ziel == "Warengruppe":            # wiederkehrende Codes
+        return verschieden <= 0.5
+    if ziel == "EAN":
+        pruefung = lambda w: len(re.sub(r"\D", "", w)) in (8, 12, 13) and ean_pruefen(w)[1]
+    elif ziel == "E-Nr":
+        pruefung = lambda w: bool(E_NR_MUSTER.fullmatch(w))
+    elif ziel == "Rabatt":               # «36%» oder Zahl zwischen 0 und 100
+        pruefung = lambda w: bool(PROZENT_MUSTER.fullmatch(w)) or (preis_lesen(w) is not None
+                                                                   and 0 <= preis_lesen(w) <= 100)
+    elif ziel in ZAHLSPALTEN:            # Menge, Preiseinheit: ganze Zahlen (1, 10, 100), keine Preise
+        pruefung = lambda w: bool(re.fullmatch(r"[>≥]?\s?\d{1,7}(?:\s?(?:stk|stück|st|pcs|pce)\.?)?", re.sub(r"['’](?=\d{3})", "", w.lower())))
+    elif ziel in PREISSPALTEN:
+        pruefung = lambda w: preis_lesen(w) is not None
+    else:
+        return True
+    return sum(1 for w in werte if pruefung(w)) >= 0.7 * len(werte)
+
+
+def zuordnung_regeln(spalten, df=None):
+    """Ordnet anhand der Überschriften zu: die deutlichste Übereinstimmung zuerst, jede Spalte höchstens einmal.
+    Mit `df` zählt auch der Inhalt (eine Spalte «VE» mit Zahlen ist eine Menge, mit «Stk» eine Einheit)."""
     zuordnung = {z: None for z in ZIELSPALTEN}
     frei = list(spalten)
-    norm = {s: _norm(s) for s in spalten}
     # Spalten, die genau wie eine Zielspalte heissen (z.B. eine Excel aus diesem Tool), immer direkt
     for ziel in ZIELSPALTEN:
-        treffer = next((s for s in frei if norm[s] == _norm(ziel)), None)
+        treffer = next((s for s in frei if _norm(s) == _norm(ziel)), None)
         if treffer:
             zuordnung[ziel] = treffer
             frei.remove(treffer)
-    for durchgang in ("exakt", "enthalten"):
-        for ziel, woerter in STICHWOERTER.items():
-            if zuordnung[ziel]:
-                continue
-            for wort in woerter:
-                treffer = None
-                for s in frei:
-                    n = norm[s]
-                    if durchgang == "exakt" and (n == wort or n.replace(" ", "") == wort.replace(" ", "")):
-                        treffer = s
-                    elif durchgang == "enthalten" and len(wort) >= 3 and re.search(rf"\b{re.escape(wort)}", n):
-                        treffer = s
-                    if treffer:
-                        break
-                if treffer:
-                    zuordnung[ziel] = treffer
-                    frei.remove(treffer)
-                    break
-    _brutto_korrigieren(zuordnung)
+    werte = {}
+    if df is not None and len(df):
+        gut = _artikelzeilen(df)
+        werte = {s: [_zelle(v) for v in gut[s]] for s in spalten if s in gut}
+    paare = []
+    for i, s in enumerate(frei):
+        punkte = dict(_raenge(s))
+        if "Verpackungsmenge" in punkte:                 # «VE»: Zahl oder Einheit?
+            punkte.setdefault("Einheit", punkte["Verpackungsmenge"] - 0.4)
+        for ziel, p in punkte.items():
+            if s in werte:
+                if not any(werte[s]):
+                    continue
+                if not _passt(ziel, werte[s]):
+                    p -= 0.6 if ziel in ("Artikelnummer", "Bezeichnung", "Hersteller", "Warengruppe") and _norm(s) not in MEHRDEUTIG else 1.9
+            if p > 0.45:
+                paare.append((p, -i, s, ziel))
+    for p, _, s, ziel in sorted(paare, key=lambda x: (-x[0], -x[1])):
+        if not zuordnung[ziel] and s in frei:
+            zuordnung[ziel] = s
+            frei.remove(s)
+    if zuordnung["Herstellernummer"] and not zuordnung["Artikelnummer"]:      # nur eine Nummer: das ist DIE Artikelnummer
+        zuordnung["Artikelnummer"], zuordnung["Herstellernummer"] = zuordnung["Herstellernummer"], None
+    _brutto_korrigieren(zuordnung, spalten)
     return zuordnung
 
 
-def _brutto_korrigieren(zuordnung):
-    """Gibt es eine Rabatt-Spalte, ist eine Spalte «Preis»/«Brutto» der Preis VOR Rabatt."""
+def _brutto_korrigieren(zuordnung, spalten=()):
+    """Gibt es eine Rabatt-Spalte, ist eine Spalte «Preis»/«Brutto» der Preis VOR Rabatt. Ohne Rabatt ist ein
+    «Bruttopreis» der Verkaufspreis (UVP)."""
+    if not zuordnung.get("Rabatt") and zuordnung.get("Bruttopreis") and not zuordnung.get("UVP") and not zuordnung.get("Nettobetrag"):
+        zuordnung["UVP"], zuordnung["Bruttopreis"] = zuordnung["Bruttopreis"], None
+        return
     if not zuordnung.get("Rabatt") or zuordnung.get("Bruttopreis"):
         return
+    for s in spalten:                                    # neben «Netto» steht noch ein «Preis»
+        if s not in zuordnung.values() and _kurzname(s) in BRUTTO_NAMEN:
+            zuordnung["Bruttopreis"] = s
+            return
     for ziel in ("Einkaufspreis", "UVP"):
-        if zuordnung.get(ziel) and _norm(zuordnung[ziel]) in BRUTTO_NAMEN:
+        if zuordnung.get(ziel) and _kurzname(zuordnung[ziel]) in BRUTTO_NAMEN:
             zuordnung["Bruttopreis"], zuordnung[ziel] = zuordnung[ziel], None
             return
+
+
+def nummer_art(spalte):
+    """Ist die Artikelnummer dieser Spalte vom «Hersteller» oder vom «Lieferant»? None, wenn der Name nichts verrät."""
+    n = _norm(spalte or "")
+    if re.search(r"herst|mpn|manufact|part n|typennummer|werksnummer", n):
+        return "Hersteller"
+    if re.search(r"unsere|lieferant|\blief\b|bestell|\bbest\b|\bsku\b", n):
+        return "Lieferant"
+    return None
 
 
 def waehrung_erkennen(texte):
@@ -512,82 +624,22 @@ def waehrung_erkennen(texte):
     return beste if zaehler[beste] else "CHF"
 
 
-# -----------------------------------------------------------------------------
-#  2b. Zuordnung mit lokalem LLM (Ollama)
-# -----------------------------------------------------------------------------
-
-# Alle KI-Aufrufe laufen über ki.py (Modellwahl, RAM-Prüfung, Rückfall). Hier nur die Aufgaben.
-
-
-SYSTEM_PM = ("Du bist ein sorgfältiger Assistent im Produktmanagement eines Schweizer "
-             "Elektronik-Händlers. Du verarbeitest Lieferanten-Preislisten. "
-             "Antworte ausschliesslich mit gültigem JSON im verlangten Format. Erfinde nichts.")
-
-
-E_NR_MUSTER = re.compile(r"\d{3} ?\d{3} ?\d{3}")
-EINHEITEN = {"stk", "st", "stuck", "stueck", "m", "lfm", "m2", "m3", "pack", "pck", "pak", "ve", "vpe", "kg", "g",
-             "l", "rolle", "rol", "karton", "ktn", "krt", "set", "paar", "satz", "pce", "pcs", "ea", "box", "beutel",
-             "ring", "trommel", "pal", "palette", "eimer", "dose", "flasche", "tube"}
-PROZENT_MUSTER = re.compile(r"-?\d+(?:[.,]\d+)? ?%")
-
-
-def _passt(ziel, werte):
-    """Sehen die Werte einer Spalte so aus, wie es die Zielspalte verlangt? (mind. 70 %)"""
-    werte = [w for w in werte if w][:200]
-    if not werte:
-        return False
-    verschieden = len(set(werte)) / len(werte)
-    laenge = sum(len(w) for w in werte) / len(werte)
-    if ziel == "Artikelnummer":          # kurzer Code mit Ziffern, fast immer eindeutig, kein Preis
-        preisartig = sum(1 for w in werte if re.fullmatch(r"-?[\d'’.,]*\d[.,]\d{2}( ?[A-Z€]{1,3})?", w))
-        return (verschieden >= 0.8 and laenge <= 25 and preisartig < 0.3 * len(werte)
-                and sum(1 for w in werte if re.search(r"\d", w) and w.count(" ") <= 2) >= 0.7 * len(werte))
-    if ziel == "Bezeichnung":            # längerer Text, meist mehrere Wörter
-        return laenge >= 10 and sum(1 for w in werte if " " in w and re.search(r"[A-Za-zÄÖÜäöü]{2}", w)) \
-            >= 0.6 * len(werte)
-    if ziel == "Hersteller":             # wenige verschiedene Namen, Buchstaben
-        return verschieden <= 0.5 and laenge >= 2 and \
-            sum(1 for w in werte if re.fullmatch(r"[A-Za-zÄÖÜäöü&.\- ]+", w)) >= 0.8 * len(werte)
-    if ziel == "Einheit":                # übliche Kürzel (Stk, Stück, m, Pack …)
-        return sum(1 for w in werte if _norm(w) in EINHEITEN) >= 0.7 * len(werte)
-    if ziel == "Pos":                    # fortlaufende kleine Ganzzahlen 1, 2, 3 …
-        zahlen = [int(w) for w in werte if w.isdigit() and len(w) <= 4]
-        steigend = sum(1 for a, b in zip(zahlen, zahlen[1:]) if b > a)
-        return len(zahlen) >= 0.9 * len(werte) and len(zahlen) > 2 and steigend >= 0.8 * (len(zahlen) - 1)
-    if ziel == "Warengruppe":            # wiederkehrende Codes
-        return verschieden <= 0.5
-    if ziel == "EAN":
-        pruefung = lambda w: len(re.sub(r"\D", "", w)) in (8, 13) and ean_pruefen(w)[1]
-    elif ziel == "E-Nr":
-        pruefung = lambda w: bool(E_NR_MUSTER.fullmatch(w))
-    elif ziel == "Rabatt":               # «36%» oder Zahl zwischen 0 und 100
-        pruefung = lambda w: bool(PROZENT_MUSTER.fullmatch(w)) or (preis_lesen(w) is not None
-                                                                   and 0 <= preis_lesen(w) <= 100)
-    elif ziel in ZAHLSPALTEN:            # Menge, Preiseinheit: ganze Zahlen (1, 10, 100), keine Preise
-        pruefung = lambda w: bool(re.fullmatch(r"\d{1,6}", w.replace("'", "").replace("’", "")))
-    elif ziel in PREISSPALTEN:
-        pruefung = lambda w: preis_lesen(w) is not None
-    else:
-        return True
-    return sum(1 for w in werte if pruefung(w)) >= 0.7 * len(werte)
-
-
 def _zuordnung_inhalt(df, zuordnung):
     """Erkennt Spalten am Inhalt, wenn der Name nichts sagt: EAN (Prüfziffer), E-Nr («000 000 000»),
     Rabatt («36%»), Artikelnummer (eindeutiger Code), Bezeichnung (längster Text), Einheit, Hersteller.
     Preise bleiben der KI überlassen (EK und UVP sehen gleich aus)."""
-    # nur die vollständigen Zeilen ansehen (nicht Zwischentitel, Summen, Hinweistexte)
-    voll = df.apply(lambda z: sum(1 for v in z if _zelle(v)), axis=1)
-    daten = df[voll >= max(2, voll.max() - 2)] if len(df) else df
+    daten = _artikelzeilen(df)
     for ziel, muster in (("EAN", None), ("E-Nr", None), ("Rabatt", PROZENT_MUSTER), ("Pos", None),
                          ("Artikelnummer", None),
                          ("Bezeichnung", None), ("Einheit", None), ("Hersteller", None)):
-        if zuordnung[ziel]:
+        if zuordnung[ziel] or ziel == "Artikelnummer" and zuordnung["Herstellernummer"]:
             continue
         kandidaten = []
         for s in df.columns:
             if s in zuordnung.values():
                 continue
+            if ziel in ("Einheit", "Hersteller") and not re.match(r"spalte \d+$", _norm(s)) and _norm(s) not in MEHRDEUTIG:
+                continue                    # «Farbe» oder «Leistung» hat eine eigene Bedeutung
             werte = [_zelle(v) for v in daten[s]]
             if muster is not None and not any(muster.fullmatch(w) for w in werte if w):
                 continue                    # Rabatt nur, wenn wirklich «%» vorkommt
@@ -602,7 +654,7 @@ def _zuordnung_inhalt(df, zuordnung):
 def _preise_inhalt(daten, zuordnung):
     """Preisrollen über Rechenbeziehungen erkennen statt raten:
       mit Rabatt:  Bruttopreis ÷ Preiseinheit × (1 − Rabatt) × Menge ≈ Nettobetrag
-      ohne Rabatt: genau zwei Preisspalten -> die durchgehend kleinere ist EK, die grössere UVP"""
+      ohne Rabatt: genau zwei Preisspalten -> die durchgehend kleinere ist EK, die grössere UVP; genau eine -> EK"""
     frei = [s for s in daten.columns if s not in zuordnung.values()]
     zahlen = {}
     for s in frei:
@@ -637,7 +689,6 @@ def _preise_inhalt(daten, zuordnung):
                             if None in (b, n, r, p, m) or not p:
                                 return False
                             return abs(b / p * (1 - r) * m - n) <= max(0.02, 0.005 * n)
-
                         wert = (anteil(stimmt), (pe is not None) + (menge is not None))
                         if wert >= beste[:2]:
                             beste = (*wert, (brutto, netto, pe, menge))
@@ -651,7 +702,9 @@ def _preise_inhalt(daten, zuordnung):
             return
     if not zuordnung.get("Rabatt") and not (zuordnung["Einkaufspreis"] or zuordnung["UVP"]):
         preise = [s for s, w in zahlen.items() if any(x is not None and not float(x).is_integer() for x in w)]
-        if len(preise) == 2:
+        if len(preise) == 1:
+            zuordnung["Einkaufspreis"] = preise[0]
+        elif len(preise) == 2:
             a, b = preise
             if anteil(lambda i: None not in (zahlen[a][i], zahlen[b][i]) and zahlen[a][i] < zahlen[b][i]) >= 0.9:
                 zuordnung.update(Einkaufspreis=a, UVP=b)
@@ -659,23 +712,52 @@ def _preise_inhalt(daten, zuordnung):
                 zuordnung.update(Einkaufspreis=b, UVP=a)
 
 
+def zuordnung_schnell(df):
+    """Zuordnung aus Überschriften und Inhalt, ohne KI (für den Assistenten, Mail-Anhänge und als erster Schritt)."""
+    zuordnung = zuordnung_regeln(list(df.columns), df)
+    if len(df):
+        _zuordnung_inhalt(df, zuordnung)
+    _brutto_korrigieren(zuordnung, df.columns)
+    return zuordnung
+
+
+def fehlt_wichtiges(zuordnung):
+    """Zielspalten, ohne die eine Preisliste nicht brauchbar ist: Nummer, Bezeichnung, Preis."""
+    offen = []
+    if not any(zuordnung.get(z) for z in ID_SPALTEN):
+        offen.append("Artikelnummer")
+    if not zuordnung.get("Bezeichnung"):
+        offen.append("Bezeichnung")
+    if not any(zuordnung.get(z) for z in ("Einkaufspreis", "Bruttopreis", "Nettobetrag")):
+        offen.append("Einkaufspreis")
+    return offen
+
+
+# -----------------------------------------------------------------------------
+#  2b. Zuordnung mit lokalem LLM (Ollama) – nur, wenn etwas Wichtiges fehlt
+# -----------------------------------------------------------------------------
+
+# Alle KI-Aufrufe laufen über ki.py (Modellwahl, RAM-Prüfung, Rückfall). Hier nur die Aufgaben.
+
+
+SYSTEM_PM = ("Du bist ein sorgfältiger Assistent im Produktmanagement eines Schweizer "
+             "Elektronik-Händlers. Du verarbeitest Lieferanten-Preislisten. "
+             "Antworte ausschliesslich mit gültigem JSON im verlangten Format. Erfinde nichts.")
+
+
 def zuordnung_ki(df, texte):
-    """Spaltenzuordnung: zuerst Stichwort-Regeln und Inhalte, die lokale KI nur für die Spalten,
-    die danach noch unklar sind. So bekommt die KI wenige Optionen (genauer) und einen kurzen
-    Prompt (schneller). Ist keine KI nutzbar, bleibt es bei den Regeln.
+    """Spaltenzuordnung: zuerst Überschriften und Inhalte. Die lokale KI kommt nur dazu, wenn danach Nummer,
+    Bezeichnung oder Preis fehlen. So geht es meistens sofort, und die KI hat wenige Möglichkeiten (genauer).
 
     Rückgabe: (zuordnung, waehrung, info)
       info = None (KI nicht nötig) · Aufruf-Info aus ki.py · {"fehler": text} (Regeln statt KI)"""
-    spalten = list(df.columns)
     waehrung = waehrung_erkennen(texte)
-    # sichere Regel-Treffer behalten; Treffer über unklare Namen («Nr», «Total» …) prüft die KI
-    regeln = zuordnung_regeln(spalten)
-    zuordnung = {z: (s if s and _norm(s) not in MEHRDEUTIG else None) for z, s in regeln.items()}
-    _zuordnung_inhalt(df, zuordnung)
-    offene_spalten = [s for s in spalten if s not in zuordnung.values()]
-    offene_ziele = [z for z in ZIELSPALTEN if not zuordnung[z]]
-    if not offene_spalten or not offene_ziele:
+    zuordnung = zuordnung_schnell(df)
+    fehlend = fehlt_wichtiges(zuordnung)
+    offene_spalten = [s for s in df.columns if s not in zuordnung.values() and any(_zelle(v) for v in df[s])]
+    if not fehlend or not offene_spalten:
         return zuordnung, waehrung, None
+    offene_ziele = [z for z in ZIELSPALTEN if z in fehlend or "Einkaufspreis" in fehlend and z in PREISSPALTEN and not zuordnung[z]]
 
     # die 5 vollständigsten Zeilen als Beispiel (nicht Hinweistexte am Anfang), lange Texte gekürzt
     voll = df.apply(lambda z: sum(1 for v in z if _zelle(v)), axis=1)
@@ -702,22 +784,35 @@ def zuordnung_ki(df, texte):
         erg, info = ki.json_anfrage("spalten_zuordnen", SYSTEM_PM, prompt, schema)
     except ki.KiNichtVerfuegbar as fehler:
         erg, info = {}, {"fehler": str(fehler)}
+    daten = _artikelzeilen(df)
     for z in offene_ziele:
         s = erg.get(z)
         # nichts doppelt vergeben, und die Werte müssen zur Zielspalte passen (Preis wie ein Preis …)
-        if s in offene_spalten and s not in zuordnung.values() and _passt(z, [_zelle(v) for v in df[s]]):
-            zuordnung[z] = s
-    for z, s in regeln.items():         # KI unsicher -> Regel-Treffer mit unklarem Namen behalten
-        if s and not zuordnung[z] and s not in zuordnung.values():
+        if s in offene_spalten and s not in zuordnung.values() and _passt(z, [_zelle(v) for v in daten[s]]):
             zuordnung[z] = s
     if zuordnung.get("Bruttopreis") and not zuordnung.get("Rabatt") and not zuordnung.get("Einkaufspreis"):
         zuordnung["Einkaufspreis"], zuordnung["Bruttopreis"] = zuordnung["Bruttopreis"], None
-    _brutto_korrigieren(zuordnung)
+    _brutto_korrigieren(zuordnung, df.columns)
     return zuordnung, waehrung, info
 
 
+def _textstuecke(text, laenge=2600):
+    """Seitentext in Stücke teilen, die das Modell ganz lesen und beantworten kann (immer am Zeilenende)."""
+    stuecke, zeilen, n = [], [], 0
+    for zeile in text.splitlines():
+        if zeilen and n + len(zeile) > laenge:
+            stuecke.append("\n".join(zeilen))
+            zeilen, n = [], 0
+        zeilen.append(zeile)
+        n += len(zeile) + 1
+    if "".join(zeilen).strip():
+        stuecke.append("\n".join(zeilen))
+    return stuecke
+
+
 def artikel_aus_text_ki(texte, fortschritt=None):
-    """Für PDFs ohne erkennbare Tabelle: die KI liest die Artikel direkt aus dem Seitentext.
+    """Für PDFs ohne erkennbare Tabelle: die KI liest die Artikel direkt aus dem Seitentext, lange Seiten in Stücken.
+    `fortschritt(seite, anzahl, anteil)`.
 
     Rückgabe: (DataFrame, info des letzten Aufrufs). Wirft ki.KiNichtVerfuegbar."""
     schema = {
@@ -736,17 +831,19 @@ def artikel_aus_text_ki(texte, fortschritt=None):
     }
     ziele = "\n".join(f"- {z}: {b}" for z, b in ZIELSPALTEN.items())
     alle, info = [], None
-    for i, text in enumerate(texte):
+    stuecke = [(i, t) for i, text in enumerate(texte) for t in _textstuecke(text)]
+    for nr, (seite, text) in enumerate(stuecke):
         if fortschritt:
-            fortschritt(i, len(texte))
-        if not text.strip():
-            continue
+            fortschritt(seite, len(texte), nr / len(stuecke))
         prompt = (f"Lies alle Artikel aus diesem Seitentext einer Preisliste.\n\nFelder:\n{ziele}\n\n"
                   "Übernimm Werte genau so, wie sie im Text stehen (Preise als Text, z.B. \"1'249.00\"). "
                   "Leerer Text \"\", wenn ein Feld fehlt. Überschriften, Fusszeilen und Hinweise sind keine Artikel.\n\n"
-                  f"Seitentext:\n{text[:6000]}")
+                  f"Seitentext:\n{text}")
         erg, info = ki.json_anfrage("text_aus_pdf", SYSTEM_PM, prompt, schema)
-        alle += erg.get("artikel", [])
+        # Übernommen wird nur, was wirklich im Text steht (kleine Modelle ergänzen gern etwas)
+        for a in erg.get("artikel", []):
+            if any(a.get(z) and str(a[z]).strip() in text for z in ID_SPALTEN + ("Bezeichnung",)):
+                alle.append(a)
     df = pd.DataFrame(alle, columns=list(ZIELSPALTEN)).fillna("")
     return df, info
 
@@ -755,15 +852,33 @@ def artikel_aus_text_ki(texte, fortschritt=None):
 #  3. Umwandeln und bereinigen
 # -----------------------------------------------------------------------------
 
-def preis_lesen(s):
-    """Versteht 1'234.50 · 1.234,50 · 1234,5 · CHF 12.90 · 12.– · € 9,99"""
+def dezimalzeichen(werte):
+    """«.» oder «,» – so, wie die Spalte die Kommastellen schreibt («1.234,50» / «1'234.50»). None = nicht erkennbar."""
+    punkt = komma = 0
+    for w in werte:
+        t = re.sub(r"[^\d.,]", "", str(w or ""))
+        if "." in t and "," in t:
+            if t.rfind(",") > t.rfind("."):
+                komma += 3
+            else:
+                punkt += 3
+        elif re.search(r"\d\.\d{1,2}$|^0\.\d+$|\.\d{4,}$", t):
+            punkt += 1
+        elif re.search(r"\d,\d{1,2}$|^0,\d+$|,\d{4,}$", t):
+            komma += 1
+    return None if punkt == komma else "." if punkt > komma else ","
+
+
+def preis_lesen(s, dezimal=None):
+    """Versteht 1'234.50 · 1.234,50 · 1234,5 · CHF 12.90 · 12.– · € 9,99 · 0.0345 (bis 4 Stellen).
+    `dezimal`: Komma-Zeichen der Spalte (dezimalzeichen()), für mehrdeutige Werte wie «1.234»."""
     if s is None:
         return None
     t = str(s).strip()
     if not t:
         return None
     t = re.sub(r"(?i)chf|eur|usd|sfr|fr\.|[€$]", "", t)
-    t = t.replace("'", "").replace("’", "").replace(" ", "").replace(" ", "")
+    t = re.sub(r"['’´` \u00a0\u2009\u202f]", "", t)
     t = re.sub(r"[.,][-–—]+$", "", t)          # 12.– oder 12,-
     t = t.replace("–", "-").replace("—", "-")
     if not re.fullmatch(r"-?[\d.,]+", t) or not re.search(r"\d", t):
@@ -775,16 +890,28 @@ def preis_lesen(s):
             t = t.replace(",", "")
     elif "," in t:
         teile = t.split(",")
-        if len(teile) == 2 and len(teile[1]) in (1, 2):
-            t = t.replace(",", ".")                 # 12,5 / 12,50
+        if len(teile) == 2 and (len(teile[1]) != 3 or dezimal == "," or teile[0] in ("0", "-0")):
+            t = t.replace(",", ".")                 # 12,5 / 12,50 / 0,034
         else:
             t = t.replace(",", "")                  # 1,234
-    elif t.count(".") > 1:
-        t = t.replace(".", "")                      # 1.234.567
+    elif t.count(".") > 1 or (dezimal == "," and re.fullmatch(r"-?\d{1,3}\.\d{3}", t)):
+        t = t.replace(".", "")                      # 1.234.567 · 1.234 in einer Liste mit «12,50»
     try:
-        return round(float(t), 2)
+        return round(float(t), 4)
     except ValueError:
         return None
+
+
+def zahl_lesen(s):
+    """Ganze Zahl aus Mengen- und Lagerspalten: «10», «1'250», «10 Stk», «> 100» -> 100. Sonst None."""
+    t = re.sub(r"(?<=\d)['’ .,](?=\d{3}\b)", "", str(s or "").strip())
+    m = re.match(r"^[>≥~]?\s*(-?\d+)(?:[.,]0+)?(?!\d)(?![.,]\d)", t)
+    return int(m.group(1)) if m else None
+
+
+def _preis_runden(x):
+    """Berechnete Preise: ab 1 Franken auf Rappen, darunter (Kleinteile) auf 4 Stellen."""
+    return round(x, 2) if abs(x) >= 1 else round(x, 4)
 
 
 def ean_pruefen(s):
@@ -799,6 +926,15 @@ def ean_pruefen(s):
     return z, (10 - summe % 10) % 10 == int(z[-1])
 
 
+def ean_bereinigen(s):
+    """Wie ean_pruefen, ergänzt aber verlorene führende Nullen (Excel macht aus 0076… eine Zahl; US-Codes haben
+    12 Stellen und entsprechen einer EAN mit 0 davor)."""
+    z, ok = ean_pruefen(s)
+    if 9 <= len(z) <= 12 and ean_pruefen(z.zfill(13))[1]:
+        return z.zfill(13), True
+    return z, ok
+
+
 def umwandeln(df, zuordnung, waehrung="CHF"):
     """Füllt die Zielspalten und prüft jede Zeile.
 
@@ -807,19 +943,28 @@ def umwandeln(df, zuordnung, waehrung="CHF"):
       ausgelassen – Zeilen ohne Artikelnummer/EAN und ohne Preis (Überschriften, Summen …)
     """
     artikel, ausgelassen = [], []
+    komma = {p: dezimalzeichen([_zelle(v) for v in df[zuordnung[p]]]) if zuordnung.get(p) in df else None for p in PREISSPALTEN}
     for _, roh in df.iterrows():
         z = {ziel: (_zelle(roh[q]) if q else "") for ziel, q in zuordnung.items()}
         z.update({ziel: "" for ziel in ZIELSPALTEN if ziel not in z})
         hinweise = []
 
-        for p in PREISSPALTEN + ZAHLSPALTEN:
+        for p in PREISSPALTEN:
             if z[p]:
-                wert = preis_lesen(z[p])
+                wert = preis_lesen(z[p], komma.get(p))
                 if wert is None:
                     hinweise.append(f"{p} unlesbar: «{z[p]}»")
                 z[p] = wert
             else:
                 z[p] = None
+        for p in ZAHLSPALTEN:
+            text = z[p]
+            z[p] = zahl_lesen(text) if text else None
+            if text and z[p] is None and p in ("Menge", "Preiseinheit"):
+                if p == "Preiseinheit" and text in ("%", "‰"):
+                    z[p] = 100 if text == "%" else 1000
+                else:
+                    hinweise.append(f"{p} unlesbar: «{text}»")
         if z["Rabatt"]:
             text = z["Rabatt"]
             wert = preis_lesen(text.replace("%", ""))
@@ -832,7 +977,7 @@ def umwandeln(df, zuordnung, waehrung="CHF"):
             z["Rabatt"] = None
 
         if z["EAN"]:
-            z["EAN"], ok = ean_pruefen(z["EAN"])
+            z["EAN"], ok = ean_bereinigen(z["EAN"])
             if not ok:
                 hinweise.append("EAN ungültig")
 
@@ -842,19 +987,25 @@ def umwandeln(df, zuordnung, waehrung="CHF"):
         gefuellt = sum(1 for v in roh.tolist() if _zelle(v))
         zwischentitel = gefuellt == 1 and not hat_preis      # z.B. «Leuchten»
         summe = not hat_id and (not z["Bezeichnung"] or SUMMEN_MUSTER.search(inhalt.replace(" | ", " ")))
+        if not inhalt:
+            continue
         if zwischentitel or summe or (not hat_id and not hat_preis):
             ausgelassen.append({"Inhalt": inhalt})
             continue
 
         # Einkaufspreis pro Stück berechnen, wenn er nicht direkt in der PDF steht
-        pro_stueck = None
+        pro_stueck, pe = None, z["Preiseinheit"] or 1
         if z["Bruttopreis"] is not None:
-            pe = z["Preiseinheit"] or 1
             pro_stueck = z["Bruttopreis"] / pe * (1 - (z["Rabatt"] or 0))
         aus_betrag = z["Nettobetrag"] / z["Menge"] if z["Nettobetrag"] is not None and z["Menge"] else None
         if z["Einkaufspreis"] is None and not zuordnung.get("Einkaufspreis"):
             berechnet = aus_betrag if aus_betrag is not None else pro_stueck
-            z["Einkaufspreis"] = None if berechnet is None else round(berechnet, 2)
+            z["Einkaufspreis"] = None if berechnet is None else _preis_runden(berechnet)
+        elif pe > 1 and z["Einkaufspreis"] and not (pro_stueck is not None and abs(z["Einkaufspreis"] - pro_stueck) <= max(0.02, pro_stueck * 0.01)):
+            hinweise.append(f"Preis gilt für {pe} Stück, umgerechnet auf 1 Stück")
+            z["Einkaufspreis"] = _preis_runden(z["Einkaufspreis"] / pe)
+            if z["UVP"]:
+                z["UVP"] = _preis_runden(z["UVP"] / pe)
         if pro_stueck is not None and aus_betrag is not None and abs(pro_stueck - aus_betrag) > max(0.02, aus_betrag * 0.005):
             hinweise.append(f"Preis/Rabatt ergibt {pro_stueck:.2f}, Nettobetrag/Menge {aus_betrag:.2f}")
 
@@ -898,7 +1049,7 @@ def _blatt(wb, titel, df, textspalten=(), preisspalten=(), markieren=None, proze
     for i, name in enumerate(df.columns, start=1):
         buchstabe = get_column_letter(i)
         zahlformat = ("@" if name in textspalten           # EAN/Artikelnr. nicht als Zahl (sonst 4.01E+12)
-                      else "#,##0.00" if name in preisspalten else "0.0%" if name in prozentspalten else None)
+                      else "#,##0.00##" if name in preisspalten else "0.0%" if name in prozentspalten else None)
         ws.column_dimensions[buchstabe].width = excel_stil.breite(df[name].head(500), name, zahlformat)
         for c in ws[buchstabe][1:]:
             if len(str(c.value or "")) > 58:

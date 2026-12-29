@@ -53,7 +53,8 @@ GRENZEN = {
     "wissen_antwort": {"num_ctx": 4096, "num_predict": 500},
     "antwort_entwurf": {"num_ctx": 6144, "num_predict": 1000},
     "anhang_zusammenfassen": {"num_ctx": 4096, "num_predict": 400},
-    "trend_einordnen": {"num_ctx": 2048, "num_predict": 200},   # ganzer Verlauf + bis zu 3 Vorschläge      # 6 Auszüge à ~1000 Zeichen + Antwort
+    "trend_einordnen": {"num_ctx": 2048, "num_predict": 200},
+    "text_aus_pdf": {"num_ctx": 8192, "num_predict": 4500},        # ein Stück Seitentext, viele Felder pro Artikel
 }
 
 # Zeitlimit pro Modellgrösse (Sekunden). Erster Aufruf lädt das Modell (ohne Grafikkarte langsam).

@@ -9,6 +9,7 @@ import threading
 from fastapi import APIRouter, Body
 
 import pendenzen
+import trend_regeln
 import trends
 import zustaendigkeit
 from web.gemeinsam import fehler, sauber
@@ -20,6 +21,8 @@ router = APIRouter(prefix="/api/trends")
 @router.get("")
 def zustand(tage: int = 60):
     e = trends.einstellungen()
+    if e["an"]:
+        trends.bereit()
     liste = trends.eintraege(tage) if e["an"] else []
     letzte = trends.letzter_lauf()
     woche = (dt.datetime.now() - dt.timedelta(days=7)).isoformat()
@@ -27,17 +30,28 @@ def zustand(tage: int = 60):
     for x in liste:
         if x["status"] == "neu" and x["pm"]:
             pro_pm[x["pm"]] = pro_pm.get(x["pm"], 0) + 1
+    unsere = [x for x in liste if x["pm"]]
     return sauber({
         "einstellungen": e, "laeuft": trends.STAND["laeuft"], "stand_text": trends.STAND["text"],
         "fehler": trends.STAND["fehler"] or (json.loads(letzte["fehler"]) if letzte and letzte["fehler"] else {}),
         "letzte": letzte["zeit"] if letzte else None, "eintraege": liste,
         "themen": [{"thema": t, "jetzt": n, "vorher": v, "prozent": p} for t, n, v, p in trends.themen_im_aufwind()] if e["an"] else [],
-        "kennzahlen": {"neu_woche": sum(1 for x in liste if x["datum"] >= woche),
-                       "matter": sum(1 for x in liste if x["quelle"] == "matter"),
-                       "neue_hersteller": sum(1 for x in liste if not x["bei_uns"] and x["hersteller"]),
+        "kennzahlen": {"neu_woche": sum(1 for x in unsere if x["datum"] >= woche),
+                       "bei_uns": sum(1 for x in unsere if x["bei_uns"]),
+                       "neue_hersteller": sum(1 for x in unsere if not x["bei_uns"]),
                        "vorgemerkt": sum(1 for x in liste if x["status"] == "vorgemerkt")},
-        "pro_pm": pro_pm, "pms": [p["name"] for p in pendenzen.pms()], "pm_farben": pm_farben(),
-        "zustaendigkeiten": zustaendigkeit.anzahl(), "themen_liste": list(trends.THEMEN)})
+        "pro_pm": pro_pm, "ohne_pm": len(liste) - len(unsere), "pms": [p["name"] for p in pendenzen.pms()], "pm_farben": pm_farben(),
+        "zustaendigkeiten": zustaendigkeit.anzahl(), "themen_liste": list(trends.THEMEN),
+        "themen_pm": trend_regeln.thema_pms(), "unbekannte_kuerzel": list(zustaendigkeit.unbekannte_kuerzel()) if zustaendigkeit.anzahl() else []})
+
+
+@router.post("/thema")
+def thema(d: dict = Body(...)):
+    """Wer betreut dieses Thema? pm "" = automatisch nach deiner Liste, "-" = niemand."""
+    if d.get("thema") not in trends.THEMEN:
+        fehler("Dieses Thema gibt es nicht.")
+    trends.thema_pm_setzen(d["thema"], d.get("pm") or None)
+    return sauber(trend_regeln.thema_pms())
 
 
 @router.post("/einstellungen")
@@ -54,7 +68,11 @@ def einstellungen(d: dict = Body(...)):
                           "region": f.get("region") if f.get("region") in ("Schweiz", "Europa", "Welt") else "Welt",
                           "an": bool(f.get("an", True))})
         d["feeds"] = feeds
+    if "ausblenden" in d:
+        d["ausblenden"] = list(dict.fromkeys(w.strip() for w in d["ausblenden"] if len(w.strip()) >= 3))[:100]
     e = trends.einstellungen_setzen(**d)
+    if "ausblenden" in d:
+        trends.neu_einordnen()
     if d.get("an") and not trends.letzter_lauf():          # beim ersten Einschalten gleich einmal lesen
         aktualisieren()
     return sauber(e)
@@ -73,12 +91,14 @@ def standard_feeds():
     return sauber(trends.einstellungen_setzen(feeds=trends.FEEDS_STANDARD))
 
 
+@router.post("/{eintrag_id}/pm")
+def pm(eintrag_id: str, d: dict = Body(...)):
+    return {"thema": trends.pm_setzen(eintrag_id, d.get("pm") or None)}
+
+
 @router.post("/{eintrag_id}/vormerken")
 def vormerken(eintrag_id: str, d: dict = Body(default={})):
-    pm = trends.vormerken(eintrag_id, d.get("pm"))
-    if pm is None and not d.get("pm"):
-        return {"pm": None}
-    return {"pm": pm}
+    return {"pm": trends.vormerken(eintrag_id, d.get("pm"))}
 
 
 @router.post("/{eintrag_id}/status")

@@ -1,12 +1,12 @@
 // Mails: im Zusammenhang einordnen, zeigen, wo du dran bist, Anhänge auswerten, Antworten vorschlagen und das
 // Antwort-/Weiterleiten-Fenster in Outlook öffnen. Gesendet wird nie etwas.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  BookOpen, Bot, Check, CheckCheck, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Flag, Forward, Hand, Hourglass, Inbox, Link2, Mail,
-  MessagesSquare, Paperclip, RefreshCw, Reply, ReplyAll, Save, Sparkles, StopCircle, Table2, Tag, Trash2, X,
+  ArrowRight, BookOpen, Bot, Check, CheckCheck, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Flag, Forward, Hand, Hourglass, Inbox, Link2, Mail,
+  MessagesSquare, Package, Paperclip, RefreshCw, Reply, ReplyAll, Save, Sparkles, StopCircle, Table2, Tag, Trash2, X,
 } from 'lucide-react'
-import { get, hochladen, post, tokenLaden } from '../api'
+import { aufWarten, get, hochladen, post, tokenLaden } from '../api'
 import {
   Ablage, Auswahl, Badge, Balken, Feld, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Leer, Md, Reiter, Schalter, Segmente, Suchfeld, Zustand,
   useAktion, useDaten, useMeldung,
@@ -15,6 +15,7 @@ import { geaendertMelden } from '../Aufgabe'
 import { MailTitel, PmZeichen } from '../teile'
 import { absenderName, fristSatz, kuerzen, n, zeitText } from '../texte'
 import { useThema } from '../anzeige'
+import { artikelEroeffnen, preislisteOeffnen } from './Preisliste'
 
 // ---------------------------------------------------------------------------
 //  Automatisch im Hintergrund
@@ -113,7 +114,10 @@ function Quelle({ info, setInfo, stand, laden, laeuft }) {
 // ---------------------------------------------------------------------------
 //  Anhänge
 // ---------------------------------------------------------------------------
+const istDatenblatt = (a) => !a.fehler && !a.preisliste && a.art === 'Datenblatt' && /\.pdf$/i.test(a.name)
+
 function AnhangKarte({ mailId, nr, a }) {
+  const navigate = useNavigate()
   const [frage, setFrage] = useState('')
   const [antworten, setAntworten] = useState(a.antworten || [])
   const [excel, setExcel] = useState(null)
@@ -121,13 +125,16 @@ function AnhangKarte({ mailId, nr, a }) {
   if (a.fehler) return <div className="kasten-karte"><b>{a.name}</b><div className="leise">{a.fehler}</div></div>
   const umfang = a.tabellen?.length ? a.tabellen.slice(0, 3).map((b) => `${b.blatt}: ${n(b.zeilen, 'Zeile', 'Zeilen')}`).join(', ') : n(a.seiten, 'Seite', 'Seiten')
   const p = a.preisliste
+  const listeOeffnen = async () => { const r = await los(async () => aufWarten(await post('/mail/anhang/oeffnen', { id: mailId, nr, als: 'liste' }))); if (r) preislisteOeffnen(navigate, r) }
+  const blattOeffnen = async () => { const r = await los(() => post('/mail/anhang/oeffnen', { id: mailId, nr, als: 'datenblatt' })); if (r) artikelEroeffnen(navigate, null, null, null, [r]) }
   const alsExcel = async () => { const r = excel || await los(() => post('/mail/anhang/excel', { id: mailId, nr })); if (r) { setExcel(r); los(() => tokenLaden(r.token, r.name), 'Excel gespeichert – im Ordner «Downloads»') } }
   return (
     <div className="kasten-karte stapel" style={{ gap: '.75rem' }}>
       <div className="zeile"><FileText size={20} style={{ color: 'var(--akzent-text)' }} aria-hidden="true" /><b style={{ overflowWrap: 'anywhere' }}>{a.name}</b><Badge farbe="blau">{a.art}</Badge><span className="sehr-leise">{umfang}</span></div>
       <Md text={a.zusammenfassung} />
       {a.wichtig?.length > 0 && <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>{a.wichtig.map((w) => <li key={w}>{w}</li>)}</ul>}
-      {p && <Hinweis art={p.hinweise || p.lesehinweis ? 'warnung' : 'ok'} titel={`Preisliste mit ${p.artikel} Artikeln erkannt.`} rechts={<Knopf icon={Table2} laeuft={laeuft} onClick={alsExcel}>Als Excel herunterladen</Knopf>}>{p.hinweise ? `${n(p.hinweise, 'Zeile', 'Zeilen')} zum Prüfen (in der Excel gelb). ` : ''}{p.lesehinweis || ''}</Hinweis>}
+      {p && <Hinweis art={p.hinweise || p.lesehinweis ? 'warnung' : 'ok'} titel={`Preisliste mit ${p.artikel} Artikeln erkannt.`} rechts={<div className="zeile"><Knopf art="haupt" icon={ArrowRight} laeuft={laeuft} onClick={listeOeffnen}>Liste öffnen</Knopf><Knopf icon={Table2} laeuft={laeuft} onClick={alsExcel}>Als Excel herunterladen</Knopf></div>}>Öffnen, um die CSV für das ImportTool zu holen oder Artikel zu eröffnen. {p.hinweise ? `${n(p.hinweise, 'Zeile', 'Zeilen')} zum Prüfen (in der Excel gelb). ` : ''}{p.lesehinweis || ''}</Hinweis>}
+      {istDatenblatt(a) && <div><Knopf icon={Package} laeuft={laeuft} onClick={blattOeffnen}>Artikel aus diesem Datenblatt eröffnen</Knopf></div>}
       <form className="zeile" style={{ flexWrap: 'nowrap' }} onSubmit={async (e) => {
         e.preventDefault()
         if (!frage.trim()) return
@@ -144,13 +151,29 @@ function AnhangKarte({ mailId, nr, a }) {
 }
 
 function Anhaenge({ mailId }) {
+  const navigate = useNavigate()
   const [liste, setListe] = useState(undefined)
   const [laeuft, los] = useAktion()
   useEffect(() => { post('/mail/anhaenge', { id: mailId }).then(setListe).catch(() => setListe(null)) }, [mailId])
   if (liste === undefined) return <Laedt />
   if (liste === null) return <div><p className="leise" style={{ margin: '0 0 .8rem' }}>Der Assistent liest die Anhänge und fasst sie zusammen.</p><Knopf icon={Paperclip} laeuft={laeuft} onClick={async () => { const r = await los(() => post('/mail/anhaenge', { id: mailId, lesen: true })); if (r !== undefined) setListe(r || []) }}>Anhänge lesen</Knopf></div>
   if (!liste.length) return <p className="leise" style={{ margin: 0 }}>Diese Mail hat keine Anhänge.</p>
-  return <div className="stapel">{liste.map((a, i) => <AnhangKarte key={`${a.name}-${i}`} mailId={mailId} nr={i} a={a} />)}</div>
+  // Preisliste und Datenblätter in derselben Mail: zusammen zur Artikeleröffnung
+  const nrListe = liste.findIndex((a) => a.preisliste), nrBlaetter = liste.flatMap((a, i) => (istDatenblatt(a) ? [i] : []))
+  const oeffnen = (nr, als) => post('/mail/anhang/oeffnen', { id: mailId, nr, als })
+  const alleOeffnen = async () => {
+    const r = await los(async () => {
+      const blaetter = []
+      for (const i of nrBlaetter) blaetter.push(await oeffnen(i, 'datenblatt'))
+      return { blaetter, info: nrListe >= 0 ? await aufWarten(await oeffnen(nrListe, 'liste')) : null }
+    })
+    if (r) artikelEroeffnen(navigate, r.info, null, null, r.blaetter)
+  }
+  const zusammen = nrBlaetter.length + (nrListe >= 0 ? 1 : 0) > 1 && nrBlaetter.length > 0
+  return <div className="stapel">
+    {zusammen && <div><Knopf icon={Package} laeuft={laeuft} onClick={alleOeffnen}>Artikel eröffnen mit {[nrListe >= 0 && 'Preisliste', nrBlaetter.length && n(nrBlaetter.length, 'Datenblatt', 'Datenblättern')].filter(Boolean).join(' und ')}</Knopf></div>}
+    {liste.map((a, i) => <AnhangKarte key={`${a.name}-${i}`} mailId={mailId} nr={i} a={a} />)}
+  </div>
 }
 
 // ---------------------------------------------------------------------------

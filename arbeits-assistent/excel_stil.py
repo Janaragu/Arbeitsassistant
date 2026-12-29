@@ -43,7 +43,7 @@ def breite(werte, titel, zahlformat=None):
         if v is None or v != v:                    # leer / NaN
             return 0
         if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return len(f"{v:.1%}") if zahlformat and "%" in zahlformat else len(f"{v:,.2f}")
+            return len(f"{v:.1%}") if zahlformat and "%" in zahlformat else max(len(f"{v:,.2f}"), len(f"{v:,.4f}".rstrip("0")))
         return len(str(v))
     return min(60, max(11, len(str(titel)) + 5, max([laenge(v) for v in werte], default=0) + 3))
 

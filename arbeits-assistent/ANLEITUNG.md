@@ -64,6 +64,7 @@ Stück von Blau auf warmes Licht. Daneben schreibst du dem Assistenten, was du w
 
 - «Was ist heute dringend?» oder «Was ist für Ben offen?»
 - «Notiere: Muster an Meier senden bis Freitag für Ben» – Frist und PM werden aus dem Satz erkannt.
+- «Merk dir, Lumina gibt 2 % Skonto» – siehe Gedächtnis.
 - «Erstelle eine PowerPoint», «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen» – der Assistent
   fragt nach den Dateien und gibt dir das Ergebnis zum Herunterladen.
 - «Termine heute», «Meetings diese Woche», «Was hat Ben morgen im Kalender?» (wenn Ben seinen Kalender in Outlook für dich
@@ -91,8 +92,9 @@ wessen Stil («Wie ich» nimmt deine gesendeten Mails als Vorbild, «Wie Ben …
 drückst.** Bei Mails, die auf andere warten, heisst der Knopf «Nachfassen».
 
 **Mehr** zeigt pro Mail den Verlauf, die Anhänge und die Einordnung. Anhänge werden zusammengefasst, du kannst Fragen dazu
-stellen, Preislisten direkt als Excel herunterladen und sie in «Dokumente fragen» aufnehmen. Änderst du Thema oder
-Wichtigkeit, merkt sich das Tool das für ähnliche Mails. Der Papierkorb bei einer Aufgabe heisst «das ist keine Aufgabe»
+stellen und sie in «Dokumente fragen» aufnehmen. Eine Preisliste öffnest du direkt für das ImportTool oder die
+Artikeleröffnung, auf Wunsch zusammen mit den Datenblättern aus derselben Mail. Änderst du Thema oder Wichtigkeit, merkt sich
+das Tool das für ähnliche Mails. Der Papierkorb bei einer Aufgabe heisst «das ist keine Aufgabe»
 und wird ebenfalls gelernt.
 
 **Postfach und Zeitraum** (unten): Zeitraum, Anzahl, Unterordner und das Team-Postfach. Fehlt eures in der Liste,
@@ -136,21 +138,41 @@ Gelesen wird mit der in Windows eingebauten Texterkennung. Der Screenshot wird n
 
 ## Preisliste umwandeln
 
-PDF, Excel oder CSV auf die Fläche ziehen. Zuoberst steht das Ergebnis mit dem Knopf zum Herunterladen, darunter die
-erkannten Spalten («Ändern», falls etwas nicht stimmt) und die Artikel. Gelbe Zeilen kurz anschauen: Dort fehlt etwas, eine
-EAN ist ungültig oder eine Artikelnummer kommt doppelt vor. «Gross ansehen» zeigt die Tabelle im ganzen Fenster. Trägst du
-den Lieferanten ein, merkt sich das Tool deine Spalten für das nächste Mal.
+PDF, Excel oder CSV auf die Fläche ziehen. Mehrseitige PDFs liest das Tool ganz: Wiederholte Überschriften, Überträge und
+Fusszeilen fallen weg, Artikel über einen Seitenwechsel bleiben zusammen, und breite Tabellen, die auf mehrere Blätter
+nebeneinander gedruckt wurden, setzt es wieder zusammen. Ganz unten siehst du, wie viele Artikel auf welcher Seite stehen.
+
+Danach wählst du, was du brauchst:
+
+- **Preise einlesen:** die CSV für das ImportTool.
+- **Neue Artikel eröffnen:** weiter zur Excel für das Artikelerfassungsjournal in Navision (nächstes Kapitel).
+- **Liste weiterverwenden:** eine saubere Excel mit allen Angaben, zum Rechnen oder Weiterleiten.
+
+Darunter stehen die erkannten Spalten («Ändern», falls etwas nicht stimmt) und die Artikel. Den Reiter «Zu prüfen» kurz
+anschauen: Dort fehlt etwas, eine EAN ist ungültig oder eine Artikelnummer kommt doppelt vor. Trägst du den Lieferanten ein,
+merkt sich das Tool deine Spalten für das nächste Mal.
+
+**Die CSV für das ImportTool** hat in der ersten Zeile die Überschriften Herstellerartikelnummer, Lieferantenartikelnummer,
+EAN, Einkaufspreis, Listenpreis, Lagerbestand und Staffelmenge, soweit sie in der Liste vorkommen. Getrennt wird mit
+Semikolon, Preise haben einen Punkt und keine Tausendertrennzeichen. Artikel ohne Nummer oder ohne Einkaufspreis kommen nicht
+hinein, das Tool sagt dir, welche das sind. Hat die Liste nur eine Artikelnummer, wählst du, ob sie vom Hersteller oder vom
+Lieferanten ist. Die CSV bitte nicht zuerst in Excel öffnen und speichern, sonst gehen führende Nullen und EAN verloren.
+
+In Navision die Kreditoren- oder Artikelkarte öffnen, Shift + Ctrl + I drücken, den Lieferanten wählen, «Preisliste
+hochladen» und die Spalten zuordnen. Danach unter Kreditoren & Einkauf › Preiskalkulation prüfen und mit «Speichern»
+übernehmen.
 
 Gut zu wissen: Steht kein Einkaufspreis in der Liste, wird er pro Stück berechnet (Nettobetrag ÷ Menge, sonst Bruttopreis
 ÷ Preiseinheit × (1 − Rabatt)). Übertrag, Total und Zwischentitel landen unter «Ausgelassen». Findet das Tool in einem PDF
-keine Tabelle, kann die KI die Artikel aus dem Text lesen. Eingescannte PDFs (nur Bilder) gehen nicht, dann beim
-Lieferanten eine digitale Version anfordern.
+keine Tabelle, kann die KI die Artikel aus dem Text lesen. Eingescannte Seiten liest die Texterkennung von Windows. Prüfe
+diese Zeilen genauer oder frag den Lieferanten nach dem Original.
 
 ## Preislisten vergleichen
 
-Alte und neue Liste wählen, auch gemischt aus PDF, Excel und CSV. Abgeglichen wird über Artikelnummer, sonst EAN, sonst
-E-Nr. Die Reiter zeigen geänderte Preise, neue und weggefallene Artikel, andere Angaben und «Zu ändern»: genau das, was im
-System angepasst werden muss. Alles steht auch in der Excel.
+Alte und neue Liste wählen, auch gemischt aus PDF, Excel und CSV. Abgeglichen wird über Artikelnummer, sonst
+Herstellernummer, EAN oder E-Nr. Die Reiter zeigen geänderte Preise, neue und weggefallene Artikel, andere Angaben und «Zu
+ändern»: genau das, was im System angepasst werden muss. Alles steht auch in der Excel. Die neuen Artikel kannst du von dort
+mit einem Klick eröffnen.
 
 ## Tabelle → Excel
 
@@ -161,9 +183,29 @@ bleiben genau so stehen.
 
 ## Artikel eröffnen
 
-Datenblätter (PDF) und wenn möglich die Preisliste dazu wählen. Zu jedem Wert steht, wo er gefunden wurde. Unsichere Werte
-sind gelb und lassen sich direkt korrigieren. «Fehlende Angaben mit der KI suchen» übernimmt nur, was wörtlich im Datenblatt
-steht. Unter «Euer Excel-Format» hinterlegst du einmal eure Vorlage, unter «Aufbau von Titel und Kurzbeschreibung» die
+Preisliste wählen und, wenn du hast, die Datenblätter dazu. Daraus wird die Excel für das Artikelerfassungsjournal in
+Navision. Vorlage-Artikel und Kreditorennr. trägst du oben einmal ein, sie gelten für alle Zeilen, und das Tool merkt sie sich
+pro Lieferant. In der Tabelle lässt sich jedes Feld ändern, Lücken sind gelb. Wähle nur die Artikel an, die du brauchst.
+
+Das Tool hält sich an diese Regeln:
+
+- Spalte A ist immer der Vorlage-Artikel. Nummer und Nummer 2 bleiben leer, die vergibt Navision.
+- EAN nur mit 13 gültigen Stellen, sonst bleibt das Feld leer. Kommt eine EAN mehrmals vor, siehst du einen Hinweis.
+- Einheit ist nur Stk oder Pack. Die Menge pro Verkaufseinheit steht nur bei Pack.
+- Preise haben einen Punkt und keine Tausendertrennzeichen.
+
+Ob ein Vorlage-Artikel gesperrt ist oder «Kein Verkauf = Ja» hat, sieht das Tool nicht. Bitte in Navision nachsehen.
+
+**Einmal einrichten:** Unter «Spaltennamen wie in Navision» die leere Vorlage hineinziehen, die du im Erfassungsjournal
+herunterlädst (Artikel & Lager › Artikel erfassen/anlegen › Excel-Import). Das Tool füllt danach genau diese Datei aus, so
+stimmen die Überschriften sicher. Ohne Vorlage nimmt es «Einkaufspreis» und «Vorgänger». Heisst es bei euch anders, änderst du
+die Namen dort von Hand.
+
+**In Navision:** Excel importieren, auf das grüne Häkchen in Spalte 2 achten und mit F11 anlegen.
+
+Der Reiter «Titel, Beschreibung, Technik» macht aus den Datenblättern die Texte und technischen Daten für den Webshop. Zu
+jedem Wert steht, wo er gefunden wurde, unsichere sind gelb. «Fehlende Angaben mit der KI suchen» übernimmt nur, was wörtlich
+im Datenblatt steht. Unter «Euer Excel-Format» hinterlegst du eure Vorlage, unter «Aufbau von Titel und Kurzbeschreibung» die
 Regeln für die Texte.
 
 ## Präsentation erstellen
@@ -187,10 +229,15 @@ Formulierungen. Kläre vorher, ob du interne Seiten lokal ablegen darfst, und pr
 ## Trend-Radar
 
 Beim ersten Mal einschalten. Danach liest das Tool einmal am Tag öffentliche Fachseiten und die Liste neu zertifizierter
-Smart-Home-Geräte (Matter) und ordnet Neuheiten über deine Zuständigkeitsliste dem passenden PM zu. «Vormerken» legt beim
-PM die Aufgabe «Trend prüfen» an, «Ausblenden» nimmt eine Meldung weg. Weitere Seiten mit RSS-Feed ergänzt du unter
-«Quellen und Einstellungen». Es wird nur gelesen, nichts gesendet. Meldet eine Quelle «Keine Internetverbindung», blockiert
-vermutlich das Firmen-Netz den Zugriff, dann die IT fragen.
+Smart-Home-Geräte (Matter). Unter «Für deine PMs» stehen nur Neuheiten zu Themen, die ein PM laut deiner Zuständigkeitsliste
+betreut. Auf jeder Karte steht, warum sie dort ist. Meldungen zu Themen, die niemand betreut, liegen unter «Andere Themen».
+
+Stimmt ein PM nicht, änderst du ihn auf der Karte und kannst das gleich für das ganze Thema übernehmen. Rechts siehst du, wer
+welches Thema bekommt. «Vormerken» legt beim PM die Aufgabe «Trend prüfen» an, «Ausblenden» nimmt eine Meldung weg.
+
+Weitere Seiten mit RSS-Feed und Wörter, die du nie sehen willst, ergänzt du unter «Quellen und Einstellungen». Es wird nur
+gelesen, nichts gesendet. Meldet eine Quelle «Keine Internetverbindung», blockiert vermutlich das Firmen-Netz den Zugriff,
+dann die IT fragen.
 
 ## Assistent im Gespräch
 
@@ -199,31 +246,50 @@ Beispiele: «Welche Aufgaben habe ich heute?», «Muss ich bei Marco noch antwor
 entwerfen», «Was kostet PL-6060-40?». Durchsucht werden alle in Outlook eingebundenen Postfächer, welche genau, stellst du
 mit dem Posteingang-Symbol oben im Gespräch ein. Eine kopierte Tabelle fügst du mit Strg + V ein.
 
+## Gedächtnis
+
+Sag dem Assistenten, was er sich merken soll:
+
+- «Merk dir, Lumina gibt 2 % Skonto»
+- «Was weisst du über Lumina?»
+- «Vergiss das mit Lumina»
+
+Er braucht es, wenn du danach fragst und wenn er Antworten auf Mails vorschlägt. Dort beachtet er, was zum Absender oder
+Thema passt, und immer alles mit dem Häkchen «bei jedem Antwort-Vorschlag beachten». Steht ein Termin oder ein Auftrag im
+Satz, wird daraus eine Aufgabe («Merk dir: morgen Muster an Meier senden»).
+
+Von selbst merkt er sich nur, was du in «Artikel eröffnen» und «Preisliste umwandeln» einträgst: Kreditorennr.,
+Vorlage-Artikel, Herstellercode und Marke pro Lieferant. Ansehen, ändern und löschen kannst du alles unter Einstellungen ›
+Gedächtnis. Es bleibt auf diesem Laptop. Passwörter gehören nicht hinein.
+
 ## Einstellungen
 
 - **Anzeige:** Schriftgrösse, Helligkeit, Kontrast, Bewegung.
 - **Über mich:** dein Name für die Begrüssung und deine Firma (wird nie als Lieferant vorgeschlagen).
-- **PMs:** für wen du arbeitest, mit Kürzeln und Mailnamen. Dazu die Zuständigkeitsliste (Excel oder CSV mit Code, PM-Kürzel,
-  HerstellerID, Artikel, Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers automatisch zum richtigen
-  PM kommen. Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender haben immer Vorrang.
+- **PMs:** für wen du arbeitest, mit Kürzeln und Mailnamen. Dazu die Zuständigkeitsliste (Excel, CSV oder PDF
+  mit Code, PM-Kürzel, HerstellerID, Artikel, Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers und
+  Neuheiten im Trend-Radar zum richtigen PM kommen. Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender
+  haben immer Vorrang.
 - **KI:** Das Tool nimmt für Einfaches das schnelle Modell (qwen2.5:3b) und für Anspruchsvolles das gründliche (qwen2.5:7b).
   Bei wenig Arbeitsspeicher weicht es auf das schnelle aus, und ohne Ollama geht alles mit festen Regeln weiter. Hier
   stellst du Modell, Rechenkerne und das Freigeben des Speichers ein.
-- **Gelerntes:** was sich das Tool aus deinen Korrekturen gemerkt hat, einzeln oder ganz zu vergessen.
+- **Gedächtnis:** deine Notizen, die Angaben zu Lieferanten und was sich das Tool aus deinen Korrekturen gemerkt hat.
 
 ## Was wird gespeichert?
 
 Alles liegt im Ordner `daten/` auf diesem Laptop und nie im Git. Pro Mail nur Mail-ID, Betreff, Absender, Datum, Einordnung,
 Stichwörter und Aufgaben, **nie der Mailtext**. Anhänge und Zusammenfassungen bleiben im Arbeitsspeicher, ausser du nimmst sie
-in «Dokumente fragen» auf. Dokumente liegen in `daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`,
-Vorlagen in `vorlagen/`.
+in «Dokumente fragen» auf. Das Gedächtnis und die leere Navision-Vorlage liegen ebenfalls in `daten/`, Dokumente in
+`daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`, Vorlagen in `vorlagen/`.
 
 ## Wenn etwas nicht geht
 
 - **«Das Tool läuft gerade nicht»** oben auf der Seite: start.bat nochmals starten. Die Seite verbindet sich von selbst.
 - **«KI ist aus»** unten im Menü: Ollama starten. Alles andere geht trotzdem.
 - **«Wenig Speicher frei»:** grosse Programme schliessen oder unter Einstellungen › KI den Speicher freigeben.
-- **Datei geht nicht:** Die Meldung nennt, welche Dateitypen möglich sind.
+- **Datei geht nicht:** Die Meldung nennt den Grund, zum Beispiel ein Passwort, und welche Dateitypen möglich sind.
+- **Ein PDF wird falsch gelesen:** Im Reiter «Original» siehst du, was das Tool gelesen hat, und unter «Ändern» wählst du die
+  Spalten selbst. Hilft das nicht, frag den Lieferanten nach der Excel-Liste.
 
 ## Für Entwickler
 
@@ -232,5 +298,7 @@ gebaute Oberfläche aus `web/dist` und unter `/api` alle Funktionen; die Logik s
 mail_quelle, ki, kern, …). Auf dem Arbeitslaptop braucht es **kein Node.js**, weil `web/dist` im Repository liegt. Nach
 Änderungen an der Oberfläche (auf einem Rechner mit Node.js): `cd web/frontend`, `npm install`, `npm run build`.
 
-Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Die Zielspalten der Preislisten stehen in `kern.py` bei
-`ZIELSPALTEN`. `jahresgespraech_generator.py` läuft auch allein im Terminal. In `beispiele/` liegen erfundene Beispieldateien.
+Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`. Die Zielspalten der
+Preislisten stehen in `kern.py` bei `ZIELSPALTEN`, die Spalten für das ImportTool in `importtool.py`, die für Navision in
+`navision.py` bei `FELDER`. Themen und Suchwörter des Trend-Radars stehen in `trend_regeln.py`, das Gedächtnis in
+`gedaechtnis.py`. `jahresgespraech_generator.py` läuft auch allein im Terminal. In `beispiele/` liegen erfundene Beispieldateien.

@@ -86,14 +86,18 @@ export function linkHerunterladen(pfad) {
   a.remove()
 }
 
-// Hintergrund-Auftrag abfragen, bis er fertig ist
+// Hintergrund-Auftrag abfragen, bis er fertig ist (anfangs rasch, damit kurze Aufträge sofort da sind)
 export async function aufWarten(auftrag, beiFortschritt) {
-  let a = auftrag
+  let a = auftrag, pause = 120
   while (a.laeuft) {
-    await new Promise((ok) => setTimeout(ok, 800))
+    await new Promise((ok) => setTimeout(ok, pause))
+    pause = Math.min(800, pause * 1.5)
     a = await get(`/auftrag/${a.id}`)
     beiFortschritt?.(a)
   }
   if (a.fehler) throw new Error(a.fehler)
   return a.ergebnis
 }
+
+// Preisliste (PDF, Excel, CSV) hochladen und lesen lassen
+export const listeLesen = async (datei, beiFortschritt) => aufWarten(await hochladen('/tabelle/lesen', { datei }), beiFortschritt)

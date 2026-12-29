@@ -367,7 +367,7 @@ with st.expander(f"Zuständigkeiten – Hersteller & Kategorien pro PM ({n_zust}
                 st.markdown(f"→ **{pm_probe}** (Hersteller {hersteller_probe})" if pm_probe else
                             "Kein Hersteller aus deiner Liste erkannt.")
 
-    datei = st.file_uploader("Liste hochladen (Excel oder CSV)", type=["xlsx", "xls", "csv"], key="zust_datei")
+    datei = st.file_uploader("Liste hochladen (Excel, CSV oder PDF)", type=["xlsx", "xls", "csv", "pdf"], key="zust_datei")
     if datei:
         try:
             gelesen = zustaendigkeit.lesen(datei.getvalue(), datei.name)

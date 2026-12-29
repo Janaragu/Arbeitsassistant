@@ -20,6 +20,8 @@ from urllib.parse import quote
 from fastapi import HTTPException
 from fastapi.responses import Response
 
+import kern
+
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
@@ -180,6 +182,8 @@ class Auftrag:
     def _lauf(self):
         try:
             self.ergebnis = self._fn(self)
+        except kern.LeseFehler as f:             # Datei kaputt oder geschützt: Satz für die Seite, nichts zu untersuchen
+            self.fehler = str(f)
         except Exception as f:  # noqa: BLE001 – auf der Seite anzeigen
             traceback.print_exc()
             self.fehler = str(f)
