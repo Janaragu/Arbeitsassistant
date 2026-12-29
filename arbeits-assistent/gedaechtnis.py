@@ -16,6 +16,7 @@ import math
 import re
 from contextlib import closing
 
+import datenbank
 import lernen
 
 SCHEMA = """
@@ -43,9 +44,8 @@ nr nummer mail mails
 
 
 def _verbindung():
-    con = lernen._verbindung()
-    con.executescript(SCHEMA)
-    return con
+    lernen._verbindung()
+    return datenbank.verbinden(lernen.DB, "gedaechtnis", lambda con: con.executescript(SCHEMA))
 
 
 def schluessel(name):

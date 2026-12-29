@@ -12,10 +12,11 @@ import datetime as dt
 import json
 import os
 import re
-import sqlite3
 import unicodedata
 from contextlib import closing
 from pathlib import Path
+
+import datenbank
 
 # Für Tests kann ein anderer Ordner gesetzt werden (ARBEITS_ASSISTENT_DATEN), sonst daten/ im App-Ordner
 DATEN = Path(os.environ.get("ARBEITS_ASSISTENT_DATEN") or Path(__file__).resolve().parent / "daten")
@@ -37,11 +38,7 @@ CREATE TABLE IF NOT EXISTS einstellungen (schluessel TEXT PRIMARY KEY, wert TEXT
 
 
 def _verbindung():
-    DATEN.mkdir(exist_ok=True)
-    con = sqlite3.connect(DB)
-    con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
-    return con
+    return datenbank.verbinden(DB, "lernen", lambda con: con.executescript(SCHEMA))
 
 
 def _jetzt():

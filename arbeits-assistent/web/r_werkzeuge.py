@@ -1,38 +1,30 @@
 """
-web/r_werkzeuge.py – Werkzeuge: Preisliste umwandeln (Excel und CSV fürs ImportTool), Preislisten vergleichen,
-Produktdaten aus Datenblättern, Präsentation erstellen. Die Excel für Navision steht in r_navision.py.
+web/r_werkzeuge.py – Werkzeuge: Preisliste umwandeln (Excel, PDF und CSV fürs ImportTool), Preislisten vergleichen,
+Produktdaten aus Datenblättern. Die Excel für Navision steht in r_navision.py, Präsentationen in r_folien.py.
 Hochgeladene Dateien bleiben im Arbeitsspeicher (web.gemeinsam.DATEIEN).
 """
 
 import hashlib
-import io
 import json
 import re
-import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, Form, UploadFile
+from fastapi import APIRouter, Body, File, UploadFile
 
 import artikel
-import assistent
 import gedaechtnis
 import importtool
-import jahresgespraech_generator as jg
 import kern
 import ki
 import lernen
+import profil
 import vergleich
-from web.gemeinsam import (DATEIEN, PPTX, XLSX, auftrag_starten, datei_antwort, download_merken, fehler, sauber,
+from web.gemeinsam import (DATEIEN, XLSX, auftrag_starten, datei_antwort, download_merken, fehler, sauber,
                            tabelle)
 from web.r_start import ki_info_text
 
 router = APIRouter(prefix="/api")
-ORDNER = Path(__file__).resolve().parent.parent
-VORLAGEN = ORDNER / "vorlagen"
-MUSTER = VORLAGEN / jg.MUSTER_STANDARD
 WICHTIG = ["Pos", "Artikelnummer", "Herstellernummer", "E-Nr", "EAN", "Bezeichnung", "Einkaufspreis", "Hinweis"]
-BILDFELDER = {"Logo": "Logo Lieferant", "LG_Bild_Wert": "Lagerwert & -reichweite", "LG_Bild_Mover": "Slow- & Nonmover",
-              "WEP_Bild": "WEP-Auswertung", "MK_Bild": "Marketing-Bild"}
 
 
 def _formate():
@@ -254,6 +246,18 @@ def excel(datei_id: str, d: dict = Body(...)):
     return datei_antwort(inhalt, f"{Path(e['name']).stem}_bereinigt.xlsx", XLSX)
 
 
+@router.post("/tabelle/{datei_id}/pdf")
+def liste_pdf(datei_id: str, d: dict = Body(...)):
+    """Bereinigte Preisliste als PDF (mit Vorschau)."""
+    import berichte
+    from web.r_pdf import pdf_ablegen
+    e = DATEIEN.get(datei_id)
+    artikel_df, _ = _umwandeln(e, d)
+    spalten = [c for c in WICHTIG if c in artikel_df.columns] + [c for c in artikel_df.columns if c not in WICHTIG]
+    r = berichte.preisliste(artikel_df[spalten], e["name"], d.get("waehrung") or "CHF", profil.stil(), (d.get("lieferant") or "").strip())
+    return pdf_ablegen(r, f"{Path(e['name']).stem} bereinigt")
+
+
 # -----------------------------------------------------------------------------
 #  Preislisten vergleichen
 # -----------------------------------------------------------------------------
@@ -286,6 +290,15 @@ def vergleich_excel(d: dict = Body(...)):
     name_alt, name_neu = DATEIEN.get(d["alt"]["id"])["name"], DATEIEN.get(d["neu"]["id"])["name"]
     inhalt = vergleich.excel_erstellen(erg, name_alt, name_neu, d["neu"].get("waehrung") or "CHF")
     return datei_antwort(inhalt, f"Vergleich_{Path(name_neu).stem}.xlsx", XLSX)
+
+
+@router.post("/vergleich/pdf")
+def vergleich_pdf(d: dict = Body(...)):
+    import berichte
+    from web.r_pdf import pdf_ablegen
+    name_alt, name_neu = DATEIEN.get(d["alt"]["id"])["name"], DATEIEN.get(d["neu"]["id"])["name"]
+    r = berichte.vergleich(_vergleich(d), name_alt, name_neu, d["neu"].get("waehrung") or "CHF", profil.stil(), (d["neu"].get("lieferant") or "").strip())
+    return pdf_ablegen(r, f"Preisvergleich {Path(name_neu).stem}")
 
 
 # -----------------------------------------------------------------------------
@@ -445,117 +458,3 @@ def artikel_excel(d: dict = Body(...)):
     zuo = {s: (ziel["zuordnung"].get(s) or None) for s in ziel["spalten"]}
     inhalt = artikel.excel_erstellen(liste, ziel["spalten"], zuo)
     return datei_antwort(inhalt, "Produktdaten.xlsx", XLSX)
-
-
-# -----------------------------------------------------------------------------
-#  Präsentation erstellen
-# -----------------------------------------------------------------------------
-def folien_titel(pptx_bytes):
-    from pptx import Presentation
-    titel = []
-    for i, folie in enumerate(Presentation(io.BytesIO(pptx_bytes)).slides):
-        t = ""
-        try:
-            if folie.shapes.title is not None:
-                t = folie.shapes.title.text_frame.text
-        except Exception:  # noqa: BLE001
-            t = ""
-        if not t.strip():
-            t = next((s.text_frame.text for s in folie.shapes if s.has_text_frame and s.text_frame.text.strip()), "")
-        titel.append(" ".join(t.split())[:70] or f"Folie {i + 1}")
-    return titel
-
-
-def tabellen_info(name, inhalt):
-    import pandas as pd
-    try:
-        if name.lower().endswith(".csv"):
-            df = pd.read_csv(io.BytesIO(inhalt), sep=None, engine="python")
-            return [(Path(name).stem, len(df), len(df.columns))]
-        blaetter = pd.read_excel(io.BytesIO(inhalt), sheet_name=None)
-        return [(b, len(df), len(df.columns)) for b, df in blaetter.items() if not df.empty]
-    except Exception:  # noqa: BLE001
-        return []
-
-
-@router.get("/praesentation/info")
-def praesentation_info():
-    return {"muster": MUSTER.name if MUSTER.exists() else None,
-            "vorlagen": [p.name for p in sorted(VORLAGEN.glob("*.pptx"))] if VORLAGEN.exists() else []}
-
-
-@router.post("/praesentation/muster")
-async def muster_speichern(datei: UploadFile = File(...)):
-    VORLAGEN.mkdir(exist_ok=True)
-    MUSTER.write_bytes(await datei.read())
-    return praesentation_info()
-
-
-@router.post("/praesentation/pruefen")
-async def pruefen(datei: UploadFile = File(...), art: str = Form("jg")):
-    inhalt = await datei.read()
-    datei_id = DATEIEN.neu({"name": datei.filename, "inhalt": inhalt})
-    if art == "jg":
-        if not assistent.ist_jahresgespraech_excel(inhalt):
-            return {"id": datei_id, "name": datei.filename, "ist_jg": False}
-        with tempfile.TemporaryDirectory() as tmp:
-            pfad = Path(tmp) / Path(datei.filename).name
-            pfad.write_bytes(inhalt)
-            try:
-                eingabe = jg.Eingabe(pfad)
-            except Exception as f:  # noqa: BLE001
-                fehler(f"Die Excel kann nicht gelesen werden: {f}")
-            bilder = []
-            for feld, beschriftung in BILDFELDER.items():
-                try:
-                    wert = eingabe.txt(feld)
-                except KeyError:
-                    continue
-                if wert:
-                    bilder.append({"feld": feld, "beschriftung": beschriftung, "datei": Path(wert).name})
-            return {"id": datei_id, "name": datei.filename, "ist_jg": True, "lieferant": eingabe.txt("Lieferant") or "?",
-                    "jahr": eingabe.txt("Jahr") or "?", "bilder": bilder}
-    info = tabellen_info(datei.filename, inhalt)
-    return {"id": datei_id, "name": datei.filename, "tabellen": [{"blatt": str(b), "zeilen": z, "spalten": s}
-                                                                  for b, z, s in info[:8]],
-            "folien": 1 + len(info)}
-
-
-@router.post("/praesentation/erstellen")
-async def erstellen(excel_id: str = Form(...), art: str = Form("jg"), ohne_bilder: bool = Form(False),
-                    vorlage_name: str = Form(""), vorlage_merken: bool = Form(False),
-                    vorlage: UploadFile | None = File(None), bilder: list[UploadFile] = File(default=[])):
-    e = DATEIEN.get(excel_id)
-    try:
-        if art == "jg":
-            if not MUSTER.exists():
-                fehler("Zuerst die Muster-Präsentation hinterlegen.")
-            with tempfile.TemporaryDirectory() as tmp:
-                tmp = Path(tmp)
-                (tmp / Path(e["name"]).name).write_bytes(e["inhalt"])
-                for b in bilder:
-                    (tmp / Path(b.filename).name).write_bytes(await b.read())
-                gen = jg.Generator(MUSTER, jg.Eingabe(tmp / Path(e["name"]).name), ohne_bilder)
-                prs = gen.erstellen()
-                puffer = io.BytesIO()
-                prs.save(puffer)
-                daten, hinweise = puffer.getvalue(), list(dict.fromkeys(gen.hinweise))
-        else:
-            vorlage_bytes = None
-            if vorlage is not None:
-                vorlage_bytes = await vorlage.read()
-                if vorlage_merken:
-                    VORLAGEN.mkdir(exist_ok=True)
-                    (VORLAGEN / Path(vorlage.filename).name).write_bytes(vorlage_bytes)
-            elif vorlage_name:
-                pfad = VORLAGEN / Path(vorlage_name).name
-                if pfad.exists():
-                    vorlage_bytes = pfad.read_bytes()
-            daten, _, hinweise, _ = assistent.praesentation(e["name"], e["inhalt"], vorlage_bytes)
-    except Exception as f:  # noqa: BLE001
-        if getattr(f, "status_code", None):
-            raise
-        fehler(f"Fehler beim Erstellen: {f}")
-    name = Path(e["name"]).stem + ".pptx"
-    return {"token": download_merken(daten, name, PPTX), "name": name, "titel": folien_titel(daten),
-            "hinweise": hinweise}

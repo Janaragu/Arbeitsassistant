@@ -4,6 +4,7 @@ web/r_tabelle.py – Tabelle aus einer Mail einfügen (Strg+V) und als Excel her
 
 from fastapi import APIRouter, Body
 
+import profil
 import tabelle_einfuegen
 from web.gemeinsam import XLSX, datei_antwort, fehler
 
@@ -32,5 +33,18 @@ def excel(d: dict = Body(...)):
     tabellen = [t for t in d.get("tabellen") or [] if t.get("spalten")]
     if not tabellen:
         fehler("Keine Tabelle zum Speichern.")
-    name = (d.get("dateiname") or "Tabelle aus Mail").strip().removesuffix(".xlsx") or "Tabelle aus Mail"
-    return datei_antwort(tabelle_einfuegen.excel(tabellen), f"{name}.xlsx", XLSX)
+    return datei_antwort(tabelle_einfuegen.excel(tabellen), f"{_name(d)}.xlsx", XLSX)
+
+
+def _name(d):
+    return (d.get("dateiname") or "Tabelle aus Mail").strip().removesuffix(".xlsx").removesuffix(".pdf") or "Tabelle aus Mail"
+
+
+@router.post("/pdf")
+def pdf(d: dict = Body(...)):
+    import berichte
+    from web.r_pdf import pdf_ablegen
+    tabellen = [t for t in d.get("tabellen") or [] if t.get("spalten")]
+    if not tabellen:
+        fehler("Keine Tabelle zum Speichern.")
+    return pdf_ablegen(berichte.tabellen([(t.get("titel") or "", t["spalten"], t["zeilen"]) for t in tabellen], _name(d), profil.stil()), _name(d))

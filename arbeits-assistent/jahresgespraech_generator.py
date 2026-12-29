@@ -22,12 +22,13 @@ Ergebnis:
     Bilder (Logo, Screenshots) müssen im selben Ordner wie die Excel liegen.
 
 Voraussetzung (einmalig):
-    pip install python-pptx openpyxl
+    pip install -r requirements.txt
 """
 
 import argparse
 import copy
 import datetime as dt
+import re
 import sys
 from pathlib import Path
 
@@ -42,7 +43,13 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.packuri import PackURI
 from pptx.oxml.ns import qn
 from pptx.parts.chart import ChartPart
-from pptx.util import Emu, Pt
+from pptx.util import Pt
+
+import excel_lesen
+import folien_plan
+import kern
+from folien import Bauer
+from folien_vorlage import Vorlage
 
 MUSTER_STANDARD = "Jahresgespraech_Muster.pptx"
 ANZAHL_FOLIEN_MUSTER = 17
@@ -146,6 +153,14 @@ def text(v):
 #  Excel lesen
 # =============================================================================
 
+# Alle Felder der Eingabe: Name -> Form ("wert", "liste" oder Anzahl Spalten einer Tabelle)
+FELDER = {"Lieferant": "wert", "Jahr": "wert", "Datum": "wert", "Teilnehmende": "wert", "Logo": "wert", "EV_Werte": "liste", "EV_Treiber": "liste", "UG_Tabelle": 3,
+          **{f"HL{k}_{f}": a for k in (1, 2, 3) for f, a in (("Aktiv", "wert"), ("Titel", "wert"), ("Untertitel", "wert"), ("Tabelle", 3))},
+          "DA_Aktiv": "wert", "DA_Untertitel": "wert", "DA_T1_Titel": "wert", "DA_T1_Text": "wert", "DA_T2_Titel": "wert", "DA_T2_Text": "wert",
+          "LG_Aktiv": "wert", "LG_Bild_Wert": "wert", "LG_Bild_Mover": "wert", "WEP_Bild": "wert", "WEP_Negativ": "liste", "WEP_Positiv": "liste", "MK_Aktiv": "wert", "MK_Bild": "wert",
+          "RB_Konditionen": "liste", "RB_BonusAJ_Grund": "wert", "RB_BonusAJ_Staffel": 2, "RB_BonusFJ_Grund": "wert", "RB_BonusFJ_Staffel": 2, "RB_Ziel": "wert", "RB_Marketing": 2}
+
+
 class Eingabe:
     def __init__(self, pfad):
         self.pfad = Path(pfad)
@@ -179,6 +194,22 @@ class Eingabe:
     def aktiv(self, name):
         return self.txt(name).lower() != "nein"
 
+    def als_daten(self):
+        """Alle Felder als Wörterbuch (für das Formular im Tool)."""
+        aus = {}
+        for name, form in FELDER.items():
+            if name not in self.namen:
+                continue
+            zeilen = self.bereich(name)
+            if form == "wert":
+                v = zeilen[0][0]
+                aus[name] = v.date().isoformat() if isinstance(v, dt.datetime) else v.isoformat() if isinstance(v, dt.date) else v
+            elif form == "liste":
+                aus[name] = [z[0] for z in zeilen]
+            else:
+                aus[name] = [z for z in zeilen if any(text(v) for v in z)]
+        return aus
+
     def tabelle(self, name):
         """Bezeichnung | aktuelles Jahr | Vorjahr -> Liste von Zeilen"""
         zeilen = []
@@ -190,16 +221,39 @@ class Eingabe:
         return zeilen
 
 
+class EingabeDaten(Eingabe):
+    """Dieselbe Eingabe, aber direkt im Tool ausgefüllt statt in der Excel. daten = {Feldname: Wert, Liste oder Zeilen}"""
+
+    def __init__(self, daten, ordner="."):
+        self.pfad = Path(ordner) / "eingabe"
+        self.daten = daten
+        self.namen = dict.fromkeys(FELDER, None)
+
+    def bereich(self, name):
+        v, form = self.daten.get(name), FELDER[name]
+        if form == "wert":
+            if name == "Datum" and isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                v = dt.date.fromisoformat(v)
+            return [[v]]
+        if form == "liste":
+            return [[x] for x in (v or [])] or [[None]]
+        return [(list(z) + [None] * form)[:form] for z in (v or [])] or [[None] * form]
+
+
 # =============================================================================
 #  PowerPoint-Hilfen
 # =============================================================================
 
 class Generator:
-    def __init__(self, muster, eingabe, ohne_bilder=False):
+    def __init__(self, muster, eingabe, ohne_bilder=False, stil=None, tabellen=None):
+        """stil["diagramme"]: «genau» (Säulen nebeneinander mit Zahlen) oder «muster» (100-%-Säulen wie in der Muster-Präsentation).
+        tabellen: {Bildfeld: (Dateiname, Inhalt)} – Excel statt Screenshot, wird als echte Tabelle eingesetzt."""
         self.prs = Presentation(muster)
         self.e = eingabe
         self.ohne_bilder = ohne_bilder
         self.hinweise = []
+        self.stil, self.tabellen = stil or {}, tabellen or {}
+        self.bau = Bauer(Vorlage(prs=self.prs), {"titel": "", "quelle": eingabe.pfad.name if eingabe.pfad.suffix else ""}, [], self.stil)
         if len(self.prs.slides) != ANZAHL_FOLIEN_MUSTER:
             raise ValueError(f"Muster hat {len(self.prs.slides)} statt {ANZAHL_FOLIEN_MUSTER} Folien.")
         self.s = {i + 1: sl for i, sl in enumerate(self.prs.slides)}
@@ -301,10 +355,42 @@ class Generator:
                              f"Bild später in PowerPoint einfügen")
         return None
 
-    def bild_ersetzen(self, sld, alt, datei, platzhalter="", loeschen_wenn_leer=True, box=None):
+    def tabelle_einsetzen(self, sld, feld, box):
+        """Excel oder CSV statt Screenshot: echte Tabelle in den Farben des Musters, bei Gründen mit Anzahl ein Balkendiagramm."""
+        name, inhalt = self.tabellen[feld]
+        try:
+            teile, _ = excel_lesen.lesen(name, inhalt)
+            t = max((x for x in teile if isinstance(x, excel_lesen.Tabelle)), key=lambda x: len(x.zeilen) * len(x.spalten))
+        except (kern.LeseFehler, ValueError) as f:
+            self.hinweise.append(f"«{name}» konnte ich nicht lesen ({f}) – Platzhalter gesetzt.")
+            return False
+        b, r = self.bau, tuple(v / 12700 for v in box)
+        nr = next(i for i, x in enumerate(self.prs.slides, 1) if x.slide_id == sld.slide_id)
+        b.folien = [None] * nr                                    # Foliennummer für die Belege
+        zeilen, a, masse = t.daten(), folien_plan.achse(t), folien_plan.masse(t)
+        if feld == "WEP_Bild" and a is not None and masse and len(zeilen) >= 2:
+            e = {"art": "diagramm", "teil": 0, "achse": a, "werte": [masse[0][0]], "sortieren": True, "top": 14, "titel": "Wareneingangsprobleme nach Grund"}
+            b._diagramm(sld, folien_plan.daten(e, [t]), "balken", t.spalten[masse[0][0]], r, e)
+            return True
+        paare, cs = list(zip(t.zeilen, t.arten)), list(range(len(t.spalten)))
+        while True:                                               # so viele Zeilen, wie bei gut lesbarer Schrift Platz haben
+            seiten, g, breiten = b._seiten(t, cs, paare, r)
+            if len(seiten) == 1 or len(paare) < 4:
+                break
+            schluss = [p for p in paare if p[1] == "summe"][-1:]
+            paare = [p for p in paare if p[1] != "summe"][:max(3, min(len(seiten[0]), len(paare) - 1) - len(schluss))] + schluss
+        if len(paare) < len(t.zeilen):
+            self.hinweise.append(f"Aus «{name}» stehen die ersten {len([p for p in paare if not p[1]])} von {len(zeilen)} Zeilen auf der Folie.")
+        b._tabelle(sld, t, cs, paare, r, g, breiten)
+        return True
+
+    def bild_ersetzen(self, sld, alt, datei, platzhalter="", loeschen_wenn_leer=True, box=None, feld=None):
         if alt is None:
             return
         box = box or (alt.left, alt.top, alt.width, alt.height)
+        if feld in self.tabellen and self.tabelle_einsetzen(sld, feld, box):
+            alt._element.getparent().remove(alt._element)
+            return
         pfad = self.bild_pfad(datei)
         if pfad is None and not platzhalter and not loeschen_wenn_leer:
             return  # Bild bleibt (z.B. Standardbild Marketing)
@@ -431,6 +517,7 @@ class Generator:
         if not self.LF:
             raise ValueError("Lieferant (Zelle C3) ist leer.")
 
+        self.bau.plan["titel"] = f"Alltron x {self.LF} Jahresgespräch {J}"
         self.titel()
         self.fusszeilen()
         self.setze_text(self.s[2], "Textplatzhalter 3", f"{J} {J + 1}")
@@ -441,8 +528,38 @@ class Generator:
         self.lager()
         self.marketing()
         self.rahmenbedingungen()
+        for nr in (2, 5, 9, 13, 15):                              # Zwischentitel: lange Wörter nicht trennen
+            felder = [f for f in self.s[nr].shapes if f.name == "Textplatzhalter 2" and f.has_text_frame]
+            if felder:
+                self.bau.gemeinsam_einpassen(self.s[nr], felder, 24)
+        for f in self.s[10].shapes:
+            if f.has_text_frame and f.text_frame.text.strip() == "Lagerwert und - reichweite":
+                self.setze_text(self.s[10], f, "Lagerwert und -reichweite")
         self.folien_loeschen()
+        self.hinweise += self.bau.hinweise
+        k = self.prs.core_properties
+        k.title, k.author, k.last_modified_by = self.bau.plan["titel"], self.stil.get("autor") or e.txt("Teilnehmende").split("|")[0].strip(), self.stil.get("autor") or ""
         return self.prs
+
+    def _reihen(self, spalten, zeilen):
+        """Zahlen fürs Diagramm in der Form von folien_plan. spalten: [Jahr alt, Jahr neu] oder [Name]."""
+        t = excel_lesen.Tabelle("", "Eingabe")
+        t.spalten = [excel_lesen.Spalte("Bezeichnung"), *[excel_lesen.Spalte(str(n), "zahl", "CHF", True, "#,##0") for n in spalten]]
+        t.zeilen = [[excel_lesen.Zelle(z[0], z[0]), *[excel_lesen.Zelle(v, "" if v is None else tsd(v), "#,##0") for v in z[1:]]] for z in zeilen]
+        t.arten = [""] * len(zeilen)
+        return {"kategorien": [z[0] for z in zeilen], "zeit": False, "paar": (1, 2) if len(spalten) == 2 else None, "rest": 0, "tabelle": t,
+                "reihen": [{"name": str(n), "werte": [z[i] for z in zeilen], "orte": [""] * len(zeilen), "format": "#,##0", "spalte": i} for i, n in enumerate(spalten, 1)]}
+
+    def _diagramm_neu(self, sld, shp, d, titel, form=None):
+        """Diagramm des Musters durch ein gut ablesbares ersetzen (gleiche Stelle, Farben und Schrift der Vorlage)."""
+        r = tuple(v / 12700 for v in (shp.left, shp.top, shp.width, shp.height))
+        shp._element.getparent().remove(shp._element)
+        self.bau.folien = [None] * next(i for i, x in enumerate(self.prs.slides, 1) if x.slide_id == sld.slide_id)
+        self.bau._diagramm(sld, d, form or folien_plan.form_waehlen(d), d["tabelle"].spalten[1], r, {"titel": titel, "veraenderung": True})
+
+    @property
+    def genau(self):
+        return self.stil.get("diagramme", "genau") != "muster"
 
     def titel(self):
         e, s1, s17 = self.e, self.s[1], self.s[17]
@@ -455,9 +572,12 @@ class Generator:
                 runs[1].text = f"Jahresgespräch {self.J}"
             else:
                 self.setze_text(s1, shp, f"Alltron x {self.LF} Jahresgespräch {self.J}")
+            self.bau.gemeinsam_einpassen(s1, [shp], 28)
         self.setze_text(s1, "Untertitel 2", datum_text(e.wert("Datum")))
         teiln = " | ".join(t.strip() for t in e.txt("Teilnehmende").split("|") if t.strip())
         self.setze_text(s1, "Textplatzhalter 3", teiln)
+        if teiln:
+            self.bau.gemeinsam_einpassen(s1, [f for f in s1.shapes if f.name == "Textplatzhalter 3"], 10)
         # Logo: leer = kein Logo; Name eingetragen aber Bild fehlt = Platzhalter
         logo_platz = "Logo hier einfügen" if e.txt("Logo") else ""
         self.bild_ersetzen(s1, self.form(s1, "Picture 6"), e.txt("Logo"), logo_platz)
@@ -486,13 +606,27 @@ class Generator:
             zeilen = [(0, f"Wachstum {J + 1}:", None)]
             zeilen += [(1, t, None) for t in e.liste("EV_Treiber")]
             self.absaetze_setzen(shp, zeilen)
+            self.bau.gemeinsam_einpassen(sld, [shp], 11)
 
         shp = self.form(sld, "Inhaltsplatzhalter 7")
-        if shp is not None:
+        if shp is not None and self.genau:
+            namen = [str(J - 2), str(J - 1), f"{J} bis heute", f"{J} Hochrechnung", f"{J + 1} Forecast"]
+            zeilen = [(n, w) for n, w in zip(namen, v) if w is not None]
+            if len(zeilen) < 5:
+                self.hinweise.append(f"Einkaufsvolumen: {5 - len(zeilen)} von 5 Werten {'fehlt' if len(zeilen) == 4 else 'fehlen'}, das Diagramm zeigt nur die vorhandenen.")
+            if zeilen:
+                self._diagramm_neu(sld, shp, self._reihen(["Einkaufsvolumen"], zeilen), "Einkaufsvolumen in CHF", "saeulen")
+        elif shp is not None:
             namen = [str(J - 2), str(J - 1), f"{J} Y2D", f"{J} HR", f"{J + 1} FC"]
             self.diagramm_fuellen(shp, [self.LF], [(n, [w]) for n, w in zip(namen, v)])
 
-    def _tabellen_diagramm(self, shp, zeilen):
+    def _tabellen_diagramm(self, sld, shp, zeilen):
+        fehlt = [name for name, c, d in zeilen if c is None or d is None]
+        if fehlt:
+            self.hinweise.append(f"Ohne Wert für beide Jahre: {', '.join(fehlt[:4])}{' …' if len(fehlt) > 4 else ''}.")
+        if self.genau:
+            self._diagramm_neu(sld, shp, self._reihen([self.J - 1, self.J], [(n, d, c) for n, c, d in zeilen]), f"Umsatz {self.J} und {self.J - 1}")
+            return
         kat = []
         for name, c, d in zeilen:
             kat.append(f"{name}\n{delta_kompakt(c, d)}" if c is not None and d is not None else name)
@@ -513,10 +647,13 @@ class Generator:
             self.loeschen.append(sld)
             return
         c, d = self._summen(zeilen)
+        titel = next((x for x in sld.placeholders if x.placeholder_format.type == 1), None)
+        if titel is not None:                                     # im Muster steht hier eine leere zweite Zeile, die den Titel verkleinert
+            self.setze_text(sld, titel, " ".join(titel.text_frame.text.split()) or "Umsatzentwicklung")
         self.setze_text(sld, "Text Placeholder 5", f"{J} Y2D vs. {J - 1} Y2D  |  Total {delta_klammer(c, d)}")
         shp = self.form(sld, "Inhaltsplatzhalter 7")
         if shp is not None:
-            self._tabellen_diagramm(shp, zeilen)
+            self._tabellen_diagramm(sld, shp, zeilen)
 
     def highlights(self):
         e = self.e
@@ -540,16 +677,20 @@ class Generator:
             p = f"HL{k}_"
             zeilen = e.tabelle(p + "Tabelle")
             self.setze_text(sld, "Titel 1", e.txt(p + "Titel"))
+            mehr = self.bau.titel(sld, sld.slide_layout, e.txt(p + "Titel")) or 0
             ut = e.txt(p + "Untertitel")
             if not ut and zeilen:
                 c, d = self._summen(zeilen)
-                ut = f"{vz(c - d)}{tsd(c - d)} CHF Umsatzwachstum Y2D"
-                if d:
+                ut = f"{vz(c - d)}{tsd(c - d)} CHF {'Umsatzwachstum' if c > d else 'Umsatzrückgang'} Y2D" if c != d else "Umsatz Y2D unverändert"
+                if d and c != d:
                     ut += f" ({pct(c / d - 1)})"
             self.setze_text(sld, "Textplatzhalter 5", ut)
+            if mehr:                                              # Titel braucht zwei Zeilen: Untertitel rutscht nach
+                feld = next(x for x in sld.shapes if x.name == "Textplatzhalter 5")
+                feld.left, feld.top, feld.width, feld.height = feld.left, feld.top + round(mehr * 12700), feld.width, feld.height
             shp = self.diagramm(sld)
             if zeilen and shp is not None:
-                self._tabellen_diagramm(shp, zeilen)
+                self._tabellen_diagramm(sld, shp, zeilen)
             elif not zeilen:
                 self.hinweise.append(f"Highlight {k}: keine Zeilen erfasst – Diagramm zeigt Musterwerte")
 
@@ -599,9 +740,9 @@ class Generator:
             return
         self.setze_text(s_zt, "Textplatzhalter 3", str(self.J))
         self.bild_ersetzen(s_wert, self.form(s_wert, "Picture 6"), e.txt("LG_Bild_Wert"),
-                           "Screenshot Lagerwert & -reichweite hier einfügen", box=BOX_INHALT)
+                           "Screenshot Lagerwert & -reichweite hier einfügen", box=BOX_INHALT, feld="LG_Bild_Wert")
         self.bild_ersetzen(s_mover, self.form(s_mover, "Picture 6"), e.txt("LG_Bild_Mover"),
-                           "Screenshot Slow- & Nonmover hier einfügen", box=BOX_INHALT)
+                           "Screenshot Slow- & Nonmover hier einfügen", box=BOX_INHALT, feld="LG_Bild_Mover")
 
         self.setze_text(s_wep, "Textplatzhalter 5", str(self.J))
         shp = self.form(s_wep, "Content Placeholder 2")
@@ -615,15 +756,19 @@ class Generator:
             if pos:
                 zeilen += [(4, "Positiv:", None)] + [(5, t, None) for t in pos]
             self.absaetze_setzen(shp, zeilen)
+            self.bau.gemeinsam_einpassen(s_wep, [shp], 11)
         self.bild_ersetzen(s_wep, self.form(s_wep, "Picture 18"), e.txt("WEP_Bild"),
-                           "Screenshot WEP-Auswertung hier einfügen")
+                           "Screenshot WEP-Auswertung hier einfügen", feld="WEP_Bild")
 
     def marketing(self):
         e, s_zt, s_mk = self.e, self.s[13], self.s[14]
         if not e.aktiv("MK_Aktiv"):
             self.loeschen += [s_zt, s_mk]
             return
+        jahr_muster = "".join(f.text_frame.text for f in s_zt.shapes if f.name == "Textplatzhalter 3").strip()
         self.setze_text(s_zt, "Textplatzhalter 3", str(self.J + 1))
+        if not e.txt("MK_Bild") and "MK_Bild" not in self.tabellen and jahr_muster != str(self.J + 1):
+            self.hinweise.append(f"Marketing: Das Bild kommt aus dem Muster ({jahr_muster}). Für {self.J + 1} bitte ein neues Bild dazulegen oder in PowerPoint ersetzen.")
         if e.txt("MK_Bild"):
             self.bild_ersetzen(s_mk, self.form(s_mk, "Picture 4"), e.txt("MK_Bild"), loeschen_wenn_leer=False)
 
@@ -670,6 +815,11 @@ class Generator:
                 elif bez or wert:
                     zeilen.append((0, bez or wert, len(bez) if bez else None))
             self.absaetze_setzen(shp, zeilen)
+        felder = [f for f in sld.shapes if f.name in ("Textplatzhalter 5", "Textplatzhalter 13", "Textplatzhalter 14", "Textplatzhalter 15") and f.has_text_frame]
+        if not self.bau.gemeinsam_einpassen(sld, felder, 9):       # alle vier Spalten gleich gross
+            self.hinweise.append("Rahmenbedingungen: Es ist mehr Text eingetragen, als auf die Folie passt. Bitte kürzen.")
+        koepfe = [f for f in sld.shapes if f.name in ("Textplatzhalter 4", "Textplatzhalter 7", "Textplatzhalter 9", "Textplatzhalter 11") and f.has_text_frame]
+        self.bau.gemeinsam_einpassen(sld, koepfe, 10)
 
 
 # =============================================================================

@@ -23,6 +23,7 @@ import ki
 import lernen
 import mail_quelle
 import pendenzen
+import profil
 import zustaendigkeit
 from web.gemeinsam import (AUFTRAEGE, DATEIEN, DOWNLOADS, PPTX, XLSX, auftrag_starten, datei_antwort, download_merken, fehler,
                            im_outlook_thread, outlook, sauber)
@@ -40,6 +41,12 @@ def ki_info_text(info):
     if "fehler" in info:
         return f"Regeln statt KI: {info['fehler']}"
     return f"{info.get('modell', '')} · {info.get('sekunden', 0):.0f} s · {info.get('hinweis', '')}"
+
+
+def _fuer_mich(aufgaben):
+    """Nur Aufgaben meiner PMs (Profil) und solche ohne PM. Ohne Auswahl im Profil: alle."""
+    pms = profil.meine_pms()
+    return [a for a in aufgaben if not pms or not a.get("pm") or a["pm"] in pms]
 
 
 def pm_farben():
@@ -80,9 +87,9 @@ def mail_in_outlook(d: dict = Body(...)):
 @router.get("/app")
 def app_info():
     """Was die Oberfläche beim Start braucht (auch für die Zahlen im Menü)."""
-    offen = pendenzen.offene_aufgaben()
-    return {"name": lernen.wert("name").strip(), "outlook": mail_quelle.outlook_vorhanden(),
-            "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+    offen = _fuer_mich(pendenzen.offene_aufgaben())
+    return {"name": profil.name(), "outlook": mail_quelle.outlook_vorhanden(),
+            "pms": pendenzen.pms(), "pm_farben": pm_farben(), "meine_pms": profil.meine_pms(),
             "dringend": sum(1 for a in offen if a["gruppe"] in ("Überfällig", "Heute")),
             "offen": len(offen), "erledigt_heute": pendenzen.heute_erledigt()}
 
@@ -106,7 +113,7 @@ def beispiel(key: str):
 # -----------------------------------------------------------------------------
 @router.get("/start")
 def start():
-    offen = pendenzen.offene_aufgaben()
+    offen = _fuer_mich(pendenzen.offene_aufgaben())
     heute = dt.date.today()
     heute_faellig = [a for a in offen if a["gruppe"] in ("Überfällig", "Heute")]
     pro_mail = {}
@@ -130,14 +137,14 @@ def start():
                       "eintraege": [{**liste[0], "anzahl": len(liste)} for liste in gruppen.values()]})
         tag += dt.timedelta(days=1)
     from web import r_mail                       # erst hier: r_mail braucht selbst Teile aus diesem Modul
-    return sauber({"name": lernen.wert("name").strip(), "heute_faellig": heute_faellig,
+    return sauber({"name": profil.name(), "heute_faellig": heute_faellig,
                    "ueberfaellig": sum(1 for a in offen if a["gruppe"] == "Überfällig"),
                    "erledigt_heute": pendenzen.heute_erledigt(),
                    "mails_dran": mails_dran, "warten": pendenzen.warten_auf_antwort(anzahl=60), "woche": woche,
                    "pm_farben": pm_farben(), "hintergrund": hintergrund.status_text(), "offen": len(offen),
                    "pms": [p["name"] for p in pendenzen.pms()], "kacheln": pendenzen.KACHELN,
                    "outlook": mail_quelle.outlook_vorhanden(),
-                   "einrichten": {"name": bool(lernen.wert("name").strip()), "pms": bool(pendenzen.pms()),
+                   "einrichten": {"name": bool(profil.name()), "pms": bool(pendenzen.pms()),
                                   "outlook": mail_quelle.outlook_vorhanden(), "mails": r_mail.schon_geladen()}})
 
 
@@ -153,7 +160,19 @@ def aufgaben():
     return sauber({"aufgaben": liste, "erledigt_heute": pendenzen.heute_erledigt(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
                    "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
                    "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
-                   "outlook": mail_quelle.outlook_vorhanden()})
+                   "outlook": mail_quelle.outlook_vorhanden(), "meine_pms": profil.meine_pms()})
+
+
+@router.post("/aufgaben/pdf")
+def aufgaben_pdf(d: dict = Body(default={})):
+    """Briefing als PDF: für einen PM, meine PMs oder alle."""
+    import berichte
+    from web.r_pdf import pdf_ablegen
+    pm, quellen = d.get("pm"), set(d.get("quellen") or pendenzen.QUELLEN)
+    liste = [a for a in pendenzen.offene_aufgaben() if a["quelle"] in quellen]
+    liste = [a for a in liste if a.get("pm") == pm] if pm else _fuer_mich(liste)
+    titel = f"Aufgaben für {pm}" if pm else "Was steht an"
+    return pdf_ablegen(berichte.aufgaben(liste, titel, "", profil.stil()), f"{titel} {dt.date.today():%Y-%m-%d}")
 
 
 @router.get("/aufgaben/der_mail")
@@ -405,7 +424,7 @@ def gelerntes():
     antworten = [{"id": z["id"], "Betreff": z["betreff"], "Kategorie": z["kategorie"], "Deine Fassung": z["entwurf"],
                   "Zeit": z["zeit"]} for z in lernen.eintraege("antwort")]
     return sauber({"anzahl": lernen.anzahl(), "profile": lernen.profile(), "mail": mails, "antwort": antworten,
-                   "eigene_firma": lernen.wert("eigene_firma"), "name": lernen.wert("name")})
+                   "eigene_firma": lernen.wert("eigene_firma"), "name": profil.name()})
 
 
 @router.post("/gelerntes/loeschen")
@@ -467,7 +486,10 @@ def gedaechtnis_aendern(eintrag_id: int, d: dict = Body(...)):
 def einstellung(d: dict = Body(...)):
     if d.get("schluessel") not in EINSTELLUNGEN_ERLAUBT:
         fehler("Diese Einstellung gibt es nicht.")
-    lernen.wert_setzen(d["schluessel"], (d.get("wert") or "").strip())
+    wert = (d.get("wert") or "").strip()
+    lernen.wert_setzen(d["schluessel"], wert)
+    if d["schluessel"] == "name" and wert:                        # der Name gehört zum Profil
+        profil.aendern(profil.aktuell()["id"], name=wert)
     return {"ok": True}
 
 
@@ -614,25 +636,30 @@ def _werkzeug_ausfuehren(werkzeug, daten):
     try:
         if werkzeug == "praesentation":
             vorlage = daten.get("vorlage")
-            muster = next(iter(sorted(VORLAGEN.glob("*.pptx"))), None) if VORLAGEN.exists() else None
+            muster = VORLAGEN / "Jahresgespraech_Muster.pptx"
             pptx, folien, hinweise, art = assistent.praesentation(
                 daten["excel"][0], daten["excel"][1], vorlage[1] if vorlage else None,
-                muster.read_bytes() if muster else None)
-            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch' if art == 'Jahresgespräch' else 'Tabelle auf Folien'}"
-                    f"{', Vorlage ' + vorlage[0] if vorlage else ', schlichtes Design'}).")
+                muster.read_bytes() if muster.exists() else None, profil.stil())
+            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch' if art == 'Jahresgespräch' else 'Diagramme und Tabellen aus deiner Excel'}"
+                    f"{', Vorlage ' + vorlage[0] if vorlage else ', in deinen Farben'}). Auf der Seite «Präsentation erstellen» siehst du die Folien und kannst sie anpassen.")
             if hinweise:
-                text += "\n\nHinweise: " + "; ".join(hinweise[:4])
+                text += "\n\nHinweise:\n" + "\n".join(f"- {h}" for h in hinweise[:4])
             name = Path(daten["excel"][0]).stem + ".pptx"
-            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}}
+            import folien_bild
+            pdf, _ = folien_bild.pdf(pptx, titel=Path(name).stem, autor=profil.name())
+            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name},
+                    "weitere": [{"token": download_merken(pdf, Path(name).stem + ".pdf", "application/pdf"), "name": Path(name).stem + ".pdf"}]}
         if werkzeug == "preisliste":
             return r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(*daten["pdf"]))
         if werkzeug == "vergleich":
-            excel, k = assistent.vergleichen(*daten["alt"], *daten["neu"])
+            excel, k, erg = assistent.vergleichen(*daten["alt"], *daten["neu"], mit_ergebnis=True)
             text = (f"Fertig: **{k.get('gefunden', 0)}** Artikel verglichen – **{k.get('erhoehungen', 0)}** teurer, "
                     f"**{k.get('senkungen', 0)}** günstiger, **{k.get('neu', 0)}** neu, "
                     f"**{k.get('weggefallen', 0)}** weggefallen.")
-            return {"text": text, "download": {"token": download_merken(excel, "Preisvergleich.xlsx", XLSX),
-                                               "name": "Preisvergleich.xlsx"}}
+            import berichte
+            pdf = berichte.vergleich(erg, daten["alt"][0], daten["neu"][0], stil=profil.stil())["pdf"]
+            return {"text": text, "download": {"token": download_merken(excel, "Preisvergleich.xlsx", XLSX), "name": "Preisvergleich.xlsx"},
+                    "weitere": [{"token": download_merken(pdf, "Preisvergleich.pdf", "application/pdf"), "name": "Preisvergleich.pdf"}]}
         return _artikel_im_gespraech(r_werkzeuge, *daten["pdf"])
     except Exception as f:  # noqa: BLE001 – im Gespräch verständlich melden
         return {"text": f"Das hat nicht geklappt: {f}"}

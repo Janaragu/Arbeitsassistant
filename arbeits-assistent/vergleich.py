@@ -8,13 +8,14 @@ Abgleich über Artikelnummer, für die übrigen Artikel über Herstellernummer, 
 import io
 import re
 
-import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 
 import excel_stil
 import kern
+from faul import Faul
 
+pd = Faul("pandas")
 SCHLUESSEL = ("Artikelnummer", "Herstellernummer", "EAN", "E-Nr")
 PREISFELDER = ("Einkaufspreis", "UVP", "Bruttopreis")
 DATENFELDER = ("Bezeichnung", "Einheit", "EAN")

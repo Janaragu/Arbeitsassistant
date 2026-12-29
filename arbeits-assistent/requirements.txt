@@ -9,9 +9,12 @@ pdfplumber>=0.11.3
 pandas>=2.0
 openpyxl>=3.1
 jinja2>=3.1
-# Jahresgespräch-Präsentation
+# PowerPoint und PDF erstellen (Folien, Berichte, Vorschau)
 python-pptx>=1.0
 lxml>=5.0
+reportlab>=4.0
+pypdfium2>=4.30
+fonttools>=4.40
 # Mail-Assistent: Zugriff auf das lokal installierte klassische Outlook über COM (nur Windows, keine Cloud)
 pywin32>=306; sys_platform == "win32"
 # MPT einlesen: Screenshots lesen mit der in Windows eingebauten Texterkennung (lokal, ohne Cloud)

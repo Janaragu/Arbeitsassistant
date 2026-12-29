@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+import datenbank
 import lernen
 import trend_regeln
 
@@ -91,9 +92,10 @@ def einstellungen_setzen(**neu):
 
 
 def _db():
-    DB.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB, timeout=10)
-    con.row_factory = sqlite3.Row
+    return datenbank.verbinden(DB, "trends", _tabellen)
+
+
+def _tabellen(con):
     con.executescript("""
         CREATE TABLE IF NOT EXISTS eintraege (
             id TEXT PRIMARY KEY, quelle TEXT, feed TEXT, region TEXT, titel TEXT, kurz TEXT, link TEXT,
@@ -108,7 +110,7 @@ def _db():
     for spalte, typ in (("text", "TEXT"), ("grund", "TEXT DEFAULT ''"), ("auch", "TEXT DEFAULT ''"), ("fest", "INTEGER DEFAULT 0"), ("bekannt", "INTEGER DEFAULT 1")):
         if spalte not in da:
             con.execute(f"ALTER TABLE eintraege ADD COLUMN {spalte} {typ}")
-    return con
+    con.commit()
 
 
 def _id(*teile):

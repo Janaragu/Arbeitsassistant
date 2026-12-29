@@ -159,142 +159,44 @@ def aufgabe_text(text):
 #  2. Präsentation aus einer beliebigen Excel in eine beliebige Vorlage
 # -----------------------------------------------------------------------------
 
-def _tabelle(name, inhalt):
-    """Erstes sinnvolles Blatt als DataFrame (Kopfzeile wird gesucht, Titelzeilen übersprungen)."""
-    import pandas as pd
-    if name.lower().endswith(".csv"):
-        roh = pd.read_csv(io.BytesIO(inhalt), sep=None, engine="python", dtype=str, header=None)
-        blaetter = {"Tabelle": roh}
-        titel = Path(name).stem
-    else:
-        blaetter = pd.read_excel(io.BytesIO(inhalt), sheet_name=None, dtype=str, header=None)
-        titel = Path(name).stem
-    ergebnisse = []
-    for blatt, df in blaetter.items():
-        df = df.dropna(how="all").dropna(axis=1, how="all").fillna("")
-        if df.empty:
-            continue
-        voll = [sum(1 for v in reihe if str(v).strip()) for reihe in df.head(15).itertuples(index=False)]
-        kopf = next(i for i, n in enumerate(voll) if n >= max(voll) * 0.8)
-        spalten = [str(v).strip() or f"Spalte {j + 1}" for j, v in enumerate(df.iloc[kopf])]
-        daten = df.iloc[kopf + 1:]
-        daten.columns = spalten
-        daten = daten[[c for c in spalten if (daten[c].astype(str).str.strip() != "").any()]]
-        ergebnisse.append((str(blatt), daten.reset_index(drop=True)))
-    if not ergebnisse:
-        raise ValueError("In der Excel stehen keine Daten.")
-    return titel, ergebnisse
-
-
 def ist_jahresgespraech_excel(inhalt):
-    """Die spezielle Eingabe-Excel fürs Jahresgespräch (dann den bestehenden Generator nehmen)."""
+    """Die spezielle Eingabe-Excel fürs Jahresgespräch? Erkennbar an den Feldnamen, die in der Vorlage hinterlegt sind."""
+    import re
+    import zipfile
     try:
-        from openpyxl import load_workbook
-        wb = load_workbook(io.BytesIO(inhalt), read_only=True)
-        werte = {str(c.value).strip() for ws in wb.worksheets[:2] for row in ws.iter_rows(max_row=40, max_col=3)
-                 for c in row if c.value}
-        return {"Lieferant", "Jahr"} <= werte
+        mappe = zipfile.ZipFile(io.BytesIO(inhalt)).read("xl/workbook.xml").decode("utf-8", "ignore")
+        return {"Lieferant", "Jahr", "UG_Tabelle"} <= set(re.findall(r'<(?:\w+:)?definedName [^>]*?name="([^"]+)"', mappe))
     except Exception:  # noqa: BLE001 – dann eben die allgemeine Präsentation
         return False
 
 
-def _layout(prs, *woerter, platzhalter=None):
-    """Passendes Folienlayout der Vorlage nach Name oder Platzhaltern finden."""
-    for layout in prs.slide_layouts:
-        if any(w in layout.name.lower() for w in woerter):
-            return layout
-    if platzhalter is not None:
-        for layout in prs.slide_layouts:
-            typen = {p.placeholder_format.type for p in layout.placeholders}
-            if platzhalter <= typen:
-                return layout
-    return prs.slide_layouts[min(1, len(prs.slide_layouts) - 1)]
+def praesentation_aus_tabelle(excel_name, excel_inhalt, vorlage_inhalt=None, stil=None):
+    """PowerPoint mit echten Diagrammen und Tabellen aus einer beliebigen Excel oder CSV. Rückgabe (pptx_bytes, folien, hinweise)."""
+    import excel_lesen
+    import folien
+    import folien_plan
+    teile, hinweise = excel_lesen.lesen(excel_name, excel_inhalt)
+    plan = folien_plan.erstellen(teile, excel_name, (stil or {}).get("autor") or "")
+    r = folien.erstellen(plan, teile, vorlage_inhalt, stil, inhalt=excel_inhalt)
+    return r["pptx"], len(r["folien"]), hinweise + r["hinweise"]
 
 
-def _titel_setzen(folie, text):
-    if folie.shapes.title is not None:
-        folie.shapes.title.text = text
-        return True
-    return False
-
-
-def _alte_folien_entfernen(prs):
-    """Beispielfolien der Vorlage entfernen, die Layouts (das Design) bleiben."""
-    liste = prs.slides._sldIdLst
-    for sld in list(liste):
-        prs.part.drop_rel(sld.rId)
-        liste.remove(sld)
-
-
-def praesentation_aus_tabelle(excel_name, excel_inhalt, vorlage_inhalt=None, max_zeilen=12):
-    """PowerPoint aus einer beliebigen Tabelle. Rückgabe (pptx_bytes, folien, hinweise)."""
-    from pptx import Presentation
-    from pptx.enum.shapes import PP_PLACEHOLDER
-    from pptx.util import Emu, Pt
-
-    titel, blaetter = _tabelle(excel_name, excel_inhalt)
-    prs = Presentation(io.BytesIO(vorlage_inhalt)) if vorlage_inhalt else Presentation()
-    hinweise = []
-    if vorlage_inhalt:
-        _alte_folien_entfernen(prs)
-
-    # Titelfolie
-    folie = prs.slides.add_slide(_layout(prs, "titel", "title slide", platzhalter={PP_PLACEHOLDER.CENTER_TITLE}))
-    if not _titel_setzen(folie, titel.replace("_", " ")):
-        hinweise.append("Die Vorlage hat keine Titelfolie mit Titelfeld – Titel bitte von Hand setzen.")
-    for p in folie.placeholders:
-        if p.placeholder_format.type == PP_PLACEHOLDER.SUBTITLE:
-            p.text = f"{sum(len(d) for _, d in blaetter)} Zeilen aus {excel_name}"
-
-    inhalt_layout = _layout(prs, "nur titel", "title only", platzhalter={PP_PLACEHOLDER.TITLE})
-    breite, hoehe = prs.slide_width, prs.slide_height
-    for blatt, df in blaetter:
-        spalten = list(df.columns)[:8]
-        if len(df.columns) > 8:
-            hinweise.append(f"Blatt «{blatt}»: nur die ersten 8 von {len(df.columns)} Spalten gezeigt.")
-        teile = [df.iloc[i:i + max_zeilen] for i in range(0, len(df), max_zeilen)] or [df]
-        for nr, teil in enumerate(teile, 1):
-            folie = prs.slides.add_slide(inhalt_layout)
-            _titel_setzen(folie, blatt if len(teile) == 1 else f"{blatt} ({nr}/{len(teile)})")
-            for p in list(folie.placeholders):           # leere Textfelder des Layouts entfernen
-                if p.placeholder_format.type not in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE):
-                    p._element.getparent().remove(p._element)
-            oben = Emu(int(hoehe * 0.22))
-            rand = Emu(int(breite * 0.05))
-            tabelle = folie.shapes.add_table(len(teil) + 1, len(spalten), rand, oben,
-                                             Emu(breite - 2 * rand), Emu(int(hoehe * 0.06) * (len(teil) + 1))).table
-            for j, s in enumerate(spalten):
-                tabelle.cell(0, j).text = str(s)
-            for i, (_, reihe) in enumerate(teil.iterrows(), 1):
-                for j, s in enumerate(spalten):
-                    tabelle.cell(i, j).text = str(reihe[s])[:60]
-            groesse = Pt(12 if len(spalten) <= 5 else 10)
-            for zeile in tabelle.rows:
-                for zelle in zeile.cells:
-                    for absatz in zelle.text_frame.paragraphs:
-                        for lauf in absatz.runs:
-                            lauf.font.size = groesse
-    puffer = io.BytesIO()
-    prs.save(puffer)
-    return puffer.getvalue(), len(prs.slides), hinweise
-
-
-def praesentation(excel_name, excel_inhalt, vorlage_inhalt=None, muster_jahresgespraech=None):
+def praesentation(excel_name, excel_inhalt, vorlage_inhalt=None, muster_jahresgespraech=None, stil=None):
     """Jahresgespräch-Excel -> bestehender Generator, sonst allgemeine Präsentation aus der Tabelle."""
     if ist_jahresgespraech_excel(excel_inhalt) and (vorlage_inhalt or muster_jahresgespraech):
         import tempfile
         import jahresgespraech_generator as jg
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             tmp = Path(tmp)
             (tmp / excel_name).write_bytes(excel_inhalt)
             muster = tmp / "_muster.pptx"
             muster.write_bytes(vorlage_inhalt or muster_jahresgespraech)
-            gen = jg.Generator(muster, jg.Eingabe(tmp / excel_name), True)
+            gen = jg.Generator(muster, jg.Eingabe(tmp / excel_name), True, stil)
             prs = gen.erstellen()
             puffer = io.BytesIO()
             prs.save(puffer)
             return puffer.getvalue(), len(prs.slides), list(dict.fromkeys(gen.hinweise)), "Jahresgespräch"
-    daten, folien, hinweise = praesentation_aus_tabelle(excel_name, excel_inhalt, vorlage_inhalt)
+    daten, folien, hinweise = praesentation_aus_tabelle(excel_name, excel_inhalt, vorlage_inhalt, stil)
     return daten, folien, hinweise, "Tabelle"
 
 
@@ -325,13 +227,13 @@ def preisliste(name, inhalt):
     return excel, len(artikel), hinweise, waehrung, artikel.attrs.get("lesehinweis")
 
 
-def vergleichen(name_alt, alt, name_neu, neu):
+def vergleichen(name_alt, alt, name_neu, neu, mit_ergebnis=False):
     import vergleich
     a, *_ = preisliste_lesen(name_alt, alt)
     n, _, _, waehrung = preisliste_lesen(name_neu, neu)
     erg = vergleich.abgleichen(a, n)
     excel = vergleich.excel_erstellen(erg, Path(name_alt).stem, Path(name_neu).stem, waehrung)
-    return excel, erg.get("kennzahlen", {})
+    return (excel, erg.get("kennzahlen", {}), erg) if mit_ergebnis else (excel, erg.get("kennzahlen", {}))
 
 
 def artikel_daten(pdf_inhalt, mit_ki=True):

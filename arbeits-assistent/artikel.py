@@ -12,13 +12,15 @@ import json
 import re
 import unicodedata
 
-import pdfplumber
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment
 
 import excel_stil
 import ki
 import kern
+from faul import Faul
+
+pdfplumber = Faul("pdfplumber")
 
 SICHER, UNSICHER, MANUELL = "sicher", "unsicher", "manuell"
 

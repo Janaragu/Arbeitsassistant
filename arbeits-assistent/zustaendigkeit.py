@@ -54,8 +54,7 @@ def _verbindung():
 def _zeilen(sql, parameter=()):
     """Nur lesen – ohne Tabellen anzulegen, damit es auch mitten in einer anderen Speicherung geht."""
     try:
-        with closing(sqlite3.connect(lernen.DB, timeout=10)) as con:
-            con.row_factory = sqlite3.Row
+        with closing(lernen._verbindung()) as con:
             return [dict(z) for z in con.execute(sql, parameter)]
     except sqlite3.OperationalError:          # Tabelle gibt es noch nicht
         return []

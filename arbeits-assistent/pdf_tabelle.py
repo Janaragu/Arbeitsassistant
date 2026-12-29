@@ -20,9 +20,9 @@ import re
 import statistics
 from collections import Counter
 
-import numpy as np
-import pdfplumber
-from pdfplumber.utils import extract_words
+from faul import Faul
+
+np, pdfplumber, extract_words = Faul("numpy"), Faul("pdfplumber"), Faul("pdfplumber.utils", "extract_words")
 
 logging.getLogger("pdfminer").setLevel(logging.ERROR)          # sonst Warnungen zu Schriften im schwarzen Fenster
 

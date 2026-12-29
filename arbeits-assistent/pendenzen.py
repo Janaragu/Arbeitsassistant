@@ -20,6 +20,7 @@ import io
 import json
 from contextlib import closing
 
+import datenbank
 import lernen
 
 SCHEMA = """
@@ -90,13 +91,17 @@ def _quelle_name(quelle):
     return QUELLEN.get(quelle, quelle.upper())
 
 
-def _verbindung():
-    con = lernen._verbindung()
+def _tabellen(con):
     con.executescript(SCHEMA)
     for tabelle, spalte, typ in NACHTRAEGE:        # ältere Datenbanken ergänzen
         if spalte not in {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}:
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
-    return con
+    con.commit()
+
+
+def _verbindung():
+    lernen._verbindung()
+    return datenbank.verbinden(lernen.DB, "pendenzen", _tabellen)
 
 
 # -----------------------------------------------------------------------------

@@ -18,7 +18,6 @@ import datetime as dt
 import subprocess
 import sys
 import threading
-import time
 from collections import OrderedDict
 
 import lernen

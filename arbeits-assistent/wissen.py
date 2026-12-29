@@ -25,6 +25,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
+import datenbank
 import ki
 import lernen
 
@@ -67,11 +68,7 @@ class WissenFehler(Exception):
 # -----------------------------------------------------------------------------
 
 def _verbindung():
-    DATEN.mkdir(exist_ok=True)
-    con = sqlite3.connect(DB, timeout=30)
-    con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
-    return con
+    return datenbank.verbinden(DB, "wissen", lambda con: con.executescript(SCHEMA))
 
 
 def _fts_bereit(con):

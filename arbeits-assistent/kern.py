@@ -18,7 +18,6 @@ import re
 import unicodedata
 from functools import lru_cache
 
-import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
@@ -26,6 +25,9 @@ from openpyxl.utils import get_column_letter
 import excel_stil
 import ki
 import pdf_tabelle
+from faul import Faul
+
+pd = Faul("pandas")
 
 # -----------------------------------------------------------------------------
 #  Einstellungen – hier Zielspalten anpassen (Modelle und KI-Einstellungen: ki.py)
