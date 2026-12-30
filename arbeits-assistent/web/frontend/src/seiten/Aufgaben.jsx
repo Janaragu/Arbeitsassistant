@@ -33,7 +33,7 @@ function zweiteZeile(a) {
   const m = mptVon(a)
   if (istMail(a)) return a.text
   if (m) return ['MPT', m.status, m.start && `läuft ab ${kurzDatum(m.start, { tag: false })}`].filter(Boolean).join(', ')
-  return a.auftraggeber ? `Auftrag von ${a.auftraggeber}` : kachelName(a.kachel)
+  return a.trend ? 'Aus den Trends' : a.auftraggeber ? `Auftrag von ${a.auftraggeber}` : kachelName(a.kachel)
 }
 
 function Zeile({ a, d, an, neu, waehlen }) {

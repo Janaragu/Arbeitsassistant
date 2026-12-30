@@ -197,7 +197,7 @@ def aufgaben():
     for alt in pendenzen.aufraeumen():           # vor über einer Stunde gelöscht: jetzt endgültig weg, samt Bildern
         aufgaben_bilder.loeschen(alt)
     bilder = aufgaben_bilder.alle()
-    liste = _mit_anhaengen([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()])
+    liste = trends.zu_aufgaben(_mit_anhaengen([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()]))
     return sauber({"aufgaben": liste, "anhaenge_stand": mail_anhaenge.stand(), "erledigt_heute": pendenzen.heute_erledigt(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
                    "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
                    "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
@@ -233,7 +233,7 @@ def aufgabe_neu(d: dict = Body(...)):
 @router.get("/aufgaben/erledigte")
 def aufgaben_erledigte():
     bilder = aufgaben_bilder.alle()
-    return sauber([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.erledigte_aufgaben()])
+    return sauber(trends.zu_aufgaben([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.erledigte_aufgaben()]))
 
 
 @router.post("/aufgaben/verstehen")

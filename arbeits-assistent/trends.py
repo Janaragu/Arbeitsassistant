@@ -11,7 +11,8 @@ Auswertung lokal auf diesem Laptop (Regeln in trend_regeln.py):
   - «Hersteller schon bei uns», wenn der Hersteller in der Zuständigkeitsliste steht
   - «im Aufwind» = mehr Meldungen in den letzten 30 Tagen als in den 30 Tagen davor
   - optional kurze deutsche Zusammenfassung mit der lokalen KI (kleines Modell)
-Gespeichert in daten/trends.sqlite (nur öffentliche Meldungen, keine Firmendaten).
+  - das Bild zum Artikel (trend_bilder.py), im Hintergrund, nachdem die Meldungen da sind
+Gespeichert in daten/trends.sqlite und daten/trend_bilder/ (nur öffentliche Meldungen, keine Firmendaten).
 """
 
 import datetime as dt
@@ -19,6 +20,7 @@ import email.utils
 import hashlib
 import html
 import json
+import queue
 import re
 import sqlite3
 import threading
@@ -29,10 +31,11 @@ import xml.etree.ElementTree as ET
 
 import datenbank
 import lernen
+import trend_bilder
 import trend_regeln
 
 DB = lernen.DATEN / "trends.sqlite"
-AGENT = "Mozilla/5.0 (Arbeits-Assistent; Trend-Radar; nur lesen)"
+AGENT = trend_bilder.AGENT
 TIMEOUT = 20
 
 FEEDS_STANDARD = [
@@ -46,7 +49,7 @@ FEEDS_STANDARD = [
 ]
 FEEDS_STAND = 2               # erhöhen, wenn Standard-Quellen dazukommen: sie werden dann einmal ergänzt
 DCL = "https://on.dcl.csa-iot.org/dcl"
-STANDARD = {"an": False, "matter": True, "feeds": FEEDS_STANDARD, "feeds_stand": 1, "ki": True, "uhrzeit": 7, "unbekannte": False, "ausblenden": []}
+STANDARD = {"an": False, "matter": True, "feeds": FEEDS_STANDARD, "feeds_stand": 1, "ki": True, "bilder": True, "uhrzeit": 7, "unbekannte": False, "ausblenden": []}
 THEMEN = trend_regeln.THEMEN
 
 # Matter-Gerätetypen (aus der Matter-Spezifikation), die zu Licht & Haustechnik passen
@@ -88,6 +91,7 @@ def einstellungen_setzen(**neu):
     lernen.wert_setzen("trends", json.dumps(e, ensure_ascii=False))
     if e["an"]:
         dienst_starten()
+        bilder_starten(sofort=True)
     return e
 
 
@@ -107,7 +111,9 @@ def _tabellen(con):
     """)
     da = {r["name"] for r in con.execute("PRAGMA table_info(eintraege)")}
     # später dazugekommen: Originaltext, Begründung, weitere PMs, von Hand zugeordnet, bekannter Hersteller
-    for spalte, typ in (("text", "TEXT"), ("grund", "TEXT DEFAULT ''"), ("auch", "TEXT DEFAULT ''"), ("fest", "INTEGER DEFAULT 0"), ("bekannt", "INTEGER DEFAULT 1")):
+    # und zum Bild: Adressen aus dem Feed, das Bild selbst (Masse als JSON, '-' = es gibt keins), woher es ist, letzter Versuch, Anzahl Versuche
+    for spalte, typ in (("text", "TEXT"), ("grund", "TEXT DEFAULT ''"), ("auch", "TEXT DEFAULT ''"), ("fest", "INTEGER DEFAULT 0"), ("bekannt", "INTEGER DEFAULT 1"),
+                        ("bilder", "TEXT"), ("bild", "TEXT DEFAULT ''"), ("bild_url", "TEXT DEFAULT ''"), ("bild_zeit", "TEXT DEFAULT ''"), ("bild_mal", "INTEGER DEFAULT 0")):
         if spalte not in da:
             con.execute(f"ALTER TABLE eintraege ADD COLUMN {spalte} {typ}")
     con.commit()
@@ -149,19 +155,20 @@ def _datum(text):
 
 
 def feed_lesen(inhalt):
-    """RSS 2.0 oder Atom -> [{titel, link, datum, text}]"""
+    """RSS 2.0 oder Atom -> [{titel, link, datum, text, bilder}]"""
     wurzel = ET.fromstring(inhalt)
     atom = "{http://www.w3.org/2005/Atom}"
     eintraege = []
     for item in wurzel.iter("item"):
         eintraege.append({"titel": _sauber(item.findtext("title")), "link": (item.findtext("link") or "").strip(),
                           "datum": _datum(item.findtext("pubDate") or item.findtext("{http://purl.org/dc/elements/1.1/}date")),
-                          "text": _sauber(item.findtext("description") or "", 600)})
+                          "text": _sauber(item.findtext("description") or "", 600), "bilder": trend_bilder.aus_feed(item, (item.findtext("link") or "").strip())})
     for e in wurzel.iter(f"{atom}entry"):
         link = e.find(f"{atom}link")
         eintraege.append({"titel": _sauber(e.findtext(f"{atom}title")), "link": link.get("href", "") if link is not None else "",
                           "datum": _datum(e.findtext(f"{atom}updated") or e.findtext(f"{atom}published")),
-                          "text": _sauber(e.findtext(f"{atom}summary") or e.findtext(f"{atom}content") or "", 600)})
+                          "text": _sauber(e.findtext(f"{atom}summary") or e.findtext(f"{atom}content") or "", 600),
+                          "bilder": trend_bilder.aus_feed(e, link.get("href", "") if link is not None else "")})
     return [x for x in eintraege if x["titel"]]
 
 
@@ -323,6 +330,8 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
             for x in eintraege:
                 i = _id(x["link"] or x["titel"])
                 if i in bekannt:
+                    if x["bilder"]:                # gespeichert, bevor es Bilder gab: die Adresse nachtragen und nochmals suchen
+                        con.execute("UPDATE eintraege SET bilder=?, bild=CASE bild WHEN '-' THEN '' ELSE bild END WHERE id=? AND bilder IS NULL", (json.dumps(x["bilder"]), i))
                     continue
                 q = _bewerten(zuordner, "news", x["titel"], x["text"], "", None, ausblenden)
                 if q is None:                      # passt nicht zum Sortiment: nicht merken
@@ -335,7 +344,8 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
                     if satz:
                         kurz, ki_genutzt = satz, 1
                 _speichern(con, q, id=i, quelle="news", feed=f["name"], region=f.get("region", "Welt"), titel=x["titel"], kurz=kurz, text=x["text"],
-                           link=x["link"], datum=(x["datum"] or jetzt).isoformat(timespec="minutes"), gefunden=jetzt.isoformat(timespec="minutes"), ki=ki_genutzt)
+                           link=x["link"], datum=(x["datum"] or jetzt).isoformat(timespec="minutes"), gefunden=jetzt.isoformat(timespec="minutes"), ki=ki_genutzt,
+                           bilder=json.dumps(x["bilder"]))
                 bekannt.add(i)
                 neu += 1
             con.commit()
@@ -361,6 +371,7 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
                 fehler["Matter-Datenbank"] = _fehlertext(fe)
         grenze = (jetzt - dt.timedelta(days=365)).isoformat()
         con.execute("DELETE FROM eintraege WHERE datum < ? AND status != 'vorgemerkt'", (grenze,))
+        con.execute("UPDATE eintraege SET bild_zeit='' WHERE COALESCE(bild, '') = ''")                    # das Netz geht: fehlende Bilder gleich nochmals versuchen
         con.execute("INSERT INTO laeufe VALUES (?,?,?)", (jetzt.isoformat(timespec="minutes"), neu,
                                                          json.dumps(fehler, ensure_ascii=False)))
         con.commit()
@@ -368,6 +379,8 @@ def aktualisieren(melden=None, holen_fn=None, matter_fn=None, max_ki=15):
         con.close()
         with _lock:
             STAND.update(laeuft=False, text="", fehler=fehler, letzte=jetzt)
+    if holen_fn is None:
+        bilder_starten(sofort=True)
     return {"neu": neu, "fehler": fehler}
 
 
@@ -384,6 +397,142 @@ def _fehlertext(f):
     if "407" in t:
         return "Der Firmen-Proxy verlangt eine Anmeldung – bitte die IT fragen."
     return t[:200]
+
+
+# -----------------------------------------------------------------------------
+#  Bilder zu den Artikeln, im Hintergrund
+# -----------------------------------------------------------------------------
+BILDER_TAGE, BILD_VERSUCHE, BILD_PAUSE = 60, 4, dt.timedelta(hours=6)      # nur was die Seite zeigt; klappt es nicht, später nochmals
+PLATZHALTER_AB = 4            # dasselbe Bild bei so vielen Meldungen ist das Standardbild der Quelle, kein Artikelbild
+_bilder = {"faden": None, "offen": 0, "frueh": 0.0}
+
+
+def _bilder_offen():
+    """Meldungen, zu denen noch ein Bild gesucht wird: zuerst die für deine PMs, die neuesten voran."""
+    jetzt = dt.datetime.now()
+    con = _db()
+    try:
+        return [dict(z) for z in con.execute(
+            "SELECT id, quelle, link, bilder FROM eintraege WHERE datum >= ? AND status != 'verworfen' AND COALESCE(bild, '') = '' AND bild_mal < ? AND COALESCE(bild_zeit, '') < ?"
+            + ("" if einstellungen().get("unbekannte") else " AND (bekannt = 1 OR status = 'vorgemerkt')") + " ORDER BY pm IS NULL, datum DESC LIMIT 400",
+            ((jetzt - dt.timedelta(days=BILDER_TAGE)).isoformat(), BILD_VERSUCHE, (jetzt - BILD_PAUSE).isoformat()))]
+    finally:
+        con.close()
+
+
+def _bild_holen(z, lesen=trend_bilder.laden):
+    """Bild zu einer Meldung suchen, ablegen und merken. Der Versuch zählt immer, auch wenn etwas schiefgeht."""
+    stand, url = "", ""
+    try:
+        kandidaten = [tuple(x) for x in json.loads(z["bilder"] or "[]")]
+        b, spaeter = trend_bilder.suchen(z["link"], kandidaten, z["quelle"] != "matter" or trend_bilder.eigene_seite(z["link"]), lesen)
+        stand, url = (trend_bilder.ablegen(z["id"], b), b["url"]) if b else ("" if spaeter else "-", "")
+    finally:
+        con = _db()
+        con.execute("UPDATE eintraege SET bild=?, bild_url=?, bild_zeit=?, bild_mal=bild_mal+1 WHERE id=?", (stand, url, dt.datetime.now().isoformat(timespec="seconds"), z["id"]))
+        con.commit()
+        con.close()
+    return bool(url)
+
+
+def bilder_holen(lesen=trend_bilder.laden, pause=0.3):
+    """Alle fehlenden Bilder holen. Vier Seiten gleichzeitig, dieselbe Seite schön der Reihe nach. Rückgabe: Anzahl gefundener Bilder."""
+    offen, seiten, gefunden = _bilder_offen(), {}, []
+    for z in offen:
+        seiten.setdefault(urllib.parse.urlsplit(z["link"] or "").netloc, []).append(z)
+    _bilder["offen"] = len(offen)
+    arbeit = queue.SimpleQueue()
+    for liste in seiten.values():
+        arbeit.put(liste)
+
+    def arbeiten():
+        while True:
+            try:
+                liste = arbeit.get_nowait()
+            except queue.Empty:
+                break
+            for z in liste:
+                try:
+                    if _bild_holen(z, lesen):
+                        gefunden.append(z["id"])
+                except Exception:  # noqa: BLE001 – ein Bild darf die anderen nicht aufhalten
+                    pass
+                with _lock:
+                    _bilder["offen"] -= 1
+                time.sleep(pause)
+        datenbank.alle_schliessen()
+    faeden = [threading.Thread(target=arbeiten, name=f"trend-bild-{i}", daemon=True) for i in range(min(4, len(seiten)))]      # daemon: beim Schliessen wartet niemand darauf
+    for f in faeden:
+        f.start()
+    for f in faeden:
+        f.join()
+    _bilder["frueh"] = time.time() + 60
+    grenze = (dt.datetime.now() - dt.timedelta(days=BILDER_TAGE + 30)).isoformat()
+    con = _db()
+    trend_bilder.aufraeumen({z["id"] for z in con.execute("SELECT id FROM eintraege WHERE datum >= ? OR status = 'vorgemerkt'", (grenze,))})
+    con.close()
+    return len(gefunden)
+
+
+def bilder_starten(sofort=False):
+    """Fehlen noch Bilder, holt sie ein Faden im Hintergrund. Rückgabe: wie viele noch offen sind."""
+    e = einstellungen()
+    if not e["an"] or not e.get("bilder", True):
+        return 0
+    with _lock:
+        if _bilder["faden"] and _bilder["faden"].is_alive():
+            return max(0, _bilder["offen"])
+    if not sofort and time.time() < _bilder["frueh"]:              # die Seite fragt alle paar Sekunden nach
+        return 0
+    offen = len(_bilder_offen())
+    if offen:
+        with _lock:
+            if not (_bilder["faden"] and _bilder["faden"].is_alive()):
+                _bilder.update(faden=threading.Thread(target=bilder_holen, name="trend-bilder", daemon=True), offen=offen)
+                _bilder["faden"].start()
+    return offen
+
+
+def bild_vergessen(eintrag_id):
+    """Die Datei ist weg (Ordner geleert): beim nächsten Mal neu holen."""
+    con = _db()
+    con.execute("UPDATE eintraege SET bild='', bild_zeit='', bild_mal=0 WHERE id=? AND bild != '-'", (eintrag_id,))
+    con.commit()
+    con.close()
+
+
+def _fuer_anzeige(x, platzhalter, zeigen):
+    """Aus den Spalten der Datenbank wird «bild»: {b, h, frei, v} oder None. Der Link ist sicher anklickbar."""
+    x["link"] = trend_bilder.web_link(x["link"])
+    for k in ("bilder", "bild_zeit", "bild_mal"):
+        x.pop(k, None)
+    url, roh = x.pop("bild_url", ""), x.get("bild") or ""
+    x["bild"] = json.loads(roh) if zeigen and roh.startswith("{") and url not in platzhalter else None
+    return x
+
+
+def _platzhalter(con):
+    grenze = (dt.datetime.now() - dt.timedelta(days=BILDER_TAGE)).isoformat()
+    return {z["bild_url"] for z in con.execute("SELECT bild_url FROM eintraege WHERE bild_url != '' AND datum >= ? GROUP BY bild_url HAVING COUNT(*) >= ?", (grenze, PLATZHALTER_AB))}
+
+
+def zu_aufgaben(aufgaben):
+    """Aufgaben «Trend prüfen: …» bekommen die Meldung dazu (Bild, Link, worum es geht)."""
+    meine = [a for a in aufgaben if (a.get("text") or "").startswith(PRUEFEN) or (a.get("details") or {}).get("trend")]
+    if not meine or not DB.exists():
+        return aufgaben
+    con = _db()
+    try:
+        platzhalter, zeigen = _platzhalter(con), einstellungen().get("bilder", True)
+        for a in meine:
+            z = con.execute("SELECT * FROM eintraege WHERE id=?", ((a.get("details") or {}).get("trend"),)).fetchone() \
+                or con.execute("SELECT * FROM eintraege WHERE status='vorgemerkt' AND substr(titel, 1, 120)=?", (a["text"][len(PRUEFEN):],)).fetchone()
+            if z:
+                x = _fuer_anzeige(dict(z), platzhalter, zeigen)
+                a["trend"] = {k: x[k] for k in ("id", "titel", "kurz", "link", "feed", "quelle", "geraet", "thema", "datum", "bild")}
+    finally:
+        con.close()
+    return aufgaben
 
 
 # -----------------------------------------------------------------------------
@@ -405,7 +554,8 @@ def eintraege(tage=60, alle_status=False, unbekannte=None):
     con = _db()
     grenze = (dt.datetime.now() - dt.timedelta(days=tage)).isoformat()
     sql = "SELECT * FROM eintraege WHERE datum >= ?" + ("" if alle_status else " AND status != 'verworfen'") + ("" if unbekannte else " AND (bekannt = 1 OR status = 'vorgemerkt')")
-    liste = [dict(r) for r in con.execute(sql + " ORDER BY datum DESC", (grenze,))]
+    platzhalter, zeigen = _platzhalter(con), einstellungen().get("bilder", True)
+    liste = [_fuer_anzeige(dict(r), platzhalter, zeigen) for r in con.execute(sql + " ORDER BY datum DESC", (grenze,))]
     con.close()
     for x in liste:
         x.pop("text", None)
@@ -442,6 +592,9 @@ def status_setzen(eintrag_id, status):
     con.close()
 
 
+PRUEFEN = "Trend prüfen: "
+
+
 def vormerken(eintrag_id, pm=None):
     """Als Aufgabe beim PM anlegen («Trend prüfen: …») und als vorgemerkt markieren."""
     import pendenzen
@@ -451,8 +604,8 @@ def vormerken(eintrag_id, pm=None):
     if not r:
         return None
     pm = pm or r["pm"]
-    pendenzen.aufgabe_neu(f"Trend prüfen: {r['titel'][:120]}", None, pm, prio="niedrig", quelle="manuell",
-                          auftraggeber=r["feed"] or "Trends")
+    pendenzen.aufgabe_neu(PRUEFEN + r["titel"][:120], None, pm, prio="niedrig", quelle="manuell",
+                          auftraggeber=r["feed"] or "Trends", details={"trend": eintrag_id})
     status_setzen(eintrag_id, "vorgemerkt")
     return pm
 
@@ -506,6 +659,10 @@ _dienst = {"thread": None}
 
 
 def _schleife():
+    try:
+        bilder_starten()                                           # was beim letzten Mal nicht fertig wurde
+    except Exception:  # noqa: BLE001 – die Meldungen gehen vor
+        pass
     while True:
         e = einstellungen()
         if e["an"] and not STAND["laeuft"]:

@@ -74,7 +74,7 @@ export default {
     schritte: [
       ['Aktualisieren', 'Der Assistent liest Fachseiten und die Liste neuer Smart-Home-Geräte.'],
       ['Durchsehen', 'Links stehen nur Neuheiten zu Themen, die ein PM betreut. Rechts steht, warum sie zu ihm passen.'],
-      ['Vormerken', 'Ein Klick legt beim PM die Aufgabe «Trend prüfen» an.'],
+      ['Vormerken', 'Ein Klick legt beim PM die Aufgabe «Trend prüfen» an, mit Bild und Link zum Artikel.'],
     ],
     tipp: 'Falscher PM? Ändere ihn rechts, mit einem Klick gleich für das ganze Thema. Es werden nur öffentliche Seiten gelesen, aus der Firma wird nichts gesendet.',
   },

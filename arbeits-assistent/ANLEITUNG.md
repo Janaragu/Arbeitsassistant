@@ -336,13 +336,18 @@ Smart-Home-Geräte (Matter). Links stehen nur Neuheiten zu Themen, die ein PM la
 zuoberst. Rechts steht, worum es geht und warum es zu diesem PM passt. Meldungen zu Themen, die niemand betreut, findest du unter
 «Filter» bei «Andere Themen».
 
+**Bilder:** Zu jeder Meldung zeigt das Tool das Bild aus dem Artikel, auch auf der Startseite und bei der Aufgabe «Trend prüfen». Es
+holt jedes Bild einmal und legt es verkleinert auf dem Laptop ab. Beim ersten Mal dauert das ein paar Minuten. Hat ein Artikel kein
+Bild oder ist die Seite gesperrt, bleibt die Zeichnung zum Thema. Die Bilder gehören den Fachseiten und Herstellern: Für DayDeal,
+Shop oder Präsentationen bitte die offiziellen Produktbilder vom Lieferanten nehmen.
+
 «… davon schreiben» lässt den Chat eine kurze Nachricht an den PM vorschlagen. «Vormerken» legt beim PM die Aufgabe «Trend prüfen»
-an, «Nicht interessant» nimmt die Meldung weg. Stimmt ein PM nicht, änderst du ihn rechts und kannst das gleich für das ganze Thema
-übernehmen.
+mit Bild und Link zum Artikel an, «Nicht interessant» nimmt die Meldung weg. Stimmt ein PM nicht, änderst du ihn rechts und
+kannst das gleich für das ganze Thema übernehmen.
 
 Über die drei Punkte siehst du, wer welches Thema bekommt, und ergänzt weitere Seiten mit RSS-Feed oder Wörter, die du nie sehen
-willst. Es wird nur gelesen, nichts gesendet. Meldet eine Quelle «Keine Internetverbindung», blockiert vermutlich das Firmen-Netz
-den Zugriff, dann die IT fragen.
+willst. Dort lassen sich auch die Bilder ausschalten. Es wird nur gelesen, nichts gesendet. Meldet eine Quelle «Keine
+Internetverbindung», blockiert vermutlich das Firmen-Netz den Zugriff, dann die IT fragen.
 
 ## Die KI
 
@@ -405,7 +410,7 @@ Stichwörter und Aufgaben, **nie der Mailtext**. Von Anhängen merkt sich das To
 Zusammenfassung bleiben im Arbeitsspeicher, ausser du nimmst den Anhang in «Dokumente fragen» auf. Auch Gespräche und Dateien im
 Chat sind nach dem Schliessen des Tools weg. Das Gedächtnis und die leere Navision-Vorlage liegen ebenfalls in `daten/`, Dokumente in
 `daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`, Vorlagen in `vorlagen/`. Profile mit Logo und
-Hintergrundbild sowie angefangene Jahresgespräche liegen auch in `daten/`. Dateien, aus denen du PowerPoint oder PDF machst,
+Hintergrundbild sowie angefangene Jahresgespräche liegen auch in `daten/`, die Artikelbilder der Trends in `daten/trend_bilder/`. Dateien, aus denen du PowerPoint oder PDF machst,
 bleiben nur im Arbeitsspeicher und sind nach dem Schliessen des Tools weg.
 
 ## Wenn etwas nicht geht
@@ -442,5 +447,6 @@ Geladen wird nur das Design, das jemand benutzt. Profile stehen in `profil.py`.
 
 Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`. Die Zielspalten der
 Preislisten stehen in `kern.py` bei `ZIELSPALTEN`, die Spalten für das ImportTool in `importtool.py`, die für Navision in
-`navision.py` bei `FELDER`. Themen und Suchwörter der Trends stehen in `trend_regeln.py`, das Gedächtnis in
-`gedaechtnis.py`. `jahresgespraech_generator.py` läuft auch allein im Terminal. In `beispiele/` liegen erfundene Beispieldateien.
+`navision.py` bei `FELDER`. Themen und Suchwörter der Trends stehen in `trend_regeln.py`, die Artikelbilder holt
+`trend_bilder.py`. Das Gedächtnis ist in `gedaechtnis.py`. `jahresgespraech_generator.py` läuft auch allein im Terminal.
+In `beispiele/` liegen erfundene Beispieldateien.

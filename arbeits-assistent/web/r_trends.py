@@ -7,9 +7,11 @@ import json
 import threading
 
 from fastapi import APIRouter, Body
+from fastapi.responses import FileResponse
 
 import pendenzen
 import profil
+import trend_bilder
 import trend_regeln
 import trends
 import zustaendigkeit
@@ -34,7 +36,7 @@ def zustand(tage: int = 60):
             pro_pm[x["pm"]] = pro_pm.get(x["pm"], 0) + 1
     unsere = [x for x in liste if x["pm"]]
     return sauber({
-        "einstellungen": e, "laeuft": trends.STAND["laeuft"], "stand_text": trends.STAND["text"],
+        "einstellungen": e, "laeuft": trends.STAND["laeuft"], "stand_text": trends.STAND["text"], "bilder_offen": trends.bilder_starten(),
         "fehler": trends.STAND["fehler"] or (json.loads(letzte["fehler"]) if letzte and letzte["fehler"] else {}),
         "letzte": letzte["zeit"] if letzte else None, "eintraege": alle, "gesehen": trends.zuletzt_gesehen(profil.aktuell()["id"]), "meine_pms": profil.meine_pms(),
         "themen": [{"thema": t, "jetzt": n, "vorher": v, "prozent": p} for t, n, v, p in trends.themen_im_aufwind()] if e["an"] else [],
@@ -45,6 +47,16 @@ def zustand(tage: int = 60):
         "pro_pm": pro_pm, "ohne_pm": len(liste) - len(unsere), "pms": [p["name"] for p in pendenzen.pms()], "pm_farben": pm_farben(),
         "zustaendigkeiten": zustaendigkeit.anzahl(), "themen_liste": list(trends.THEMEN),
         "themen_pm": trend_regeln.thema_pms(), "unbekannte_kuerzel": list(zustaendigkeit.unbekannte_kuerzel()) if zustaendigkeit.anzahl() else []})
+
+
+@router.get("/bild/{eintrag_id}")
+def bild(eintrag_id: str, klein: bool = False):
+    """Das Bild zum Artikel, von diesem Laptop. Die Adresse enthält eine Prüfzahl, darum darf der Browser es behalten."""
+    p = trend_bilder.datei(eintrag_id, klein)
+    if p is None:
+        trends.bild_vergessen(eintrag_id)
+        fehler("Dieses Bild ist nicht mehr da.", 404)
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("/gesehen")

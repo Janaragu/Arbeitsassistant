@@ -43,18 +43,20 @@ function Meldung({ x, d, neu, weg }) {
     text: `Schreib ${vorname(x.pm)} (Product Manager in meinem Team, per Du) eine kurze Nachricht zu dieser Neuheit und frag, ob das etwas für unser Sortiment ist: «${x.titel}». ${x.kurz || ''}${x.thema ? ` Thema: ${x.thema}.` : ''} Quelle: ${x.feed || 'Liste der neu zertifizierten Matter-Geräte'}${x.link ? `, ${x.link}` : ''}` } })
   return (
     <div className="detail">
-      <Bildchen x={x} gross />
-      <div>
-        <h2>{x.titel}</h2>
-        <p className="von">{x.quelle === 'matter' ? `Neu zertifiziert für Matter${x.geraet ? `, ${x.geraet}` : ''}` : `${x.feed}${x.region ? `, ${x.region}` : ''}`}, <span className="wann">{wann(x.datum)}</span></p>
-      </div>
+      <div className="mit-bild"><div>
+        <Bildchen x={x} gross />
+        <div>
+          <h2>{x.titel}</h2>
+          <p className="von">{x.quelle === 'matter' ? `Neu zertifiziert für Matter${x.geraet ? `, ${x.geraet}` : ''}` : `${x.feed}${x.region ? `, ${x.region}` : ''}`}, <span className="wann">{wann(x.datum)}</span></p>
+          <div className="badges">
+            {x.thema && <Badge farbe="akzent" icon={TrendingUp}>{x.thema}</Badge>}
+            {x.bei_uns ? <Badge farbe="gruen" icon={Building2}>{x.hersteller || 'Hersteller'} führt ihr schon</Badge> : x.hersteller && <Badge farbe="gelb" icon={Building2}>{x.hersteller}: neuer Hersteller</Badge>}
+            {x.status === 'vorgemerkt' && <Badge farbe="blau" icon={Bookmark}>Vorgemerkt</Badge>}
+            {x.ki ? <Badge icon={Sparkles}>Von der KI zusammengefasst</Badge> : null}
+          </div>
+        </div>
+      </div></div>
       {x.kurz && <p className="lang">{x.kurz}</p>}
-      <div className="badges">
-        {x.thema && <Badge farbe="akzent" icon={TrendingUp}>{x.thema}</Badge>}
-        {x.bei_uns ? <Badge farbe="gruen" icon={Building2}>{x.hersteller || 'Hersteller'} führt ihr schon</Badge> : x.hersteller && <Badge farbe="gelb" icon={Building2}>{x.hersteller}: neuer Hersteller</Badge>}
-        {x.status === 'vorgemerkt' && <Badge farbe="blau" icon={Bookmark}>Vorgemerkt</Badge>}
-        {x.ki ? <Badge icon={Sparkles}>Von der KI zusammengefasst</Badge> : null}
-      </div>
       <section className="abnehmen">
         <h3><PmZeichen name={x.pm} farbe={d.pm_farben[x.pm]} gross />{x.pm ? `Passt zu ${x.pm}` : 'Für wen ist das?'}</h3>
         <p className="leise abnehmen-grund">{x.pm ? `${x.grund || 'Von dir zugeordnet'}${x.auch?.length ? `, teils auch ${x.auch.join(' und ')}` : ''}` : 'In deiner Liste betreut niemand dieses Thema.'}</p>
@@ -110,6 +112,7 @@ function Quellen({ e, neu, zu }) {
           <Schalter an={e.matter} onChange={(v) => setzen({ matter: v })}>Neu zertifizierte Smart-Home-Geräte (Matter) anzeigen</Schalter>
           {e.matter && <Schalter an={e.unbekannte} onChange={(unbekannte) => setzen({ unbekannte })}>Auch Geräte von Herstellern, die weder in deiner Liste stehen noch bekannt sind</Schalter>}
           <Schalter an={e.ki} onChange={(v) => setzen({ ki: v })}>Meldungen von der KI kurz auf Deutsch zusammenfassen</Schalter>
+          <Schalter an={e.bilder} onChange={(bilder) => setzen({ bilder })}>Das Bild aus dem Artikel zeigen</Schalter>
         </div>
         <Feld titel="Ausblenden, wenn im Titel steht" hilfe="Mit Komma trennen. Staubsauger, Fernseher, Handys und Ähnliches fallen schon von selbst weg.">
           <textarea className="feld" rows={2} value={worte} placeholder="zum Beispiel: Weihnachtsbeleuchtung, Kinderzimmer" onChange={(x) => setWorte(x.target.value)}
@@ -182,7 +185,7 @@ function Einschalten({ d, neu }) {
       <Karte>
         <KartenTitel icon={TrendingUp}>Trends</KartenTitel>
         <div className="stapel">
-          <p style={{ margin: 0 }}>Einmal am Tag liest das Tool diese öffentlichen Seiten und zeigt dir Neuheiten, die zu euren PMs passen:</p>
+          <p style={{ margin: 0 }}>Einmal am Tag liest das Tool diese öffentlichen Seiten und zeigt dir Neuheiten mit Bild, die zu euren PMs passen:</p>
           <div className="badges">{d.einstellungen.feeds.map((f) => <Badge key={f.url} icon={Newspaper}>{f.name}</Badge>)}<Badge icon={BadgeCheck}>Neu zertifizierte Smart-Home-Geräte (Matter)</Badge></div>
           <Hinweis>Es wird nur gelesen. Aus der Firma wird nichts gesendet, keine Daten und keine Mails.</Hinweis>
           {!d.zustaendigkeiten && <Hinweis art="warnung">Damit der richtige PM erkannt wird, braucht es die Liste «Hersteller pro PM». Du lädst sie unter <Link to="/einstellungen?bereich=pms">Einstellungen, PMs</Link>.</Hinweis>}
@@ -216,11 +219,12 @@ export default function Trends() {
     setSeit(d.gesehen)
     post('/trends/gesehen').then(() => window.dispatchEvent(new Event('trends-gesehen'))).catch(() => {})
   }, [e?.an, seit, d])
+  const takt = d?.laeuft ? 2000 : d?.bilder_offen ? 3000 : 0      // solange Meldungen oder Bilder dazukommen
   useEffect(() => {
-    if (!d?.laeuft) return undefined
-    const t = setInterval(neu, 2000)
+    if (!takt) return undefined
+    const t = setInterval(neu, takt)
     return () => clearInterval(t)
-  }, [d?.laeuft, neu])
+  }, [takt, neu])
   useEffect(() => setAnzahl(40), [f, pmWahl])
 
   const eigene = useMemo(() => (d ? arbeit.pms.filter((x) => d.pms.includes(x)) : []), [arbeit.pms, d])
@@ -262,7 +266,7 @@ export default function Trends() {
             <Knopf icon={RefreshCw} laeuft={d.laeuft || laeuft} title={d.letzte ? `Stand ${zeitText(d.letzte)}. Aktualisiert sich täglich ab ${e.uhrzeit} Uhr von selbst.` : 'Fachseiten jetzt lesen'} onClick={async () => { await los(() => post('/trends/aktualisieren')); setTimeout(neu, 600) }}>Aktualisieren</Knopf>
             <button type="button" ref={mehrKnopf} className="still nur-icon" aria-haspopup="menu" aria-expanded={offen === 'mehr'} title="Themen, Quellen" aria-label="Mehr" onClick={() => setOffen(offen === 'mehr' ? '' : 'mehr')}><MoreHorizontal size={22} aria-hidden="true" /></button>
           </div>
-          <p role="status">{d.laeuft ? d.stand_text || 'Wird aktualisiert …' : 'Neue Produkte zu den Themen, die deine PMs betreuen.'}</p>
+          <p role="status">{d.laeuft ? d.stand_text || 'Wird aktualisiert …' : d.bilder_offen > 3 ? 'Die Bilder aus den Artikeln kommen gerade dazu.' : 'Neue Produkte zu den Themen, die deine PMs betreuen.'}</p>
         </header>
         {hilfe && <Hilfe name="trends" zu={() => setHilfe(false)} />}
         <PmFilter pms={d.pms} farben={d.pm_farben} eigene={eigene.length > 0} pm={pm} setPm={setPm} aktiv={aktiv} filter={{ ref: filterKnopf, offen: offen === 'filter', onClick: () => setOffen(offen === 'filter' ? '' : 'filter') }} />

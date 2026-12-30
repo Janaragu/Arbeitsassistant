@@ -1,5 +1,8 @@
-// Kleine Zeichnungen zu den Themen der Trends (selbst gezeichnet, keine Bilder aus dem Netz).
-// Farben: --bl Linie, --bd dunkle Fläche, --bf helle Fläche, --bg2 Schatten, --bw warmes Licht – jedes Design setzt sie passend.
+// Bild zu einer Meldung in den Trends: das Foto aus dem Artikel, sonst eine kleine Zeichnung zum Thema.
+// Das Foto hat das Tool schon geholt und verkleinert (trend_bilder.py), der Browser lädt nichts von fremden Seiten.
+import { useState } from 'react'
+
+// Farben der Zeichnungen: --bl Linie, --bd dunkle Fläche, --bf helle Fläche, --bg2 Schatten, --bw warmes Licht – jedes Design setzt sie passend.
 const L = { stroke: 'var(--bl)', strokeWidth: 2, strokeLinejoin: 'round', strokeLinecap: 'round' }
 const F = { ...L, fill: 'var(--bf)' }
 const licht = { fill: 'var(--bw)' }, schein = { fill: 'var(--bw)', opacity: 0.42 }, dunkel = { fill: 'var(--bd)' }
@@ -31,7 +34,19 @@ const WORTE = [[/lichterkette|girlande/i, 'kette'], [/wegleucht|gartenleucht|sol
 const THEMA = { 'E-Mobilität': 'auto', 'Solar & Speicher': 'solar', 'Rauch- & CO-Melder': 'rauch', Brandschutz: 'feuer', 'Sicherheit & Zutritt': 'schloss', 'Smarte Beleuchtung': 'birne', Beleuchtung: 'decke', Beschattung: 'storen',
   'Heizung & Klima': 'thermostat', 'Messgeräte': 'messgeraet', 'Kabel & Steckerleisten': 'leiste', 'Netzteile & Ladegeräte': 'ladegeraet', Elektroinstallation: 'dose', 'Smart Home & Automation': 'haus' }
 
+function Foto({ x, gross, weg }) {
+  const f = x.bild, v = f.b / f.h, adresse = (klein) => `/api/trends/bild/${x.id}?${klein ? 'klein=1&' : ''}v=${f.v}`
+  // Übliche Fotos füllen die Fläche. Produkte auf Weiss, Hochformate und sehr breite Bilder bleiben ganz sichtbar.
+  const ganz = gross && !f.frei && (v < 1.28 || v > 2.05)
+  const bild = <img src={adresse(!gross)} width={gross ? f.b : 276} height={gross ? f.h : 210} alt={gross ? `Bild zum Artikel «${x.titel}»` : ''} loading={gross ? 'eager' : 'lazy'} decoding="async" onError={weg} />
+  const klasse = `${gross ? 'bildfeld' : 'kleinbild'} foto ${f.frei ? 'frei' : ganz ? 'ganz' : ''}`, style = ganz ? { '--foto': `url("${adresse(true)}")` } : undefined
+  if (gross && x.link) return <a className={klasse} style={style} href={x.link} target="_blank" rel="noreferrer" tabIndex={-1} title="Artikel lesen">{bild}</a>
+  return <span className={klasse} style={style}>{bild}</span>
+}
+
 export default function Bildchen({ x, gross }) {
+  const [weg, setWeg] = useState('')                              // dieses Foto liess sich nicht laden
+  if (x.bild && weg !== x.bild.v) return <Foto key={x.bild.v} x={x} gross={gross} weg={() => setWeg(x.bild.v)} />
   const text = `${x.titel} ${x.geraet || ''}`, k = (WORTE.find(([m]) => m.test(text)) || [])[1] || THEMA[x.thema] || 'haus'
   return <span className={gross ? 'bildfeld' : 'kleinbild'} aria-hidden="true"><svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid meet">{BILDER[k]}</svg></span>
 }

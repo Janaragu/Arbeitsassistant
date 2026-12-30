@@ -7,6 +7,7 @@ import { del, hochladen, post } from './api'
 import { AktionsKnoepfe, Anhaenge } from './Anhaenge'
 import { AbhakKreis, geaendertMelden } from './Aufgabe'
 import { BilderSammeln, Screenshots } from './Bilder'
+import Bildchen from './Bildchen'
 import { MailTitel, OHNE_PM, PmName, PmZeichen, istMail, kachelIcon, kachelName, mptVon } from './teile'
 import { absenderName, fristWort, inTagen, istOutlookMail, kuerzen, kurzDatum, tageBis, zeitText } from './texte'
 import { Auswahl, Badge, Feld, Fenster, Knopf, useAktion, useMeldung } from './ui'
@@ -123,6 +124,13 @@ export default function AufgabeDetail({ a, alle, d, neu, waehlen, weg, bilder })
     return () => window.removeEventListener('paste', einfuegen)
   }, [mitBild, a.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const auf = () => { setAendern(true); oben.current?.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const trend = a.trend                                // «Trend prüfen»: Bild, Kurztext und Link der Meldung
+  const titel = (
+    <div>
+      <h2>{mpt ? mpt.name || mpt.gefaess || a.text : a.text}</h2>
+      <p className="von">{mail ? <><MailTitel a={a} icon={false} />{a.datum && <span className="wann">, {zeitText(a.datum)}</span>}</> : mpt ? `Marketing-Tool${mpt.budget ? `, ${mpt.budget}` : ''}` : trend ? `Aus den Trends, ${trend.feed}` : a.auftraggeber ? `Auftrag von ${a.auftraggeber}` : 'Von dir notiert'}</p>
+    </div>
+  )
   return (
     <div className="detail" ref={oben}>
       <div className="detail-kopf">
@@ -132,12 +140,8 @@ export default function AufgabeDetail({ a, alle, d, neu, waehlen, weg, bilder })
         {a.prio === 'hoch' && <Badge farbe="rot" icon={Flag}>Wichtig</Badge>}
         {mpt && a.erinnern && <Badge farbe={jetzt ? 'gelb' : ''} icon={Bell} title="3 Arbeitstage vor der Frist">{jetzt ? 'PM jetzt erinnern' : `Erinnerung ${kurzDatum(a.erinnern)}`}</Badge>}
       </div>
-      {aendern ? <Aendern a={a} d={d} fertig={fertig} zu={() => setAendern(false)} /> : (
-        <div>
-          <h2>{mpt ? mpt.name || mpt.gefaess || a.text : a.text}</h2>
-          <p className="von">{mail ? <><MailTitel a={a} icon={false} />{a.datum && <span className="wann">, {zeitText(a.datum)}</span>}</> : mpt ? `Marketing-Tool${mpt.budget ? `, ${mpt.budget}` : ''}` : a.auftraggeber ? `Auftrag von ${a.auftraggeber}` : 'Von dir notiert'}</p>
-        </div>
-      )}
+      {aendern ? <Aendern a={a} d={d} fertig={fertig} zu={() => setAendern(false)} /> : trend ? <div className="mit-bild"><div><Bildchen x={trend} gross />{titel}</div></div> : titel}
+      {trend?.kurz && <p className="lang">{trend.kurz}</p>}
       {a.inhalt && a.inhalt !== a.text && <p className="lang">{a.inhalt}</p>}
       {mpt && <MptDaten m={mpt} />}
       {a.mail_id && <Anhaenge mailId={a.mail_id} liste={a.anhaenge} hat={a.anhaenge ? undefined : mail && !istOutlookMail(a.mail_id) ? false : undefined} neu={neu} laeuft={d.anhaenge_stand?.laeuft} />}
@@ -163,6 +167,7 @@ export default function AufgabeDetail({ a, alle, d, neu, waehlen, weg, bilder })
         <Knopf icon={Check} laeuft={laeuft} onClick={erledigen}>Erledigt</Knopf>
         {mail && d.outlook && istOutlookMail(a.mail_id) && <button type="button" className="still" onClick={() => los(() => post('/outlook/oeffnen', { mail_id: a.mail_id, store_id: a.store_id, betreff: a.betreff, datum: a.datum }), 'In Outlook geöffnet')}><ExternalLink size={19} aria-hidden="true" />In Outlook öffnen</button>}
         {mail && <button type="button" className="still" title="Alle Mails dazu, mit Antwort-Vorschlägen" onClick={() => nav(`/mails?fokus=${encodeURIComponent(a.mail_id)}`)}><MessagesSquare size={19} aria-hidden="true" />Ganze Mail</button>}
+        {trend?.link && <a className="still" href={trend.link} target="_blank" rel="noreferrer"><ExternalLink size={19} aria-hidden="true" />Artikel lesen</a>}
         {!aendern && <button type="button" className="still" onClick={auf}><Pencil size={18} aria-hidden="true" />Ändern</button>}
         {!mitBild && <button type="button" className="still" title="Oder einfach mit Strg + V einfügen" onClick={() => setMitBild(true)}><ImagePlus size={19} aria-hidden="true" />Screenshot</button>}
         <button type="button" className="still nur-icon" onClick={loeschen} title="Löschen" aria-label="Aufgabe löschen"><Trash2 size={18} aria-hidden="true" /></button>
