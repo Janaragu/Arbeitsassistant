@@ -1,12 +1,21 @@
 // Verbindung zum lokalen Python-Server (gleiche Adresse, alles unter /api)
 
 const KEINE_VERBINDUNG = 'Das Tool antwortet nicht. Ist das schwarze Fenster (start.bat) noch offen?'
+
+// Welche Person fragt? Steht bei jeder Anfrage in der Kopfzeile, damit der Server das richtige Profil nimmt.
+let person = null
+try { person = localStorage.getItem('profil') } catch (e) { /* erstes Profil */ }
+export const personId = () => person
+export function personSetzen(id) {
+  person = id
+  try { localStorage.setItem('profil', id) } catch (e) { /* egal */ }
+}
 export const verbindungMelden = (da) => window.dispatchEvent(new Event(da ? 'verbindung-da' : 'verbindung-weg'))
 
-async function anfragen(pfad, optionen) {
+async function anfragen(pfad, optionen = {}) {
   let r
   try {
-    r = await fetch(`/api${pfad}`, optionen)
+    r = await fetch(`/api${pfad}`, person ? { ...optionen, headers: { ...optionen.headers, 'X-Profil': person } } : optionen)
   } catch (e) {                                   // Server beendet oder Laptop war im Ruhezustand
     verbindungMelden(false)
     throw new Error(KEINE_VERBINDUNG)
@@ -68,6 +77,13 @@ export async function herunterladen(pfad, daten, ersatzName = 'datei') {
 // Fertige Datei über Token holen (z.B. Präsentation, Excel aus dem Assistenten)
 export async function tokenLaden(token, name) {
   const r = await anfragen(`/download/${token}`)
+  speichernAls(await r.blob(), dateiname(r, name))
+  return name
+}
+
+// Fertiges PDF speichern (alle Werkzeuge legen es zuerst als Vorschau ab)
+export async function pdfLaden(token, name) {
+  const r = await anfragen(`/pdf/datei/${token}`)
   speichernAls(await r.blob(), dateiname(r, name))
   return name
 }

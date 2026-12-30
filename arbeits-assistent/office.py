@@ -85,11 +85,11 @@ def _com(name, quelle, ziel):
         pythoncom.CoUninitialize()
 
 
-def als_pdf(name, inhalt, warten=60):
-    """(PDF-Bytes oder None, Programm oder Meldung)"""
+def als_pdf(name, inhalt, warten=60, libre=True):
+    """(PDF-Bytes oder None, Programm oder Meldung). libre=False: nur das echte Office, LibreOffice zeichnet Diagramme etwas anders."""
     endung = Path(name).suffix.lower()
     womit = programm(endung)
-    if womit is None:
+    if womit is None or (womit == "LibreOffice" and not libre):
         return None, ""
     with tempfile.TemporaryDirectory(prefix="aa_", ignore_cleanup_errors=True) as tmp:
         quelle, ziel = Path(tmp) / f"datei{endung}", Path(tmp) / "datei.pdf"

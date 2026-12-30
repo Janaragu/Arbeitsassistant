@@ -97,7 +97,7 @@ def app_info():
 # Beispieldateien zum Ausprobieren ohne eigene Datei (erfundene Daten, Ordner «beispiele»)
 BEISPIELE = {"preisliste": "Preisliste_Linien.pdf", "preisliste_neu": "Preisliste_Linien_neu.xlsx",
              "datenblatt": "Datenblatt_Musterlicht_Panel.pdf", "datenblatt2": "Datenblatt_Musterlicht_Filament.pdf",
-             "preisliste_artikel": "Preisliste_Musterlicht.xlsx"}
+             "preisliste_artikel": "Preisliste_Musterlicht.xlsx", "praesentation": "Umsatz_2026_Beispiel.xlsx"}
 
 
 @router.get("/beispiele/{key}")
@@ -524,14 +524,9 @@ def hintergrund_jetzt():
 ASSISTENT = {"letzte": None}
 
 
-@router.get("/vorlagen")
-def vorlagen():
-    return [p.name for p in sorted(VORLAGEN.glob("*.pptx"))] if VORLAGEN.exists() else []
-
-
-# In der neuen Oberfläche nimmt «Artikel eröffnen» auch Preislisten
-SCHRITTE = {**assistent.SCHRITTE, "artikel": [("pdf", "Schick mir die **Preisliste** oder das **Datenblatt** (PDF, Excel oder CSV).",
-                                               ["pdf", "xlsx", "xlsm", "csv"])]}
+# In der neuen Oberfläche nimmt «Artikel eröffnen» auch Preislisten, und die Vorlage für PowerPoint steht im Profil
+SCHRITTE = {**assistent.SCHRITTE, "praesentation": assistent.SCHRITTE["praesentation"][:1],
+            "artikel": [("pdf", "Schick mir die **Preisliste** oder das **Datenblatt** (PDF, Excel oder CSV).", ["pdf", "xlsx", "xlsm", "csv"])]}
 SEITEN = {"praesentation": "/praesentation", "vergleich": "/vergleich", "preisliste": "/preisliste", "artikel": "/artikel"}
 HILFE = ("Das kannst du mich fragen oder mir auftragen:\n\n"
          "- **Aufgaben:** «Was ist heute dringend?», «Was ist für Ben offen?»\n"
@@ -591,23 +586,14 @@ def assistent_frage(d: dict = Body(...)):
 
 
 @router.post("/assistent/ausfuehren")
-async def assistent_ausfuehren(werkzeug: str = Form(...), vorlage_gespeichert: str = Form(""),
-                               vorlage_merken: bool = Form(False), dateien: list[UploadFile] = File(default=[]),
-                               schluessel: list[str] = Form(default=[])):
+async def assistent_ausfuehren(werkzeug: str = Form(...), dateien: list[UploadFile] = File(default=[]), schluessel: list[str] = Form(default=[])):
     """Letzter Schritt erledigt: Werkzeug laufen lassen. dateien[i] gehört zu schluessel[i] (z.B. «excel»)."""
     daten = {}
     for k, f in zip(schluessel, dateien):
         daten[k] = (f.filename, await f.read())
-    if vorlage_gespeichert:
-        pfad = VORLAGEN / Path(vorlage_gespeichert).name
-        if pfad.exists():
-            daten["vorlage"] = (pfad.name, pfad.read_bytes())
-    elif vorlage_merken and daten.get("vorlage"):
-        VORLAGEN.mkdir(exist_ok=True)
-        (VORLAGEN / Path(daten["vorlage"][0]).name).write_bytes(daten["vorlage"][1])
     if werkzeug not in SCHRITTE:
         fehler("Das Werkzeug kenne ich noch nicht.")
-    if any(k not in daten for k, _, _ in SCHRITTE[werkzeug] if k != "vorlage"):
+    if any(k not in daten for k, _, _ in SCHRITTE[werkzeug]):
         fehler("Es fehlt noch eine Datei.")
     return sauber(await run_in_threadpool(_werkzeug_ausfuehren, werkzeug, daten))     # lange PDFs blockieren so nicht den Rest
 
@@ -635,19 +621,25 @@ def _werkzeug_ausfuehren(werkzeug, daten):
     from web import r_werkzeuge          # erst hier: r_werkzeuge braucht seinerseits r_start
     try:
         if werkzeug == "praesentation":
-            vorlage = daten.get("vorlage")
+            from web import r_folien
+            vorlage = profil.aktuell()["einstellungen"]["ausgabe"]["vorlage"]
+            vorlage = vorlage if vorlage in r_folien.vorlagen() else ""
             muster = VORLAGEN / "Jahresgespraech_Muster.pptx"
+            plan = r_folien._plan(*daten["excel"], "", "")
+            if plan["art"] == "jg" and not muster.exists():
+                return {"text": "Das ist die Eingabe-Excel fürs **Jahresgespräch**. Dafür brauche ich einmal eure Muster-Präsentation: "
+                                "Klick auf «Folien ansehen», dort kannst du sie hinterlegen.", "praesentation": plan}
             pptx, folien, hinweise, art = assistent.praesentation(
-                daten["excel"][0], daten["excel"][1], vorlage[1] if vorlage else None,
+                *daten["excel"], (VORLAGEN / vorlage).read_bytes() if vorlage and plan["art"] != "jg" else None,
                 muster.read_bytes() if muster.exists() else None, profil.stil())
-            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch' if art == 'Jahresgespräch' else 'Diagramme und Tabellen aus deiner Excel'}"
-                    f"{', Vorlage ' + vorlage[0] if vorlage else ', in deinen Farben'}). Auf der Seite «Präsentation erstellen» siehst du die Folien und kannst sie anpassen.")
+            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch im Firmen-Design' if art == 'Jahresgespräch' else 'Diagramme und Tabellen aus deiner Excel'}"
+                    f"{'' if art == 'Jahresgespräch' else ', Vorlage ' + Path(vorlage).stem if vorlage else ', in deinen Farben'}). Mit «Folien ansehen» kannst du sie noch ändern.")
             if hinweise:
                 text += "\n\nHinweise:\n" + "\n".join(f"- {h}" for h in hinweise[:4])
             name = Path(daten["excel"][0]).stem + ".pptx"
             import folien_bild
             pdf, _ = folien_bild.pdf(pptx, titel=Path(name).stem, autor=profil.name())
-            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name},
+            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}, "praesentation": {**plan, "vorlage": vorlage},
                     "weitere": [{"token": download_merken(pdf, Path(name).stem + ".pdf", "application/pdf"), "name": Path(name).stem + ".pdf"}]}
         if werkzeug == "preisliste":
             return r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(*daten["pdf"]))
@@ -662,7 +654,7 @@ def _werkzeug_ausfuehren(werkzeug, daten):
                     "weitere": [{"token": download_merken(pdf, "Preisvergleich.pdf", "application/pdf"), "name": "Preisvergleich.pdf"}]}
         return _artikel_im_gespraech(r_werkzeuge, *daten["pdf"])
     except Exception as f:  # noqa: BLE001 – im Gespräch verständlich melden
-        return {"text": f"Das hat nicht geklappt: {f}"}
+        return {"text": f"Das hat nicht geklappt: {getattr(f, 'detail', None) or f}"}
 
 
 # -----------------------------------------------------------------------------

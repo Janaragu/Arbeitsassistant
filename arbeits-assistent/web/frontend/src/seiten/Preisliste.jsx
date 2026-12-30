@@ -10,6 +10,8 @@ import {
 import Zuordnung from '../Zuordnung'
 import { n } from '../texte'
 import { useThema } from '../anzeige'
+import { PdfKnopf } from '../pdf'
+import { useEinstellung } from '../profil'
 
 export const LISTEN_TYPEN = ['pdf', 'xlsx', 'xlsm', 'csv']
 
@@ -102,6 +104,7 @@ function Ziel({ icon: Icon, titel, text, info, children, haupt }) {
 export default function Preisliste() {
   const { farbe } = useThema()
   const navigate = useNavigate()
+  const [arbeit] = useEinstellung('arbeit')
   const [datei, setDatei] = useBleibt('preisliste-datei', null)
   const [info, setInfo] = useBleibt('preisliste-info', null)
   const [auswahl, setAuswahl] = useBleibt('preisliste-auswahl', null)
@@ -139,7 +142,7 @@ export default function Preisliste() {
   const iHinweis = erg ? erg.artikel.spalten.indexOf('Hinweis') : -1
   const pruefen = erg ? { ...erg.artikel, gefiltert: true, zeilen: erg.artikel.zeilen.filter((z) => z[iHinweis]) } : null
   const ansicht = zeigen === 'pruefen' && !erg?.mit_hinweis ? 'alle' : zeigen
-  const it = erg?.importtool
+  const it = erg?.importtool, zuerst = arbeit.liste || 'importtool'         // was diese Person meistens braucht, steht vorne
   return (
     <div>
       <Kopf titel="Preisliste umwandeln" icon={Table2} farbe={farbe('preisliste')} hilfe="preisliste" text="Aus der Preisliste oder dem Angebot eines Lieferanten wird genau die Datei, die du brauchst." />
@@ -169,8 +172,8 @@ export default function Preisliste() {
             </Karte>
             <section aria-label="Was möchtest du damit machen?">
               <h2 className="unter-titel">Was möchtest du damit machen?</h2>
-              <div className="raster raster-3">
-                <Ziel haupt icon={FileUp} titel="Preise einlesen" text="CSV für das ImportTool, mit den richtigen Spaltennamen."
+              <div className="raster raster-3">{[
+                ['importtool', (haupt) => <Ziel key="importtool" haupt={haupt} icon={FileUp} titel="Preise einlesen" text="CSV für das ImportTool, mit den richtigen Spaltennamen."
                   info={<>
                     <div className="badges"><Badge farbe="akzent">{n(it.anzahl, 'Zeile', 'Zeilen')}</Badge>{it.ausgelassen_anzahl > 0 && <Badge farbe="gelb" icon={AlertTriangle}>{it.ausgelassen_anzahl} ausgelassen</Badge>}</div>
                     {!it.zwei_nummern && it.beispiel && (
@@ -178,15 +181,15 @@ export default function Preisliste() {
                         <Segmente name="Von wem ist die Artikelnummer?" optionen={['Hersteller', 'Lieferant'].map((x) => [x, x])} wert={it.nummer_art} onChange={setNummerArt} /></div>
                     )}
                   </>}>
-                  <Knopf art="haupt" icon={Download} laeuft={laeuft} disabled={!it.anzahl} onClick={() => laden('csv')}>CSV herunterladen</Knopf>
-                </Ziel>
-                <Ziel icon={Package} titel="Neue Artikel eröffnen" text="Excel für das Artikelerfassungsjournal in Navision. Du wählst, welche Artikel hineinkommen.">
-                  <Knopf icon={ArrowRight} onClick={() => artikelEroeffnen(navigate, info, auswahl)}>Artikel auswählen</Knopf>
-                </Ziel>
-                <Ziel icon={Table2} titel="Liste weiterverwenden" text="Saubere Excel mit allen Angaben, zum Rechnen oder Weiterleiten.">
-                  <Knopf icon={Download} laeuft={laeuft} onClick={() => laden('excel')}>Excel herunterladen</Knopf>
-                </Ziel>
-              </div>
+                  <Knopf art={haupt ? 'haupt' : ''} icon={Download} laeuft={laeuft} disabled={!it.anzahl} onClick={() => laden('csv')}>CSV herunterladen</Knopf>
+                </Ziel>],
+                ['navision', (haupt) => <Ziel key="navision" haupt={haupt} icon={Package} titel="Neue Artikel eröffnen" text="Excel für das Artikelerfassungsjournal in Navision. Du wählst, welche Artikel hineinkommen.">
+                  <Knopf art={haupt ? 'haupt' : ''} icon={ArrowRight} onClick={() => artikelEroeffnen(navigate, info, auswahl)}>Artikel auswählen</Knopf>
+                </Ziel>],
+                ['excel', (haupt) => <Ziel key="excel" haupt={haupt} icon={Table2} titel="Liste weiterverwenden" text="Saubere Liste mit allen Angaben, als Excel zum Rechnen oder als PDF zum Weiterleiten.">
+                  <div className="zeile" style={{ flexWrap: 'nowrap' }}><Knopf art={haupt ? 'haupt' : ''} icon={Download} laeuft={laeuft} onClick={() => laden('excel')}>Excel</Knopf><PdfKnopf holen={() => post(`/tabelle/${info.id}/pdf`, wahl)}>PDF</PdfKnopf></div>
+                </Ziel>],
+              ].sort((a, b) => (b[0] === zuerst) - (a[0] === zuerst)).map(([k, bauen]) => bauen(k === zuerst))}</div>
             </section>
             {it.hinweise.map((h) => <Hinweis key={h} art="warnung">{h}</Hinweis>)}
             {geladen === 'csv' && <Hinweis art="info">Die CSV direkt ins ImportTool laden und nicht vorher in Excel öffnen und speichern: Excel macht aus EAN und Nummern mit führenden Nullen falsche Zahlen.</Hinweis>}

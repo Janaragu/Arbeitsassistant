@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 import kern
 import profil
+import zeichnung
 from web.gemeinsam import DATEIEN, Ablage, datei_antwort, fehler, sauber
 
 router = APIRouter(prefix="/api/pdf")
@@ -20,7 +21,7 @@ PDFS = Ablage(20)
 def pdf_ablegen(r, name):
     """Ergebnis eines Berichts merken: {"token", "name", "seiten", "pruefung", "hinweise"}"""
     name = " ".join(re.sub(r'[\\/:*?"<>|]+', " ", name).split())[:100].removesuffix(".pdf") + ".pdf"
-    return sauber({"token": PDFS.neu({"pdf": r["pdf"], "name": name}), "name": name, "seiten": r["seiten"], "hinweise": r.get("hinweise") or [], "pruefung": r.get("pruefung")})
+    return sauber({"token": PDFS.neu({"pdf": r["pdf"], "name": name}), "name": name, "seiten": r["seiten"], "masse": zeichnung.masse(r["pdf"]), "hinweise": r.get("hinweise") or [], "pruefung": r.get("pruefung")})
 
 
 @router.post("/baustein")
@@ -51,7 +52,8 @@ def bauen(d: dict = Body(...)):
         r = pdf_bauen.bauen(d.get("titel") or "", d.get("unter") or "", teile, stil)
     except ValueError as f:
         fehler(str(f))
-    return pdf_ablegen(r, d.get("name") or d.get("titel") or (teile[0].get("name") if teile else "") or "Dokument")
+    name = d.get("name") or d.get("titel") or (teile[0].get("name") if teile else "") or "Dokument"
+    return pdf_ablegen(r, re.sub(r"\.(xls[xm]?|csv|pdf|docx?|pptx?|png|jpe?g|webp|txt|md)$", "", name, flags=re.I))
 
 
 @router.post("/text")
@@ -67,7 +69,6 @@ def text(d: dict = Body(...)):
 
 @router.get("/bild/{token}/{nr}")
 def bild(token: str, nr: int, b: int = 700):
-    import zeichnung
     e = PDFS.get(token)
     speicher = e.setdefault("png", {})
     b = max(160, min(2000, b))

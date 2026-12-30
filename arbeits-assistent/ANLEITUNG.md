@@ -40,7 +40,7 @@ Das alte Tool (Streamlit) startet weiterhin mit **start-alt.bat** (http://localh
 ## Die Oberfläche
 
 Links ist das Menü. Die Namen im Menü sind überall dieselben wie die Titel der Seiten. Die rote Zahl bei «Was steht an»
-zeigt, wie viele Aufgaben heute dringend sind.
+zeigt, wie viele Aufgaben heute dringend sind. Der farbige Tropfen zeigt, wo du gerade bist.
 
 **Suchen** (oben im Menü oder Strg + K) findet Seiten, Aufgaben und Dokumente. Getippten Text kannst du dort auch gleich
 als Aufgabe notieren oder dem Assistenten geben.
@@ -48,25 +48,35 @@ als Aufgabe notieren oder dem Assistenten geben.
 **Assistent** (daneben) öffnet rechts ein Gespräch. Es bleibt offen, wenn du die Seite wechselst, und verdeckt auf
 grossen Bildschirmen nichts. Auf der Startseite springt der Knopf ins grosse Eingabefeld.
 
-**Anzeige** (unten im Menü) macht das Tool so, wie es für deine Augen angenehm ist: Schrift normal, gross oder sehr gross,
-hell, dunkel oder wie Windows, dazu starker Kontrast und weniger Bewegung. Der Schalter daneben wechselt direkt zwischen
-hell und dunkel.
+**Dein Profil** (dein Name unten links) öffnet alles Persönliche. «Aussehen anpassen» zeigt jede Änderung sofort: deine
+Farbe, hell, dunkel oder wie Windows, Schriftgrösse und Schriftart, Hintergrund (fliessendes Wasser, ruhig, einfarbig oder ein
+eigenes Foto), Durchsichtigkeit, Ecken, Abstände, Bewegung und starker Kontrast. Text bleibt bei jeder Farbe gut lesbar. Der
+Schalter neben deinem Namen wechselt direkt zwischen hell und dunkel.
+
+**Mehrere Personen am selben Laptop:** Unter deinem Namen «Weitere Person» wählen. Jede Person hat ihr eigenes Aussehen, Menü,
+ihre eigene Startseite und eigene Vorgaben für PowerPoint und PDF. Ein Profil ist aber keine Anmeldung: Aufgaben, Mails und
+Preislisten sehen alle, die den Laptop benutzen.
+
+**Wasser und Leistung:** Das Wasser im Hintergrund zeichnet die Grafikkarte. Nach einer Minute Pause steht es still, ohne
+Grafikkarte bewegt es sich gar nicht. Wer es ruhiger mag, stellt unter Aussehen die Bewegung auf «Wenig» oder «Keine».
 
 **Rückgängig:** Wenn du etwas abhakst, löschst oder ausblendest, erscheint unten kurz eine Meldung mit «Rückgängig».
 Gelöschte Aufgaben werden erst nach einer Stunde endgültig entfernt.
 
-**Im schmalen Fenster** (z.B. neben Outlook) zeigt das Menü nur Symbole. Der Knopf mit den drei Strichen klappt es auf.
+**Im schmalen Fenster** (z.B. neben Outlook) zeigt das Menü nur Symbole, mit grosser Schrift schon etwas früher. Der Knopf mit
+den drei Strichen klappt es auf. Auf grossen Bildschirmen verkleinerst du das Menü mit dem Knopf oben rechts im Menü.
 
 ## Start
 
-Die Kugel zeigt deinen Tag. Der Ring hat für jede heute fällige Aufgabe ein Stück, und mit jeder erledigten wechselt ein
-Stück von Blau auf warmes Licht. Daneben schreibst du dem Assistenten, was du willst:
+Die Kugel zeigt deinen Tag: Mit jeder erledigten Aufgabe steigt das Wasser, und ist alles erledigt, leuchtet sie. Der Ring hat
+für jede heute fällige Aufgabe ein Stück. Daneben schreibst du dem Assistenten, was du willst:
 
 - «Was ist heute dringend?» oder «Was ist für Ben offen?»
 - «Notiere: Muster an Meier senden bis Freitag für Ben» – Frist und PM werden aus dem Satz erkannt.
 - «Merk dir, Lumina gibt 2 % Skonto» – siehe Gedächtnis.
 - «Erstelle eine PowerPoint», «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen» – der Assistent
-  fragt nach den Dateien und gibt dir das Ergebnis zum Herunterladen.
+  fragt nach den Dateien und gibt dir das Ergebnis zum Herunterladen. Bei PowerPoint öffnet «Folien ansehen» die Folien zum
+  Ändern.
 - «Termine heute», «Meetings diese Woche», «Was hat Ben morgen im Kalender?» (wenn Ben seinen Kalender in Outlook für dich
   freigegeben hat).
 - Fragen zu Mails und zu deinen Dokumenten.
@@ -75,6 +85,9 @@ Darunter steht, was heute dran ist, bei welchen weiteren Mails du etwas tun muss
 fällig wird und wer dir seit mehr als zwei Tagen eine Antwort schuldet. Ein Klick auf eine Zeile öffnet ein Fenster mit
 allem dazu, ein Klick auf den Kreis hakt sie ab. Ist auf dem Laptop eine deutsche Windows-Stimme installiert, liest dir
 **Vorlesen** den Überblick vor. Dafür wird nie eine Online-Stimme benutzt.
+
+Welche Bereiche hier stehen, in welcher Reihenfolge und welche eigenen Schnellfragen als Knopf erscheinen, stellst du unter
+Einstellungen › Menü, Start ein. Dort wählst du auch, ob nach dem Öffnen eine andere Seite zuerst kommt.
 
 ## Mails
 
@@ -121,7 +134,8 @@ heissen «Mail von … – Stichwörter», MPT-Einträge «Name – Budget» mit
   automatisch zum richtigen PM.
 - **Screenshots:** Bild-Symbol anklicken und mit Strg + V einfügen (Win + Shift + S macht einen Ausschnitt). Die Bilder
   liegen nur auf dem Laptop und werden mit der Aufgabe gelöscht.
-- **Drucken, exportieren** (ganz unten): Liste drucken, als Excel oder für die Pendenzen-App.
+- **Drucken, exportieren** (ganz unten): als PDF (auch nur für einen PM), Liste drucken, als Excel oder für die
+  Pendenzen-App.
 
 ### MPT einlesen
 
@@ -146,7 +160,9 @@ Danach wählst du, was du brauchst:
 
 - **Preise einlesen:** die CSV für das ImportTool.
 - **Neue Artikel eröffnen:** weiter zur Excel für das Artikelerfassungsjournal in Navision (nächstes Kapitel).
-- **Liste weiterverwenden:** eine saubere Excel mit allen Angaben, zum Rechnen oder Weiterleiten.
+- **Liste weiterverwenden:** eine saubere Liste mit allen Angaben, als Excel zum Rechnen oder als PDF zum Weiterleiten.
+
+Was du am häufigsten brauchst, steht zuvorderst. Das stellst du unter Einstellungen › Menü, Start ein.
 
 Darunter stehen die erkannten Spalten («Ändern», falls etwas nicht stimmt) und die Artikel. Den Reiter «Zu prüfen» kurz
 anschauen: Dort fehlt etwas, eine EAN ist ungültig oder eine Artikelnummer kommt doppelt vor. Trägst du den Lieferanten ein,
@@ -171,15 +187,15 @@ diese Zeilen genauer oder frag den Lieferanten nach dem Original.
 
 Alte und neue Liste wählen, auch gemischt aus PDF, Excel und CSV. Abgeglichen wird über Artikelnummer, sonst
 Herstellernummer, EAN oder E-Nr. Die Reiter zeigen geänderte Preise, neue und weggefallene Artikel, andere Angaben und «Zu
-ändern»: genau das, was im System angepasst werden muss. Alles steht auch in der Excel. Die neuen Artikel kannst du von dort
-mit einem Klick eröffnen.
+ändern»: genau das, was im System angepasst werden muss. Alles steht auch in der Excel, und «Als PDF» macht daraus einen
+Bericht zum Weiterleiten. Die neuen Artikel kannst du von dort mit einem Klick eröffnen.
 
 ## Tabelle → Excel
 
 Steht in einer Mail eine Tabelle: ganze Tabelle mit Überschriften markieren, Strg + C, und auf dieser Seite Strg + V. Das
 geht auch im Assistenten und im Eingabefeld auf der Startseite, und genauso mit Zellen aus Excel oder einer Webseite. Das
 Tool weist auf leere Zellen, doppelte Zeilen und Ausreisser hin. Preise und Mengen werden zu Zahlen, Artikelnummern und EAN
-bleiben genau so stehen.
+bleiben genau so stehen. Herunterladen kannst du die Tabelle als Excel oder als PDF.
 
 ## Artikel eröffnen
 
@@ -210,11 +226,47 @@ Regeln für die Texte.
 
 ## Präsentation erstellen
 
-**Jahresgespräch:** Eingabe-Excel wählen, daraus werden 17 Folien. Beim ersten Mal hinterlegst du einmal eine fertige
-Jahresgespräch-Präsentation als Muster. Logo und Screenshots kannst du dazulegen (Dateinamen wie in der Excel), für fehlende
-gibt es Platzhalter.
+Zahlen hineingeben, die fertigen Folien anschauen, ändern, herunterladen. Du siehst immer die echten Folien und nicht nur eine
+Skizze.
 
-**Aus beliebiger Excel:** Jedes Tabellenblatt wird zu einer Folie in eurer Vorlage. Die Vorlage lässt sich merken.
+- **Aus Excel oder CSV:** Datei hineinziehen oder eine kopierte Tabelle mit Strg + V einfügen. Das Tool erkennt Tabellen,
+  Totale, Jahre und Einheiten, wählt passende Diagramme und schreibt den Satz darunter aus deinen Zahlen.
+- **Aus Stichworten:** eine Leerzeile beginnt eine neue Folie, die erste Zeile ist ihr Titel.
+- **Jahresgespräch:** Zahlen direkt im Formular eintragen (Zeilen aus Excel kannst du einfügen) oder die ausgefüllte
+  Eingabe-Excel hineinziehen. Daneben entstehen die 17 Folien im Firmen-Design. Beim ersten Mal hinterlegst du dafür einmal eine
+  fertige Jahresgespräch-Präsentation als Muster. Was angefangen ist, wird laufend gespeichert. Hast du zu einem Thema keine
+  Zahlen, fällt die Folie weg und du bekommst einen Hinweis.
+
+**Folie ändern:** Klick auf die Folie. Titel, Satz, Diagrammart, Spalten, Reihenfolge der Balken und Anzahl Einträge lassen sich
+umstellen. Folien ordnest du durch Ziehen, das Auge lässt eine weg, und «Folie hinzufügen» bringt Text, Bild, Zwischentitel oder
+ein weiteres Diagramm.
+
+**Kontrolle:** Nach jedem Erstellen vergleicht das Tool jede Zahl auf den Folien mit deiner Datei («52 Zahlen mit deiner Datei
+verglichen»). In den Notizen jeder Folie steht, woher die Zahlen kommen. Diagramme und Tabellen sind echte PowerPoint-Elemente
+und lassen sich dort weiter bearbeiten.
+
+**Design:** ohne Vorlage in deiner Farbe, oder mit eurer eigenen Vorlage (.pptx oder .potx). Vorlage, Schrift, Fusszeile,
+Seitenzahlen und die Art der Zahlen merkt sich das Tool pro Person (Einstellungen › PowerPoint, PDF).
+
+Herunterladen kannst du PowerPoint, PDF und «Bericht A4»: derselbe Inhalt als Dokument zum Lesen. Ist PowerPoint installiert,
+macht PowerPoint das PDF. Sonst zeichnet das Tool es selbst.
+
+## PDF erstellen
+
+Aus mehreren Bausteinen wird ein sauberes PDF: Excel- und CSV-Tabellen, Bilder, Text, Word, PowerPoint und fertige PDFs. Dateien
+hineinziehen, Text schreiben oder Kopiertes einfügen und die Reihenfolge durch Ziehen ändern. Rechts siehst du die Seiten.
+
+- Von einem PDF nimmst du auf Wunsch nur einzelne Seiten, z.B. «1-3, 5».
+- Tabellen setzt das Tool sauber: Die Überschriften wiederholen sich auf jeder Seite, breite Tabellen kommen aufs Querformat oder
+  werden aufgeteilt, abgeschnitten wird nichts. «Genau wie in Excel» übernimmt stattdessen das Aussehen aus Excel (braucht Excel
+  auf dem Laptop). Mit «Diagramm dazu» kommt ein passendes Diagramm davor.
+- Seitenzahlen und Fusszeile gelten für das ganze Dokument, auch über eingefügte PDFs.
+
+Auch hier zählt das Tool nach, ob jede Angabe aus deinen Tabellen im PDF steht, und zeigt es an.
+
+Einen Knopf «PDF» gibt es ausserdem bei Preislisten, beim Vergleich, bei kopierten Tabellen, bei «Was steht an», bei Antworten aus
+deinen Dokumenten und bei langen Antworten des Assistenten. Ob das PDF sofort gespeichert oder zuerst gezeigt wird, stellst du
+unter Einstellungen › PowerPoint, PDF ein.
 
 ## Dokumente fragen
 
@@ -264,15 +316,25 @@ Gedächtnis. Es bleibt auf diesem Laptop. Passwörter gehören nicht hinein.
 
 ## Einstellungen
 
-- **Anzeige:** Schriftgrösse, Helligkeit, Kontrast, Bewegung.
-- **Über mich:** dein Name für die Begrüssung und deine Firma (wird nie als Lieferant vorgeschlagen).
-- **PMs:** für wen du arbeitest, mit Kürzeln und Mailnamen. Dazu die Zuständigkeitsliste (Excel, CSV oder PDF
-  mit Code, PM-Kürzel, HerstellerID, Artikel, Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers und
-  Neuheiten im Trend-Radar zum richtigen PM kommen. Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender
-  haben immer Vorrang.
-- **KI:** Das Tool nimmt für Einfaches das schnelle Modell (qwen2.5:3b) und für Anspruchsvolles das gründliche (qwen2.5:7b).
-  Bei wenig Arbeitsspeicher weicht es auf das schnelle aus, und ohne Ollama geht alles mit festen Regeln weiter. Hier
-  stellst du Modell, Rechenkerne und das Freigeben des Speichers ein.
+Diese vier gelten nur für dich und werden sofort gespeichert:
+
+- **Aussehen:** alles, was auch unter deinem Namen im Menü steht.
+- **Menü, Start:** Werkzeuge in deine Reihenfolge ziehen oder ausblenden (sie stehen dann unter «Weitere»), Menü mit Namen oder nur
+  mit Symbolen, Bereiche der Startseite, erste Seite nach dem Öffnen und eigene Schnellfragen.
+- **PowerPoint, PDF:** Vorlage, Schrift, Farbe, Logo, Fusszeile, Seitenzahlen und Schriftgrösse für alles, was das Tool erstellt.
+- **Über mich:** dein Name, deine Aufgabe und eure Firma (wird nie als Lieferant vorgeschlagen). Hier entfernst du auch andere
+  Personen.
+
+Diese gelten für alle auf dem Laptop, ausser wo «nur für dich» steht:
+
+- **PMs:** für wen ihr arbeitet, mit Kürzeln und Mailnamen. «Welche davon sind deine?» gilt nur für dich: Startseite und Zahlen im
+  Menü zeigen dann nur diese PMs. Dazu die Zuständigkeitsliste (Excel, CSV oder PDF mit Code, PM-Kürzel, HerstellerID, Artikel,
+  Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers und Neuheiten im Trend-Radar zum richtigen PM kommen.
+  Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender haben immer Vorrang.
+- **Assistent:** wie ausführlich er antwortet und mit welcher Grussformel seine Antwort-Vorschläge enden (nur für dich). Dazu die KI:
+  Für Einfaches nimmt das Tool das schnelle Modell (qwen2.5:3b), für Anspruchsvolles das gründliche (qwen2.5:7b). Bei wenig
+  Arbeitsspeicher weicht es auf das schnelle aus, und ohne Ollama geht alles mit festen Regeln weiter. Hier stellst du Modell,
+  Rechenkerne und das Freigeben des Speichers ein.
 - **Gedächtnis:** deine Notizen, die Angaben zu Lieferanten und was sich das Tool aus deinen Korrekturen gemerkt hat.
 
 ## Was wird gespeichert?
@@ -280,13 +342,16 @@ Gedächtnis. Es bleibt auf diesem Laptop. Passwörter gehören nicht hinein.
 Alles liegt im Ordner `daten/` auf diesem Laptop und nie im Git. Pro Mail nur Mail-ID, Betreff, Absender, Datum, Einordnung,
 Stichwörter und Aufgaben, **nie der Mailtext**. Anhänge und Zusammenfassungen bleiben im Arbeitsspeicher, ausser du nimmst sie
 in «Dokumente fragen» auf. Das Gedächtnis und die leere Navision-Vorlage liegen ebenfalls in `daten/`, Dokumente in
-`daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`, Vorlagen in `vorlagen/`.
+`daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`, Vorlagen in `vorlagen/`. Profile mit Logo und
+Hintergrundbild sowie angefangene Jahresgespräche liegen auch in `daten/`. Dateien, aus denen du PowerPoint oder PDF machst,
+bleiben nur im Arbeitsspeicher und sind nach dem Schliessen des Tools weg.
 
 ## Wenn etwas nicht geht
 
 - **«Das Tool läuft gerade nicht»** oben auf der Seite: start.bat nochmals starten. Die Seite verbindet sich von selbst.
 - **«KI ist aus»** unten im Menü: Ollama starten. Alles andere geht trotzdem.
-- **«Wenig Speicher frei»:** grosse Programme schliessen oder unter Einstellungen › KI den Speicher freigeben.
+- **«Wenig Speicher frei»:** grosse Programme schliessen oder unter Einstellungen › Assistent den Speicher freigeben.
+- **Die Oberfläche ruckelt:** unter deinem Namen «Aussehen anpassen», Bewegung auf «Wenig» oder den Hintergrund auf «Ruhig».
 - **Datei geht nicht:** Die Meldung nennt den Grund, zum Beispiel ein Passwort, und welche Dateitypen möglich sind.
 - **Ein PDF wird falsch gelesen:** Im Reiter «Original» siehst du, was das Tool gelesen hat, und unter «Ändern» wählst du die
   Spalten selbst. Hilft das nicht, frag den Lieferanten nach der Excel-Liste.
@@ -297,6 +362,13 @@ Die Oberfläche ist eine React-App in `web/frontend` (Vite). Der Python-Server `
 gebaute Oberfläche aus `web/dist` und unter `/api` alle Funktionen; die Logik sind die Module im Hauptordner (pendenzen,
 mail_quelle, ki, kern, …). Auf dem Arbeitslaptop braucht es **kein Node.js**, weil `web/dist` im Repository liegt. Nach
 Änderungen an der Oberfläche (auf einem Rechner mit Node.js): `cd web/frontend`, `npm install`, `npm run build`.
+
+**PowerPoint und PDF:** `excel_lesen.py` erkennt Tabellen, `folien_plan.py` schlägt die Folien vor, `folien.py` baut sie mit
+python-pptx und prüft jede Zahl. `folien_bild.py` zeichnet die Vorschau und das PDF, `dokument.py` und `berichte.py` setzen
+Dokumente, `pdf_bauen.py` fügt Bausteine zusammen, `office.py` nutzt installiertes PowerPoint, Excel oder Word. Schriften misst
+`schrift.py`, darum passt der Text ins Feld, bevor PowerPoint ihn sieht. PDFs öffnet nur `pdfium.py`, weil PDFium keine
+gleichzeitigen Zugriffe verträgt. Profile stehen in `profil.py`, die Farben der Oberfläche rechnet
+`web/frontend/src/farben.js` aus der gewählten Farbe aus.
 
 Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`. Die Zielspalten der
 Preislisten stehen in `kern.py` bei `ZIELSPALTEN`, die Spalten für das ImportTool in `importtool.py`, die für Navision in

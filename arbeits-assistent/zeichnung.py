@@ -8,24 +8,29 @@ bilder() macht aus einem fertigen PDF Bilder für die Vorschau – was man sieht
 
 import io
 import math
+import threading
 
+import pdfium
 import schrift as s
 
 _NAMEN = {}                 # Datei -> Name in reportlab (None = nicht einbettbar)
+_SCHLOSS = threading.RLock()  # Schriften nur einmal laden, auch wenn zwei Dokumente gleichzeitig entstehen
 
 
 def _anmelden(sch):
     """Schrift einbetten. Rückgabe: (Name, Zeichenvorrat) oder None, wenn das mit dieser Datei nicht geht (OpenType mit Kurven)."""
     if sch.pfad not in _NAMEN:
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFError, TTFont
-        name = f"S{len(_NAMEN)}"
-        try:
-            f = TTFont(name, sch.pfad)
-            pdfmetrics.registerFont(f)
-            _NAMEN[sch.pfad] = (name, f.face.charToGlyph)
-        except (TTFError, OSError, KeyError, ValueError, NotImplementedError):
-            _NAMEN[sch.pfad] = None
+        with _SCHLOSS:
+            if sch.pfad not in _NAMEN:
+                from reportlab.pdfbase import pdfmetrics
+                from reportlab.pdfbase.ttfonts import TTFError, TTFont
+                name = f"S{len(_NAMEN)}"
+                try:
+                    f = TTFont(name, sch.pfad)
+                    pdfmetrics.registerFont(f)
+                    _NAMEN[sch.pfad] = (name, f.face.charToGlyph)
+                except (TTFError, OSError, KeyError, ValueError, NotImplementedError):
+                    _NAMEN[sch.pfad] = None
     return _NAMEN[sch.pfad]
 
 
@@ -36,13 +41,26 @@ class _Umriss:
     @classmethod
     def von(cls, pfad):
         if pfad not in cls._da:
-            try:
-                from fontTools.ttLib import TTFont
-                f = TTFont(pfad, fontNumber=0, lazy=True)
-                cls._da[pfad] = (f.getGlyphSet(), f.getBestCmap(), f["head"].unitsPerEm)
-            except Exception:  # noqa: BLE001 – fontTools fehlt oder Schrift defekt
-                cls._da[pfad] = None
+            with _SCHLOSS:
+                try:
+                    from fontTools.ttLib import TTFont
+                    f = TTFont(pfad, fontNumber=0, lazy=True)
+                    cls._da[pfad] = (f.getGlyphSet(), f.getBestCmap(), f["head"].unitsPerEm, {})
+                except Exception:  # noqa: BLE001 – fontTools fehlt oder Schrift defekt
+                    cls._da[pfad] = None
         return cls._da[pfad]
+
+    @staticmethod
+    def zeichen(quelle, z):
+        """Kurven und Breite eines Zeichens; jedes wird nur einmal aus der Datei gelesen."""
+        glyphen, cmap, _, gemerkt = quelle
+        if z not in gemerkt:
+            from fontTools.pens.recordingPen import RecordingPen
+            with _SCHLOSS:
+                g, stift = glyphen[cmap.get(ord(z), ".notdef")], RecordingPen()
+                g.draw(stift)
+                gemerkt[z] = (stift, g.width)
+        return gemerkt[z]
 
 
 def rgb(farbe):
@@ -275,7 +293,7 @@ class Blatt:
     def _umriss(self, x, y, text, quelle, groesse):
         from fontTools.pens.basePen import BasePen
         from fontTools.pens.transformPen import TransformPen
-        glyphen, cmap, em = quelle
+        glyphen, _, em, _ = quelle
         f, pos, c = groesse / em, x, self.c
         p = c.beginPath()
 
@@ -293,9 +311,9 @@ class Blatt:
                 p.close()
         stift = Stift(glyphen)
         for z in text:
-            g = glyphen[cmap.get(ord(z), ".notdef")]
-            g.draw(TransformPen(stift, (f, 0, 0, f, pos, self.h - y)))
-            pos += g.width * f
+            kurven, breite = _Umriss.zeichen(quelle, z)
+            kurven.replay(TransformPen(stift, (f, 0, 0, f, pos, self.h - y)))
+            pos += breite * f
         c.drawPath(p, stroke=0, fill=1, fillMode=1)
         return pos - x
 
@@ -334,20 +352,20 @@ class Blatt:
 # -----------------------------------------------------------------------------
 def bilder(pdf, breite=1200, seiten=None, art="PNG"):
     """Seiten eines PDFs als Bilder (Bytes). seiten: Liste von Nummern ab 0 oder None für alle."""
-    import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(pdf)
-    try:
-        aus = []
-        for i in range(len(doc)) if seiten is None else [n for n in seiten if n < len(doc)]:
+    gezeichnet = []
+    with pdfium.dokument(pdf) as doc:
+        for i in range(len(doc)) if seiten is None else [n for n in seiten if 0 <= n < len(doc)]:
             seite = doc[i]
-            img = seite.render(scale=breite / seite.get_width()).to_pil()
-            puffer = io.BytesIO()
-            img.convert("RGB").save(puffer, art, **({"quality": 90} if art == "JPEG" else {"optimize": False, "compress_level": 3}))
-            aus.append(puffer.getvalue())
+            bild = seite.render(scale=breite / seite.get_width())
+            gezeichnet.append(bild.to_pil().convert("RGB"))
+            bild.close()
             seite.close()
-        return aus
-    finally:
-        doc.close()
+    aus = []
+    for img in gezeichnet:                                        # das Packen als PNG braucht das Schloss nicht mehr
+        puffer = io.BytesIO()
+        img.save(puffer, art, **({"quality": 90} if art == "JPEG" else {"optimize": False, "compress_level": 3}))
+        aus.append(puffer.getvalue())
+    return aus
 
 
 def ueberlappungen(texte):
@@ -370,9 +388,12 @@ def ueberlappungen(texte):
     return aus
 
 
+def masse(pdf):
+    """Seitenverhältnis (Breite durch Höhe) jeder Seite, für die Vorschau."""
+    with pdfium.dokument(pdf) as doc:
+        return [round(b / h, 4) if h else 1 for b, h in (doc.get_page_size(i) for i in range(len(doc)))]
+
+
 def seitenzahl(pdf):
-    import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(pdf)
-    n = len(doc)
-    doc.close()
-    return n
+    with pdfium.dokument(pdf) as doc:
+        return len(doc)

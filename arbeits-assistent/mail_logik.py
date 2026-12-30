@@ -15,6 +15,7 @@ import re
 
 import ki
 import lernen
+import profil
 
 # Reihenfolge = Auswahlliste. Neue Kategorien hinten anhängen, bestehende Namen nicht umbenennen
 # (gespeicherte Einordnungen und gelernte Korrekturen verweisen darauf).
@@ -281,7 +282,7 @@ _FUELL = {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "ein
 
 def absender_name(absender):
     """«Muster, Ben <ben.muster@…>» -> «Ben Muster» (gleich wie in der Oberfläche)."""
-    n = re.sub(r"<[^>]*>", "", absender or "").replace('"', "").replace("'", "").strip()
+    n = re.sub(r"<[^>]*(>|$)", "", absender or "").replace('"', "").replace("'", "").strip()
     if re.fullmatch(r"[^,@]+,\s*[^,@]+", n):
         nach, vor = n.split(",")
         n = f"{vor.strip()} {nach.strip()}"
@@ -445,7 +446,7 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
         "Ich habe die folgende Mail ERHALTEN. Schreibe MEINE Antwort an den Absender: kurz, freundlich, "
         "professionell. Beantworte seine Fragen und Bitten (stelle sie nicht zurück). Schweizer Rechtschreibung "
         "(ss statt ß). Anrede: «Guten Tag Herr/Frau Nachname» bei Sie-Form, «Hallo Vorname» nur, wenn die Mail "
-        "duzt; danach durchgehend dieselbe Form. Grussformel «Freundliche Grüsse», ohne Namen am Schluss. "
+        f"duzt; danach durchgehend dieselbe Form. Grussformel «{profil.grussformel() or 'Freundliche Grüsse'}», ohne Namen am Schluss. "
         "Wiederhole KEINE Sätze aus der erhaltenen Mail. "
         "Nichts versprechen oder erfinden, was weder in der Mail noch in meinem Hinweis steht; offene Punkte als "
         "[Platzhalter] markieren.\n"
@@ -500,7 +501,7 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis="", stil_texte=None
         "required": ["art", "titel", "text"]}}}, "required": ["vorschlaege"]}
     verlauf = verlauf or (f"NEUESTE NACHRICHT von {mail.absender}:\n" + (text_fuer_ki(mail.text, 2200) or mail.text[:2200]))
     prompt = (
-        "Ich bin Product Manager Assistant (Licht & Haustechnik) und muss auf diese Mail reagieren. Lies den GANZEN "
+        f"Ich bin {profil.rolle()} (Licht & Haustechnik) und muss auf diese Mail reagieren. Lies den GANZEN "
         "Verlauf und verstehe, worum es geht, was schon besprochen wurde und was jetzt von mir erwartet wird.\n"
         "Schlage 2 bis 3 unterschiedliche, sinnvolle Reaktionen vor, z.B. zusagen/bestätigen, eine gezielte Rückfrage, "
         "oder – nur wenn die Sache eigentlich jemand anderen betrifft – weiterleiten (dann in «an» an wen, z.B. den "
@@ -508,7 +509,7 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis="", stil_texte=None
         "den Inhalt eingehen; offene Angaben als [Platzhalter]. Nichts erfinden, nichts versprechen, was nicht im "
         "Verlauf oder in meinem Hinweis steht. Schweizer Rechtschreibung (ss statt ß). "
         + ("Anrede (Sie/Du) wie im Verlauf; Begrüssung, Grussformel und Ton wie in den Stil-Vorbildern unten. "
-           if echte else "Anrede wie im Verlauf (Sie/Du); Grussformel «Freundliche Grüsse», ohne Namen. ")
+           if echte and not profil.grussformel() else f"Anrede wie im Verlauf (Sie/Du); Grussformel «{profil.grussformel() or 'Freundliche Grüsse'}», ohne Namen. ")
         + "«titel» = 1–3 Wörter, was der Vorschlag macht. "
         "«allen_antworten» nur, wenn weitere Personen beteiligt sind und informiert sein sollten.\n"
         + (f"\nHinweis von mir: {hinweis}\n" if hinweis else "")

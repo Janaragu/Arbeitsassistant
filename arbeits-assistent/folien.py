@@ -9,6 +9,7 @@ fertige Datei wieder geöffnet und jede Zahl mit der Quelle verglichen (pruefen)
 
 import copy
 import io
+import math
 import re
 
 from pptx import Presentation
@@ -25,7 +26,7 @@ from pptx.util import Emu, Pt
 import folien_bild
 import folien_plan as fp
 import schrift as s
-from excel_lesen import MINUS, _ist_zahl, zahl_text
+from excel_lesen import MINUS, _ist_zahl, skala, zahl_text
 from folien_vorlage import FUSS, NS, Vorlage
 from zeichnung import dunkel_genug, kontrast
 
@@ -82,8 +83,8 @@ class Bauer:
                 continue
             if art == PH.SLIDE_NUMBER and self.stil.get("seitenzahl", True):
                 inhalt = '<a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="de-CH"/><a:t>%d</a:t></a:fld></a:p>' % len(self.folien)
-            elif art in texte and texte[art]:
-                inhalt = f'<a:p><a:r><a:rPr lang="de-CH"/><a:t>{_xml(texte[art])}</a:t></a:r></a:p>'
+            elif art in texte and texte[art].strip():
+                inhalt = f'<a:p><a:r><a:rPr lang="de-CH"/><a:t>{_xml(self._fuss_kurz(layout, p, texte[art]))}</a:t></a:r></a:p>'
             else:
                 continue
             ph = next(p._element.iter(qn("p:ph")))
@@ -92,6 +93,22 @@ class Bauer:
             folie.shapes._spTree.append(parse_xml(
                 f'<p:sp {NS}><p:nvSpPr><p:cNvPr id="{nr}" name="{_xml(p.name)}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph {attr}/></p:nvPr></p:nvSpPr>'
                 f'<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{inhalt}</p:txBody></p:sp>'))
+
+    def _fuss_kurz(self, layout, p, text):
+        """Fusszeile auf die Zeilen kürzen, die in ihr Feld passen."""
+        text = " ".join(text.split())
+        stil, k = self.v.stil(layout, p.placeholder_format.idx)
+        if not stil:
+            return text
+        sch = s.schrift(self.t.schriftname(stil["latin"]), stil["b"], stil["i"])
+        b, h = p.width / 12700 - k["l"] - k["r"], p.height / 12700 - k["t"] - k["b"]
+        zeilen = max(1, int(h / (stil["sz"] * 1.2)))
+        if len(s.umbrechen(text, sch, stil["sz"], b)) <= zeilen:
+            return text
+        self.hinweise.append("Die Fusszeile ist zu lang und wurde gekürzt.")
+        while len(s.umbrechen(text + " …", sch, stil["sz"], b)) > zeilen and len(text) > 4:
+            text = text[:-1].rstrip(" ,;:–-")
+        return text + " …"
 
     def titel(self, folie, layout, text, ein_zeilig=True):
         """Titel setzen und so verkleinern, dass er in sein Feld passt. Rückgabe: zusätzliche Höhe, falls er zwei Zeilen braucht."""
@@ -119,6 +136,8 @@ class Bauer:
         erlaubt = 1 if ein_zeilig and ih < 1.8 * stil["sz"] * abstand else None
         g, zeilen, passt = s.groesste(text, sch, ib, max(ih, gross * abstand) + gross * 0.12, gross, max(12, gross * (0.72 if ein_zeilig else 0.5)), abstand, max_zeilen=erlaubt)
         mehr = 0
+        if not passt and not ein_zeilig:                          # sehr langer Titel auf Titel- oder Schlussfolie: noch kleiner statt über den Rand
+            g, zeilen, passt = s.groesste(text, sch, ib, ih, gross * 0.5, 11, abstand)
         if not passt and ein_zeilig:
             g, zeilen, _ = s.groesste(text, sch, ib, gross * abstand * 1.7, gross * 0.78, max(12, gross * 0.55), abstand, max_zeilen=2)
             mehr = max(0, len(zeilen) * g * abstand - ih)
@@ -263,7 +282,10 @@ class Bauer:
             return
         sch = s.schrift(self.t.schriftname(stil["latin"]), stil["b"], stil["i"])
         b, h = p.width / 12700 - k["l"] - k["r"], p.height / 12700 - k["t"] - k["b"]
-        g, _, _ = s.groesste(p.text_frame.text, sch, b, max(h, stil["sz"] * 1.25), stil["sz"], max(9, stil["sz"] * 0.55), 1.25)
+        g, _, passt = s.groesste(p.text_frame.text, sch, b, max(h, stil["sz"] * 1.25), stil["sz"], max(9, stil["sz"] * 0.55), 1.25)
+        if not passt:
+            g = s.groesste(p.text_frame.text, sch, b * 0.98, h, 9, 6, 1.32)[0]
+            self.hinweise.append(f"«{' '.join(p.text_frame.text.split())[:40]} …» ist sehr lang und steht darum klein. Kürzer ist besser lesbar.")
         if g < stil["sz"] - 0.1:
             for r in p.text_frame.paragraphs[0].runs:
                 r.font.size = Pt(int(g * 2) / 2)
@@ -291,6 +313,7 @@ class Bauer:
         p = self._ph(folie, PH.SUBTITLE, PH.BODY)
         if p is not None and e.get("unter"):
             p.text_frame.text = e["unter"]
+            self._einpassen(folie, layout, p)
         self.aufraeumen(folie)
         self.fusszeile(folie, layout)
 
@@ -444,6 +467,9 @@ class Bauer:
         if e.get("form") == "tabelle":
             return self.tabelle(dict(e, spalten=sorted({x for x in [e.get("achse"), *e["werte"]] if x is not None}), zeilen="alle"))
         d = fp.daten(e, self.teile)
+        if not d["kategorien"] or all(v is None for r in d["reihen"] for v in r["werte"]):
+            self.hinweise.append(f"«{e.get('titel') or 'Diagramm'}»: In dieser Auswahl stehen keine Zahlen. Wähle andere Spalten.")
+            return self.text(dict(e, punkte=["In dieser Auswahl stehen keine Zahlen."]))
         t, form = d["tabelle"], e.get("form") or fp.form_waehlen(d)
         spalte = t.spalten[d["reihen"][0]["spalte"]]
         unter = e.get("unter")
@@ -506,6 +532,8 @@ class Bauer:
         platz = int(h // (12 * self.zh)) if form == "balken" else 24 if form != "linie" else 400
         if len(d["kategorien"]) > platz:                          # mehr Einträge, als nebeneinander lesbar sind
             if d["zeit"]:
+                if form in ("saeulen", "gestapelt") and e.get("form"):
+                    self.hinweise.append(f"«{e.get('titel')}»: {len(d['kategorien'])} Einträge haben als Säulen keinen Platz nebeneinander, darum ist es eine Linie.")
                 form = "linie"
             else:
                 fp.sortieren(d)
@@ -524,7 +552,8 @@ class Bauer:
             self.textfeld(folie, x + b - 220, y, 220, g * self.zh, "Zahlen " + beschriftung[2].strip(), g, TF.TEXT_1, 0.4, ausrichtung=PP_ALIGN.RIGHT, name="Einheit")
             y, h = y + g * self.zh + 2, h - g * self.zh - 2
         cd = CategoryChartData(number_format=d["reihen"][0]["format"])
-        kat = self._kurz(kat, form, b, h / n)
+        if not (d["zeit"] and n > 8 and form != "balken"):         # lange Zeitachsen lassen Beschriftungen aus, statt sie zu kürzen
+            kat = self._kurz(kat, form, b, h / n)
         cd.categories = kat
         for q in d["reihen"]:
             cd.add_series(q["name"], q["werte"], q["format"])
@@ -855,6 +884,23 @@ def diagramm_stil(ch, bauer, d, form, masse, beschriftung, e=None):
         ch.legend.font.color.theme_color = TF.TEXT_1
     plot, cat, val = ch.plots[0], ch.category_axis, ch.value_axis
     negativ = any(v is not None and v < 0 for r in d["reihen"] for v in r["werte"])
+    zeigen = beschriftung is not None
+    werte = [v for r in d["reihen"] for v in r["werte"] if v is not None] or [0]
+    vcode, links, rand, enden = d["reihen"][0]["format"], 0, 8, False      # Werteachse: Zahlenformat und Platz links davon
+    if not zeigen:
+        summen = [sum(r["werte"][i] or 0 for r in d["reihen"]) for i in range(n)] if form == "gestapelt" else werte
+        skala_ = skala(min(summen), max(summen), 5, form != "linie")
+        if skala_[2] < 1 and all(float(v).is_integer() for v in werte):      # Stückzahlen: keine halben Striche
+            skala_ = skala(min(summen), max(summen), 5, form != "linie", 1)
+        prozent = "%" in vcode
+        stellen = max(0, -math.floor(math.log10(skala_[2] * (100 if prozent else 1)) + 1e-9))      # so viele, dass jeder Strich eine andere Zahl hat
+        vcode = ("0" if prozent else "#,##0") + ("." + "0" * stellen if stellen else "") + ("%" if prozent else "")
+        links = max(normal.breite(zahl_text(v, vcode), 11) for v in skala_[:2]) + 12
+        if form == "linie" and 1 < k <= 3:                        # mehrere Linien: letzter Wert rechts neben jeder Linie
+            letzte = sorted(x for x in (next((v for v in reversed(r["werte"]) if v is not None), None) for r in d["reihen"]) if x is not None)
+            enden = all((q - p) * (h - 76) / (skala_[1] - skala_[0]) > 15 for p, q in zip(letzte, letzte[1:]))
+            if enden:
+                rand = max(normal.breite(zahl_text(v, _kurz_format(d["reihen"][0]["format"], v)), 12.6) for v in letzte) + 16
     # Achsen
     cat.has_major_gridlines = False
     cat.major_tick_mark = cat.minor_tick_mark = XL_TICK_MARK.NONE
@@ -863,7 +909,7 @@ def diagramm_stil(ch, bauer, d, form, masse, beschriftung, e=None):
     cat.format.line.width = Pt(0.75)
     if negativ:
         cat.tick_label_position = XL_TICK_LABEL_POSITION.LOW
-    platz = (b - (16 if beschriftung else 60)) / n * 0.92 if form != "balken" else b * 0.36
+    platz = (b - (16 if beschriftung else links + rand)) / n * 0.92 if form != "balken" else b * 0.36
     texte = ch.plots[0].categories
     texte = [str(x) for x in texte]
     g = 13
@@ -872,9 +918,12 @@ def diagramm_stil(ch, bauer, d, form, masse, beschriftung, e=None):
         g -= 0.5
     skip = 1
     if form != "balken" and d["zeit"] and n > 8:                 # lange Zeitachse: nur so viele Beschriftungen, wie Platz haben
-        breit = max(normal.breite(x, 11) for x in texte) + 6
-        if breit > b / n:
-            g, skip = 11, max(1, -(-breit // (b / n)))
+        breit, je = max(normal.breite(x, 1) for x in texte), (b - links - rand) / n
+        g = next((gr for gr in (13, 12, 11, 10) if breit * gr + 6 <= je), 0)
+        if not g:
+            g, skip = 11, max(1, -(-(breit * 11 + 10) // je))
+            ueber = max(0, (breit * 11 - je) / 2)                 # erste und letzte Beschriftung ragen über ihren Punkt hinaus
+            links, rand = max(links, ueber), max(rand, ueber if (n - 1) % skip == 0 else 8)
     _achsentext(cat, g)
     _waagrecht(cat)
     el = cat._element
@@ -883,25 +932,22 @@ def diagramm_stil(ch, bauer, d, form, masse, beschriftung, e=None):
     neu = parse_xml(f'<c:tickLblSkip xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" val="{int(skip)}"/>')
     danach = next((el.find(qn(x)) for x in ("c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst") if el.find(qn(x)) is not None), None)
     danach.addprevious(neu) if danach is not None else el.append(neu)
-    zeigen = beschriftung is not None
     val.has_major_gridlines = not zeigen
     val.major_tick_mark = val.minor_tick_mark = XL_TICK_MARK.NONE
     val.visible = not zeigen
-    werte = [v for r in d["reihen"] for v in r["werte"] if v is not None] or [0]
     if not zeigen:
         val.format.line.fill.background()
         gl = val.major_gridlines.format.line
         gl.color.theme_color, gl.width = TF.TEXT_1, Pt(0.5)
         gl.color.brightness = 0.85
         _achsentext(val, 11, 0.4)
-        code = d["reihen"][0]["format"]
-        gross = max(abs(v) for v in werte)
-        if "%" in code:
-            code = "0%"
-        else:
-            nach = re.search(r"\.(0+)", code)
-            code = "#,##0" + ("." + nach.group(1) if nach and gross < 20 else "")
-        val.tick_labels.number_format, val.tick_labels.number_format_is_linked = code, False
+        val.tick_labels.number_format, val.tick_labels.number_format_is_linked = vcode, False
+        val.major_unit = skala_[2]                                # Anfang und Ende rechnet PowerPoint, auch wenn man später Zahlen ändert
+        if form != "balken":                                      # Zeichenfläche genau setzen: in PowerPoint und in der Vorschau gleich
+            kopf = (26 if k > 1 else 0) + (18 if form == "linie" else 6)
+            fuss = (1 if skip > 1 else min(4, zeilen(g))) * g * bauer.zh + 10
+            ph = max(0.3 * h, h - kopf - fuss)
+            _innen(plot._element.getparent(), links / b, kopf / h, (b - links - rand) / b, ph / h)
     if form in ("saeulen", "balken", "gestapelt"):
         if min(werte) >= 0:
             val.minimum_scale = 0
@@ -950,8 +996,8 @@ def diagramm_stil(ch, bauer, d, form, masse, beschriftung, e=None):
                 m.format.line.color.theme_color = TF.BACKGROUND_1
             else:
                 m.style = XL_MARKER_STYLE.NONE
-            if k == 1 or _enden_getrennt(d, werte, h):
-                _linienzahlen(reihe, d["reihen"][i], n, k, normal, b)
+            if k == 1 or enden:
+                _linienzahlen(reihe, d["reihen"][i], n, k, normal, b - links - rand, ph / (skala_[1] - skala_[0]), rand, (b, h), skala_[0])
             continue
         reihe.invert_if_negative = False
         _farbe(reihe.format.fill, farbe, hell)
@@ -989,26 +1035,46 @@ def _innen(plotarea, x, y, b, h):
         plotarea.insert(0, neu)
 
 
-def _enden_getrennt(d, werte, h):
-    """Liegen die letzten Punkte der Linien weit genug auseinander, um sie anzuschreiben?"""
-    enden = sorted(next((v for v in reversed(r["werte"]) if v is not None), 0) for r in d["reihen"])
-    spanne = (max(werte) - min(0, min(werte))) or 1
-    return all((b - a) / spanne * h * 0.75 > 18 for a, b in zip(enden, enden[1:]))
+def _kurz_format(code, groesster):
+    """Ab 1000 ohne Rappen."""
+    return re.sub(r"\.0+", "", code) if abs(groesster) >= 1000 else code
 
 
-def _linienzahlen(reihe, daten, n, k, normal, b):
-    """Bei Linien nur die wichtigen Zahlen anschreiben: alle, wenn wenig Punkte; sonst höchster und letzter Wert."""
+def _linienzahlen(reihe, daten, n, k, normal, b, hoch, rand, ganz, unten):
+    """Bei Linien nur die wichtigen Zahlen anschreiben: alle, wenn wenig Punkte; sonst höchster und letzter Wert.
+    Die Zahl steht dort, wo die Linie nicht durchgeht: über Spitzen, unter Tälern, an Hängen seitlich versetzt.
+    hoch: Punkt pro Einheit, rand: freier Platz rechts der Zeichenfläche, ganz: Grösse des Diagramms, unten: Anfang der Achse."""
     werte = daten["werte"]
     voll = [i for i, v in enumerate(werte) if v is not None]
     if not voll or k > 3:
         return
-    code = re.sub(r"\.0+", "", daten["format"]) if max(abs(werte[i]) for i in voll) >= 1000 else daten["format"]
+    code = _kurz_format(daten["format"], max((werte[i] for i in voll), key=abs) if k == 1 else werte[voll[-1]])
     breit = max(normal.breite(zahl_text(werte[i], code), 12) for i in voll) + 8
     zeigen = voll if k == 1 and breit <= b / n else sorted({voll[-1], max(voll, key=lambda i: werte[i])}) if k == 1 else [voll[-1]]
     for i in zeigen:
         dl = reihe.points[i].data_label
         dl.has_text_frame = False
-        dl.position = XL_LABEL_POSITION.RIGHT if i == 0 and breit > b / n else XL_LABEL_POSITION.ABOVE
+        halb, je, versatz, hinauf = normal.breite(zahl_text(werte[i], code), 12) * 0.54, b / n, 0, 0
+        vor, nach = (((werte[j] - werte[i]) * hoch / je if 0 <= j < n and werte[j] is not None else None) for j in (i - 1, i + 1))      # Steigung zu den Nachbarn
+        if k > 1 or (i + 0.5) * je < halb:                        # mehrere Linien: rechts daneben. Am Rand nicht über die Achse oder die Folie hinaus
+            lage = XL_LABEL_POSITION.RIGHT
+        elif (n - i - 0.5) * je + rand < halb:
+            lage = XL_LABEL_POSITION.LEFT
+        elif min(vor if vor is not None else 1, nach if nach is not None else 1) > 0.12 and (vor is not None or nach is not None):
+            lage = XL_LABEL_POSITION.BELOW
+            if (werte[i] - unten) * hoch < 23:                    # Tal knapp über der Achse: darunter stehen schon die Kategorien
+                steil = max(vor or 0, nach or 0)
+                lage = XL_LABEL_POSITION.RIGHT if (nach or 0) > 1 else XL_LABEL_POSITION.LEFT if (vor or 0) > 1 else XL_LABEL_POSITION.ABOVE
+                hinauf = max(0, steil * halb - 4) if lage == XL_LABEL_POSITION.ABOVE else 0
+        else:
+            lage = XL_LABEL_POSITION.ABOVE
+            steil = max(vor or 0, nach or 0)                      # die Linie kommt von oben: ausweichen, je steiler, desto weiter
+            if steil > 0.1:
+                frei = max(0, je - breit) if len(zeigen) > 2 else halb      # höchstens bis zur Zahl daneben, den Rest nach oben
+                versatz = min(frei, max(0, halb - 4 / steil)) * (1 if (vor or 0) >= (nach or 0) else -1)
+                versatz = max(halb - (i + 0.5) * je, min((n - i - 0.5) * je + rand - halb, versatz))
+                hinauf = min(26, max(0, steil * (halb - abs(versatz)) - 5))
+        dl.position = lage
         dl.font.size, dl.font.bold = Pt(12), True
         dl.font.color.theme_color = TF.TEXT_1
         el = dl._dLbl
@@ -1027,6 +1093,9 @@ def _linienzahlen(reihe, daten, n, k, normal, b):
             idx.addnext(nf)
         nf.set("formatCode", code)
         nf.set("sourceLinked", "0")
+        if abs(versatz) > 1 or hinauf > 1:
+            el.find(qn("c:idx")).addnext(parse_xml('<c:layout xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:manualLayout>'
+                                                   f'<c:x val="{versatz / ganz[0]:.5f}"/><c:y val="{-hinauf / ganz[1]:.5f}"/></c:manualLayout></c:layout>'))
 
 
 # -----------------------------------------------------------------------------

@@ -1,5 +1,10 @@
 // Texte und Daten einheitlich formulieren (überall gleich: Start, Mails, «Was steht an», Chat)
 const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+// Gemerkte Formatierer: bei grossen Tabellen viel schneller als toLocaleString in jeder Zelle
+const PREIS = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 }), ZAHL = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 4 })
+export const preisText = (x) => PREIS.format(x)
+export const zahlText = (x) => ZAHL.format(x)
+const zwei = (x) => String(x).padStart(2, '0')
 const WT_LANG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 
 export const tagAus = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`)
@@ -25,8 +30,7 @@ export function kurzDatum(iso, { tag = true, lang = false } = {}) {
   const t = tagAus(iso)
   if (Number.isNaN(t.getTime())) return ''
   const weit = Math.abs(t - heuteTag()) > 300 * 86400000
-  const d = t.toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', ...(weit ? { year: 'numeric' } : {}) })
-  return `${tag ? `${(lang ? WT_LANG : WT)[t.getDay()]} ` : ''}${d}`
+  return `${tag ? `${(lang ? WT_LANG : WT)[t.getDay()]} ` : ''}${zwei(t.getDate())}.${zwei(t.getMonth() + 1)}.${weit ? t.getFullYear() : ''}`
 }
 
 // Zeitpunkt: «heute 09:41», «gestern 17:05», «24.12. 08:30»
@@ -34,7 +38,7 @@ export function zeitText(iso) {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const uhr = d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })
+  const uhr = `${zwei(d.getHours())}:${zwei(d.getMinutes())}`
   const tage = tageBis(isoTag(d))
   if (tage === 0) return `heute ${uhr}`
   if (tage === -1) return `gestern ${uhr}`
@@ -59,7 +63,7 @@ export function fristSatz(frist) {
 
 // «Muster, Ben <ben.muster@…>» -> «Ben Muster»
 export function absenderName(a) {
-  const x = (a || '').replace(/<[^>]*>/g, '').replace(/["']/g, '').trim()
+  const x = (a || '').replace(/<[^>]*(>|$)/g, '').replace(/["']/g, '').trim()
   if (/^[^,@]+,\s*[^,@]+$/.test(x)) { const [nach, vor] = x.split(','); return `${vor.trim()} ${nach.trim()}` }
   return x || 'unbekannt'
 }
@@ -73,7 +77,7 @@ export const mailTitelText = (a) => `Mail von ${absenderName(a.absender || a.auf
 
 export function geld(x, w = '') {
   if (x === null || x === undefined) return '–'
-  return `${w ? `${w} ` : ''}${x.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+  return `${w ? `${w} ` : ''}${preisText(x)}`
 }
 export const prozent = (x) => `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)} %`
 

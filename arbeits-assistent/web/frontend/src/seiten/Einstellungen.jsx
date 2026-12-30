@@ -1,12 +1,19 @@
-// Einstellungen: alles an einem Ort – Anzeige, über mich, PMs und Zuständigkeiten, KI, Gelerntes
-import { useEffect, useState } from 'react'
+// Einstellungen: Persönliches (Aussehen, Menü, Startseite, PowerPoint/PDF, Assistent) und Gemeinsames (PMs, KI, Gedächtnis)
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ALargeSmall, Brain, Building2, Check, Cpu, FileSpreadsheet, FlaskConical, Mail, Network, NotebookPen, Pencil, PenLine, Plus, PowerOff, RotateCcw, Save, Settings, Trash2, User, Users } from 'lucide-react'
+import {
+  Bot, Brain, Building2, Check, Cpu, FileSpreadsheet, FileText, FlaskConical, Home, ImagePlus, LayoutList, Mail, Network, NotebookPen, Palette, Pencil, PenLine, Plus, PowerOff, Presentation,
+  RotateCcw, Save, Settings, Trash2, User, UserCheck, Users,
+} from 'lucide-react'
 import { aufWarten, del, get, hochladen, post } from '../api'
 import {
-  Ablage, Auswahl, Badge, Feld, Fortschritt, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Regler, Reiter, Segmente, Tabelle, Zustand,
-  useAktion, useDaten, useFrage,
+  Ablage, Auswahl, Badge, Feld, Fortschritt, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Ordnen, Pillen, Regler, Reiter, Schalter, Segmente, Tabelle, Zustand,
+  useAktion, useDaten, useFrage, verschoben,
 } from '../ui'
+import { SEITEN } from '../menue'
+import { Person, profilLaden, profilUebernehmen, profilWechseln, useEinstellung, useProfil } from '../profil'
+import { VorlageWahl } from './Praesentation'
+import { BLOECKE } from './Start'
 import { AnzeigeWahl, useThema } from '../anzeige'
 import { kiZustand } from '../Layout'
 import PmFormular from '../PmFormular'
@@ -14,25 +21,172 @@ import { PmZeichen } from '../teile'
 import { n, zeitText } from '../texte'
 
 // ---------------------------------------------------------------------------
+//  Über mich: Name, Aufgabe, Logo, Firma – und die anderen Personen auf diesem Laptop
+// ---------------------------------------------------------------------------
 function Ich() {
+  const p = useProfil()
   const [d, neu, fehler] = useDaten(() => get('/gelerntes'))
-  const [w, setW] = useState(null)
+  const [name, setName] = useState(null)
+  const [firma, setFirma] = useState(null)
   const [laeuft, los] = useAktion()
-  useEffect(() => { if (d) setW({ name: d.name || '', eigene_firma: d.eigene_firma || '' }) }, [d])
-  if (!w) return <Zustand fehler={fehler} neu={neu} />
-  const geaendert = w.name !== (d.name || '') || w.eigene_firma !== (d.eigene_firma || '')
+  const fragen = useFrage()
+  if (!d) return <Zustand fehler={fehler} neu={neu} />
+  const w = { name: name ?? (p.name === 'Mein Profil' ? '' : p.name), firma: firma ?? (d.eigene_firma || '') }
+  const speichern = async (e) => {
+    e.preventDefault()
+    const r = await los(async () => { if (w.name.trim()) profilUebernehmen(await post(`/profile/${p.id}`, { name: w.name })); if (firma !== null) await post('/einstellung', { schluessel: 'eigene_firma', wert: w.firma }); return true }, 'Gespeichert')
+    if (r) { setName(null); setFirma(null); neu(); window.dispatchEvent(new Event('aufgaben-geaendert')) }
+  }
   return (
-    <form className="stapel" onSubmit={async (e) => {
-      e.preventDefault()
-      const r = await los(async () => { for (const k of Object.keys(w)) if (w[k] !== (d[k] || '')) await post('/einstellung', { schluessel: k, wert: w[k] }); return true }, 'Gespeichert')
-      if (r) neu()
-    }}>
+    <div className="stapel">
+      <Karte>
+        <form className="stapel" onSubmit={speichern}>
+          <div className="raster raster-2">
+            <Feld titel="Dein Name" hilfe="Für die Begrüssung, und als Absender in PowerPoint und PDF."><input className="feld" value={w.name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" /></Feld>
+            <Feld titel="Deine Aufgabe" hilfe="Damit Antwort-Vorschläge zu dir passen."><Auswahl wert={p.rolle} optionen={Object.entries(p.rollen || {})} onChange={async (rolle) => { const r = await los(() => post(`/profile/${p.id}`, { rolle }), 'Gespeichert'); if (r) profilUebernehmen(r) }} /></Feld>
+            <Feld titel="Eure Firma" hilfe="Wird nie als Lieferant vorgeschlagen, wenn sie in einem Angebot steht. Gilt für alle Personen."><input className="feld" value={w.firma} onChange={(e) => setFirma(e.target.value)} /></Feld>
+          </div>
+          <div><Knopf art="haupt" type="submit" icon={Save} laeuft={laeuft} disabled={name === null && firma === null}>Speichern</Knopf></div>
+        </form>
+      </Karte>
+      <Karte>
+        <KartenTitel icon={Users} unter="Jede Person hat ihr eigenes Aussehen, Menü und ihre eigene Startseite. Aufgaben, Mails und Preislisten sind für alle gleich.">Personen auf diesem Laptop</KartenTitel>
+        <ul className="ordnen">
+          {p.profile.map((x) => (
+            <li key={x.id}><Person p={x} /><span className="name">{x.name === 'Mein Profil' ? 'Du' : x.name}<small>{p.rollen?.[x.rolle]}{x.id === p.id ? ', gerade aktiv' : ''}</small></span>
+              {x.id !== p.id && <><Knopf className="klein" onClick={() => profilWechseln(x.id)}>Wechseln</Knopf>
+                <Knopf className="klein" art="leise" icon={Trash2} title={`${x.name} entfernen`} onClick={async () => { if (await fragen({ titel: `${x.name} entfernen?`, text: 'Nur die persönlichen Einstellungen werden gelöscht. Aufgaben, Mails und Gelerntes bleiben.', ja: 'Entfernen', gefahr: true }) && await los(() => del(`/profile/${x.id}`), 'Entfernt')) profilLaden() }} /></>}
+            </li>
+          ))}
+        </ul>
+        <p className="hilfe" style={{ margin: '.9rem 0 0' }}>Eine weitere Person legst du unten links im Menü an, mit Klick auf deinen Namen.</p>
+      </Karte>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+//  Menü und Startseite: Reihenfolge und was angezeigt wird
+// ---------------------------------------------------------------------------
+function MenueUndStart() {
+  const { farbe } = useThema()
+  const [menue, setMenue] = useEinstellung('menue')
+  const [start, setStart] = useEinstellung('start')
+  const [arbeit, setArbeit] = useEinstellung('arbeit')
+  const [frage, setFrage] = useState({ name: '', frage: '' })
+  const gruppe = (g) => {
+    const platz = (s) => { const i = menue.folge.indexOf(s.pfad); return i < 0 ? 100 + SEITEN.indexOf(s) : i }
+    return SEITEN.filter((s) => s.gruppeVon === g).sort((a, b) => platz(a) - platz(b))
+  }
+  const alle = [...gruppe('tag'), ...gruppe('werk')]
+  const ordnen = (g) => (von, nach) => { const l = verschoben(gruppe(g), von, nach); setMenue({ folge: (g === 'tag' ? [...l, ...gruppe('werk')] : [...gruppe('tag'), ...l]).map((s) => s.pfad) }) }
+  const liste = (g) => gruppe(g).map((s) => ({ key: s.pfad, name: s.name, icon: s.icon, farbe: farbe(s.farbe), an: !menue.aus.includes(s.pfad) }))
+  const an = (g) => (i, x) => { const s = gruppe(g)[i].pfad; setMenue({ aus: x ? menue.aus.filter((q) => q !== s) : [...menue.aus, s] }) }
+  const da = start.folge.filter((k) => BLOECKE[k]), weg = Object.keys(BLOECKE).filter((k) => !da.includes(k)), bloecke = [...da, ...weg]
+  return (
+    <div className="stapel">
+      <Karte>
+        <KartenTitel icon={LayoutList} unter="Zieh die Werkzeuge in deine Reihenfolge. Ausgeblendete findest du im Menü unter «Weitere».">Menü</KartenTitel>
+        <div className="raster raster-2">
+          {[['tag', 'Tagesgeschäft'], ['werk', 'Werkzeuge']].map(([g, name]) => (
+            <div key={g}><h3 className="unter-titel">{name}</h3><Ordnen name={name} eintraege={liste(g)} onOrdnen={ordnen(g)} onAn={an(g)} />
+              {g === 'tag' && <><h3 className="unter-titel" style={{ marginTop: '1.6rem' }}>Breite des Menüs</h3><Segmente name="Menübreite" wert={menue.art} onChange={(art) => setMenue({ art })} optionen={[['breit', 'Mit Namen'], ['schmal', 'Nur Symbole']]} />
+                <div style={{ marginTop: '1.6rem' }}><Feld titel="Aus Preislisten machst du meistens" hilfe="Das steht nach dem Einlesen zuvorderst."><Auswahl wert={arbeit.liste || 'importtool'} onChange={(liste) => setArbeit({ liste })}
+                  optionen={[['importtool', 'CSV für das ImportTool'], ['navision', 'Neue Artikel für Navision'], ['excel', 'Excel oder PDF']]} /></Feld></div></>}</div>
+          ))}
+        </div>
+      </Karte>
+      <Karte>
+        <KartenTitel icon={Home} unter="Was du nach dem Öffnen siehst, von oben nach unten.">Startseite</KartenTitel>
+        <div className="raster raster-2">
+          <div><h3 className="unter-titel">Bereiche</h3>
+            <Ordnen name="Bereiche der Startseite" eintraege={bloecke.map((k) => ({ key: k, name: BLOECKE[k][0], unter: BLOECKE[k][1], an: da.includes(k) }))}
+              onOrdnen={(von, nach) => setStart({ folge: verschoben(bloecke, von, nach).filter((k) => da.includes(k)) })} onAn={(i, x) => setStart({ folge: x ? [...da, bloecke[i]] : da.filter((k) => k !== bloecke[i]) })} /></div>
+          <div className="spalte" style={{ gap: '1.3rem' }}>
+            <Feld titel="Beim Öffnen zuerst zeigen"><Auswahl wert={start.seite} optionen={[['/', 'Startseite'], ...alle.map((s) => [s.pfad, s.name])]} onChange={(seite) => setStart({ seite })} /></Feld>
+            <div><h3 className="unter-titel">Eigene Schnellfragen</h3>
+              <p className="hilfe" style={{ margin: '0 0 .7rem' }}>Erscheinen unter «Frag mich etwas» als Knopf.</p>
+              {start.chips.length > 0 && <ul className="ordnen" style={{ marginBottom: '.7rem' }}>{start.chips.map((c, i) => <li key={`${c.name}${i}`}><span className="name">{c.name}<small>{c.frage}</small></span><Knopf className="klein" art="leise" icon={Trash2} title={`${c.name} entfernen`} onClick={() => setStart({ chips: start.chips.filter((_, k) => k !== i) })} /></li>)}</ul>}
+              <form className="spalte" style={{ gap: '.6rem' }} onSubmit={(e) => { e.preventDefault(); if (frage.frage.trim()) { setStart({ chips: [...start.chips, { name: frage.name.trim() || frage.frage.trim().slice(0, 28), frage: frage.frage.trim() }] }); setFrage({ name: '', frage: '' }) } }}>
+                <input className="feld" value={frage.frage} onChange={(e) => setFrage({ ...frage, frage: e.target.value })} placeholder="Was steht diese Woche für Anna an?" aria-label="Frage" />
+                <div className="zeile" style={{ flexWrap: 'nowrap' }}><input className="feld" value={frage.name} onChange={(e) => setFrage({ ...frage, name: e.target.value })} placeholder="Kurzer Name für den Knopf" aria-label="Name" /><Knopf type="submit" icon={Plus} disabled={!frage.frage.trim() || start.chips.length > 7}>Hinzufügen</Knopf></div>
+              </form></div>
+          </div>
+        </div>
+      </Karte>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+//  PowerPoint und PDF: Vorgaben, die für alle Werkzeuge gelten
+// ---------------------------------------------------------------------------
+function Ausgabe() {
+  const p = useProfil()
+  const [a, setzen] = useEinstellung('ausgabe')
+  const [info, neuInfo] = useDaten(() => get('/praesentation/info'), [], 'praesentation-info')
+  const [schriften] = useDaten(() => get('/profile/schriften'), [], 'schriften')
+  const [stand, setStand] = useState(1)
+  const [laeuft, los] = useAktion()
+  const logo = useRef(null)
+  return (
+    <div className="stapel">
+      <Karte>
+        <KartenTitel icon={Presentation} unter="Gilt für jede neue Präsentation. Auf der Seite selbst kannst du es im Einzelfall ändern.">PowerPoint</KartenTitel>
+        <div className="raster raster-2">
+          <VorlageWahl info={info} neuInfo={neuInfo} wert={(info?.vorlagen || []).includes(a.vorlage) ? a.vorlage : ''} setWert={(vorlage) => setzen({ vorlage })} />
+          <Feld titel="Schrift ohne Vorlage" hilfe="Nur Schriften, die auf diesem Computer installiert sind. Vorlagen bringen ihre eigene mit."><Auswahl wert={a.schrift} optionen={[['', 'Automatisch'], ...(schriften || []).map((s) => [s, s])]} onChange={(schrift) => setzen({ schrift })} /></Feld>
+          <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Zahlen in Diagrammen</div><Segmente name="Zahlen" wert={a.zahlen} onChange={(zahlen) => setzen({ zahlen })} optionen={[['genau', '1’234’560'], ['kurz', '1.23 Mio.']]} /></div>
+          <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Diagramme im Jahresgespräch</div><Segmente name="Diagramme" wert={a.diagramme} onChange={(diagramme) => setzen({ diagramme })} optionen={[['genau', 'Mit Zahlen'], ['muster', 'Wie im Muster']]} /></div>
+        </div>
+      </Karte>
+      <Karte>
+        <KartenTitel icon={FileText} unter="Für alle PDFs: Berichte, Preisvergleiche, Aufgabenlisten und eigene Dokumente.">PDF</KartenTitel>
+        <div className="raster raster-2">
+          <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Schriftgrösse</div><Segmente name="Schriftgrösse" wert={a.groesse} onChange={(groesse) => setzen({ groesse })} optionen={[['klein', 'Klein'], ['normal', 'Normal'], ['gross', 'Gross']]} /></div>
+          <Schalter an={!a.sofort} onChange={(x) => setzen({ sofort: !x })}>Vor dem Speichern zuerst zeigen</Schalter>
+        </div>
+      </Karte>
+      <Karte>
+        <KartenTitel icon={Palette} unter="Kommt auf die Titelfolie und auf die erste PDF-Seite.">Farbe, Logo und Fusszeile</KartenTitel>
+        <div className="raster raster-2">
+          <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Farbe der Dokumente</div>
+            <div className="zeile"><label className="farbe" style={{ '--f': a.farbe || p.einstellungen.aussehen.akzent }} title="Farbe wählen"><input type="color" value={a.farbe || p.einstellungen.aussehen.akzent} aria-label="Farbe der Dokumente" onChange={(e) => setzen({ farbe: e.target.value })} /></label>
+              {a.farbe ? <Knopf className="klein" art="leise" onClick={() => setzen({ farbe: '' })}>Wie das Tool</Knopf> : <span className="leise">dieselbe wie das Tool</span>}</div></div>
+          <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Logo</div>
+            <div className="logo-feld">{p.logo && <img src={`/api/profile/${p.id}/bild/logo?v=${stand}`} alt="Dein Logo" />}
+              <Knopf className="klein" icon={ImagePlus} laeuft={laeuft} onClick={() => logo.current.click()}>{p.logo ? 'Ändern' : 'Logo wählen'}</Knopf>
+              {p.logo && <Knopf className="klein" art="leise" icon={Trash2} title="Logo entfernen" onClick={async () => { if (await los(() => del(`/profile/${p.id}/bild/logo`))) profilLaden() }} />}
+              <input ref={logo} type="file" hidden accept=".png,.jpg,.jpeg,.webp" onChange={async (e) => { const datei = e.target.files[0]; e.target.value = ''; if (datei && await los(() => hochladen(`/profile/${p.id}/bild/logo`, { datei }), 'Logo gespeichert')) { setStand(Date.now()); profilLaden() } }} /></div></div>
+          <Feld titel="Fusszeile" hilfe="Leer: dein Name und das Datum"><input className="feld" value={a.fusszeile} onChange={(e) => setzen({ fusszeile: e.target.value })} /></Feld>
+          <Schalter an={a.seitenzahl} onChange={(seitenzahl) => setzen({ seitenzahl })}>Seitenzahlen</Schalter>
+        </div>
+      </Karte>
+    </div>
+  )
+}
+
+function AssistentKarte() {
+  const [a, setzen] = useEinstellung('assistent')
+  return (
+    <Karte>
+      <KartenTitel icon={Bot} unter="Gilt nur für dich: So antwortet dir der Assistent, und so enden seine Antwort-Vorschläge für Mails.">Dein Assistent</KartenTitel>
       <div className="raster raster-2">
-        <Feld titel="Dein Name" hilfe="Für die Begrüssung auf der Startseite."><input className="feld" value={w.name} onChange={(e) => setW({ ...w, name: e.target.value })} autoComplete="given-name" /></Feld>
-        <Feld titel="Deine Firma" hilfe="Wird nie als Lieferant vorgeschlagen, wenn sie in einem Angebot steht."><input className="feld" value={w.eigene_firma} onChange={(e) => setW({ ...w, eigene_firma: e.target.value })} /></Feld>
+        <div><div className="feld-titel" style={{ marginBottom: '.4rem' }}>Antworten</div><Segmente name="Länge der Antworten" wert={a.antwort} onChange={(antwort) => setzen({ antwort })} optionen={[['kurz', 'Kurz'], ['normal', 'Normal'], ['ausfuehrlich', 'Ausführlich']]} /></div>
+        <Feld titel="Grussformel in Mails" hilfe="Leer: «Freundliche Grüsse» oder wie in deinen bisherigen Mails"><input className="feld" value={a.gruss} placeholder="Freundliche Grüsse" onChange={(e) => setzen({ gruss: e.target.value })} /></Feld>
       </div>
-      <div><Knopf art="haupt" type="submit" icon={Save} laeuft={laeuft} disabled={!geaendert}>Speichern</Knopf></div>
-    </form>
+    </Karte>
+  )
+}
+
+function MeinePms({ pms, farben }) {
+  const [a, setzen] = useEinstellung('arbeit')
+  if (pms.length < 2) return null
+  return (
+    <Karte>
+      <KartenTitel icon={UserCheck} unter="Gilt nur für dich: Startseite und Zahlen im Menü zeigen dann nur diese PMs und was noch niemandem gehört. Nichts gewählt heisst: alle.">Welche davon sind deine?</KartenTitel>
+      <Pillen name="Deine PMs" gewaehlt={a.pms} onChange={(x) => { setzen({ pms: x }); setTimeout(() => window.dispatchEvent(new Event('aufgaben-geaendert')), 700) }} optionen={pms.map((n) => [n, <span key={n} className="zeile" style={{ gap: '.45rem' }}><PmZeichen name={n} farbe={farben[n]} />{n}</span>])} />
+    </Karte>
   )
 }
 
@@ -91,8 +245,9 @@ function Pms() {
   if (!app) return <Zustand fehler={fehler} neu={neu} />
   return (
     <div className="stapel">
-      <Karte><KartenTitel icon={Users} unter="Für wen arbeitest du? Der Assistent ordnet Mails und Aufgaben dann von selbst zu.">Deine PMs</KartenTitel>
+      <Karte><KartenTitel icon={Users} unter="Für wen wird hier gearbeitet? Der Assistent ordnet Mails und Aufgaben dann von selbst zu.">PMs</KartenTitel>
         <PmFormular bisher={app.pms} gespeichert={() => { neu(); setNr((x) => x + 1) }} /></Karte>
+      <MeinePms pms={app.pms.map((p) => p.name)} farben={app.pm_farben} />
       <Karte><KartenTitel icon={Network} unter="Welcher Hersteller gehört zu welchem PM?">Zuständigkeitsliste</KartenTitel>
         <Zustaendigkeiten key={nr} pms={app.pms.map((p) => p.name)} farben={app.pm_farben} /></Karte>
     </div>
@@ -112,6 +267,7 @@ function Ki() {
   const speichern = async (x) => { setE(x); if (await los(() => post('/ki/einstellungen', x))) neu() }
   return (
     <div className="stapel">
+      <AssistentKarte />
       <Karte>
         <KartenTitel icon={Cpu} unter={z.text}>{z.kurz}</KartenTitel>
         <div className="raster raster-3">
@@ -279,17 +435,22 @@ function Gelerntes() {
   )
 }
 
-const BEREICHE = [['anzeige', 'Anzeige', ALargeSmall], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'KI', Cpu], ['gelerntes', 'Gedächtnis', Brain]]
+const BEREICHE = [['aussehen', 'Aussehen', Palette], ['menue', 'Menü, Start', LayoutList], ['ausgabe', 'PowerPoint, PDF', Presentation], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'Assistent', Bot], ['gelerntes', 'Gedächtnis', Brain]]
+const PERSOENLICH = ['aussehen', 'menue', 'ausgabe', 'ich']
 export default function Einstellungen() {
   const { farbe } = useThema()
+  const p = useProfil()
   const [params, setParams] = useSearchParams()
-  const bereich = BEREICHE.some(([k]) => k === params.get('bereich')) ? params.get('bereich') : 'anzeige'
+  const wunsch = params.get('bereich') === 'anzeige' ? 'aussehen' : params.get('bereich')
+  const bereich = BEREICHE.some(([k]) => k === wunsch) ? wunsch : 'aussehen'
   return (
     <div>
-      <Kopf titel="Einstellungen" icon={Settings} farbe={farbe('einstellungen')} text="Alles gilt nur auf diesem Laptop." />
+      <Kopf titel="Einstellungen" icon={Settings} farbe={farbe('einstellungen')} text={PERSOENLICH.includes(bereich) ? `Gilt nur für ${p.name && p.name !== 'Mein Profil' ? p.name : 'dich'}. Jede Änderung wird sofort gespeichert.` : 'Gilt für alle Personen auf diesem Laptop.'} />
       <Reiter name="Bereiche" aktiv={bereich} onChange={(k) => setParams({ bereich: k }, { replace: true })} reiter={BEREICHE} />
-      {bereich === 'anzeige' && <Karte><AnzeigeWahl /></Karte>}
-      {bereich === 'ich' && <Karte><Ich /></Karte>}
+      {bereich === 'aussehen' && <Karte className="aussehen-karte"><AnzeigeWahl /></Karte>}
+      {bereich === 'menue' && <MenueUndStart />}
+      {bereich === 'ausgabe' && <Ausgabe />}
+      {bereich === 'ich' && <Ich />}
       {bereich === 'pms' && <Pms />}
       {bereich === 'ki' && <Ki />}
       {bereich === 'gelerntes' && <Gelerntes />}

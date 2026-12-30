@@ -13,6 +13,7 @@ import excel_lesen
 import folien_plan
 import kern
 import office
+import pdfium
 import zeichnung
 
 ARTEN = {"pdf": "pdf", "png": "bild", "jpg": "bild", "jpeg": "bild", "webp": "bild", "xlsx": "tabelle", "xlsm": "tabelle", "csv": "tabelle", "txt": "text", "md": "text",
@@ -106,13 +107,10 @@ def seitenwahl(text, n):
 
 
 def _auszug(pdf, seiten):
-    import pypdfium2 as pdfium
-    quelle, neu = pdfium.PdfDocument(pdf), pdfium.PdfDocument.new()
-    neu.import_pages(quelle, seiten)
     puffer = io.BytesIO()
-    neu.save(puffer)
-    neu.close()
-    quelle.close()
+    with pdfium.dokument(pdf) as quelle, pdfium.dokument() as neu:
+        neu.import_pages(quelle, seiten)
+        neu.save(puffer)
     return puffer.getvalue()
 
 

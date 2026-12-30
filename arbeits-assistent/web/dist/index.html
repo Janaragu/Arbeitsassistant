@@ -1,26 +1,42 @@
 <!doctype html>
 <html lang="de-CH">
   <head>
+    <link rel="preload" as="font" type="font/woff2" href="/assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2" crossorigin="">
+
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Arbeits-Assistent</title>
     <script>
-      // Anzeige-Wünsche (Hell/Dunkel, Schriftgrösse …) vor dem ersten Zeichnen setzen, damit nichts aufblitzt
+      // Aussehen dieser Person (Farbe, Hell/Dunkel, Schriftgrösse …) vor dem ersten Zeichnen setzen, damit nichts aufblitzt
       (function () {
-        var d = document.documentElement.dataset
-        function g(k, v) { try { return localStorage.getItem(k) || v } catch (e) { return v } }
-        var t = g('thema', 'auto')
+        var e = document.documentElement, v = null, k
+        try { v = JSON.parse(localStorage.getItem('aussehen-vorab')) } catch (x) { /* erstes Mal */ }
+        var t = (v && v.thema) || 'auto'
         if (t === 'auto') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'hell' : 'dunkel'
-        d.thema = t; d.schrift = g('schrift', 'normal'); d.kontrast = g('kontrast', 'normal'); d.bewegung = g('bewegung', 'normal')
+        if (v) {
+          for (k in v.daten) e.dataset[k] = v.daten[k]
+          var s = document.createElement('style'); s.id = 'aussehen'; s.textContent = v[t]; document.head.appendChild(s)
+        }
+        e.dataset.thema = t
+        // Wie viel Platz das Fenster hat, gemessen in der Schriftgrösse dieser Person: grosse Schrift braucht früher das kompakte Menü
+        e.style.fontSize = '100%'; var px = parseFloat(getComputedStyle(e).fontSize) || 16; e.style.fontSize = ''
+        window.platzSetzen = function () {
+          var d = e.dataset, b = window.innerWidth / px / ({ gross: 1.125, 'sehr-gross': 1.27 }[d.schrift] || 1)
+          var platz = b <= 61 ? 'eng' : b < 78 ? 'normal' : b < 90 ? 'weit' : 'sehr-weit', leiste = d.menue === 'schmal' || b <= 61 ? 'ja' : 'nein'
+          if (d.platz !== platz) d.platz = platz
+          if (d.leiste !== leiste) d.leiste = leiste
+        }
+        window.platzSetzen(); window.addEventListener('resize', window.platzSetzen)
       })()
     </script>
     <style>
-      body { background: #F3F6FA } [data-thema="dunkel"] body { background: #0B1018 }
+      html { background: var(--bg, #E3F3FA) } html[data-thema="dunkel"] { background: var(--bg, #000F15) }
       noscript, .start-fehler { display: block; font: 18px/1.6 'Segoe UI', sans-serif; max-width: 34rem; margin: 15vh auto; padding: 0 1rem; text-align: center }
     </style>
-    <script type="module" crossorigin src="/assets/index-8D8FtgA9.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-CVk_uksd.css">
+    <script type="module" crossorigin src="/assets/index-CMAj8k70.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-BvkPyCBy.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-CM_iz9Bo.css">
   </head>
   <body>
     <div id="root"></div>

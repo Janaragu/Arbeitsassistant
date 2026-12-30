@@ -5,6 +5,8 @@ import { herunterladen, post } from '../api'
 import { Feld, Hinweis, Karte, Knopf, Kopf, Laedt, Reiter, Schalter, Schritte, useAktion, useBleibt } from '../ui'
 import { n } from '../texte'
 import { useThema } from '../anzeige'
+import { Becken } from '../fluss'
+import { PdfKnopf } from '../pdf'
 
 const VORSCHAU = 100
 
@@ -80,10 +82,11 @@ export default function TabelleExcel() {
       {!t ? (
         <div className="stapel">
           <div className="einfuegen gross" tabIndex={0} role="group" aria-label="Tabelle mit Strg und V einfügen">
+            <Becken pegel={laeuft ? 0.6 : 0.14} unruhig={laeuft} />
             <span className="ic" aria-hidden="true">{laeuft ? <span className="dreher" /> : <ClipboardPaste size={30} />}</span>
             <div>
-              <div className="haupt-text">Tabelle einfügen mit <kbd>Strg</kbd> + <kbd>V</kbd></div>
-              <p className="leise" style={{ margin: '.6rem auto 0', maxWidth: '34rem' }}>Vorher in der Mail die ganze Tabelle markieren (mit den Überschriften) und <kbd>Strg</kbd> + <kbd>C</kbd> drücken.</p>
+              <div className="haupt-text">Tabelle einfügen mit <span className="tasten"><kbd>Strg</kbd> + <kbd>V</kbd></span></div>
+              <p className="leise" style={{ margin: '.6rem auto 0', maxWidth: '34rem' }}>Vorher in der Mail die ganze Tabelle markieren (mit den Überschriften) und <span className="tasten"><kbd>Strg</kbd> + <kbd>C</kbd></span> drücken.</p>
             </div>
             <Knopf art="leise" laeuft={laeuft} onClick={() => lesen({ html: '', text: BEISPIEL })}>Mit Beispiel ausprobieren</Knopf>
           </div>
@@ -99,11 +102,12 @@ export default function TabelleExcel() {
           <Karte className="ergebnis" style={{ alignItems: 'flex-end' }}>
             <div className="ergebnis-text">
               <span className={`ergebnis-icon ${pruefung?.length ? 'gelb' : ''}`} aria-hidden="true">{pruefung?.length ? <AlertTriangle size={28} /> : <Check size={30} strokeWidth={3} />}</span>
-              <div><h2>{n(t.zeilen.length, 'Zeile', 'Zeilen')}, {n(t.spalten.length, 'Spalte', 'Spalten')} erkannt</h2>
+              <div><h2>{n(t.zeilen.length, 'Zeile', 'Zeilen')}, {n(t.spalten.length, 'Spalte', 'Spalten')}</h2>
                 <p>{tabellen.length > 1 ? `${tabellen.length} Tabellen – jede kommt auf ein eigenes Blatt.` : pruefung?.length ? 'Bitte kurz prüfen, dann herunterladen.' : 'Sieht gut aus.'}</p></div>
             </div>
             <div className="zeile" style={{ alignItems: 'flex-end' }}>
-              <div style={{ width: '15rem' }}><Feld titel="Name der Datei"><input className="feld" value={name} onChange={(e) => setName(e.target.value)} /></Feld></div>
+              <div style={{ width: '12rem' }}><Feld titel="Name der Datei"><input className="feld" value={name} onChange={(e) => setName(e.target.value)} /></Feld></div>
+              <PdfKnopf disabled={!name.trim()} holen={() => post('/einfuegen/pdf', { dateiname: name, tabellen })}>PDF</PdfKnopf>
               <Knopf art="haupt" icon={Download} laeuft={ladeExcel} disabled={!name.trim()} onClick={laden}>Excel herunterladen</Knopf>
             </div>
           </Karte>

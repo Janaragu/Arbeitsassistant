@@ -105,11 +105,11 @@ def zahl2(x):
 
 
 def kurz(x):
-    """800000 -> 800K, 1250000 -> 1.25M"""
-    if x >= 1_000_000:
-        return zahl2(x / 1_000_000) + "M"
-    if x >= 1_000:
-        return zahl2(x / 1_000) + "K"
+    """800000 -> 800K, 1250000 -> 1.25M; ginge dabei etwas verloren, die ganze Zahl: 1234500 -> 1’234’500"""
+    for teiler, zeichen in ((1_000_000, "M"), (1_000, "K")):
+        if x >= teiler:
+            s = zahl2(x / teiler)
+            return s + zeichen if abs(float(s) * teiler - x) < 0.5 else tsd(x)
     return zahl2(x)
 
 
@@ -120,7 +120,7 @@ def prozent(v):
     d = float(v)
     if abs(d) <= 1:
         d *= 100
-    return zahl2(d) + "%"
+    return (f"{d:.4f}".rstrip("0").rstrip(".") or "0") + "%"
 
 
 def datum_text(v):
@@ -592,7 +592,11 @@ class Generator:
     def einkaufsvolumen(self):
         e, sld, J = self.e, self.s[3], self.J
         v = [z[0] for z in e.bereich("EV_Werte")]
-        v = [float(x) if ist_zahl(x) else None for x in v]
+        v = [float(x) if ist_zahl(x) else None for x in v] + [None] * (5 - len(v))
+        if not any(x is not None for x in v):                     # sonst blieben die Zahlen aus dem Muster stehen
+            self.hinweise.append("Einkaufsvolumen: keine Zahlen erfasst, die Folie fehlt darum.")
+            self.loeschen.append(sld)
+            return
 
         t = "In CHF"
         if v[3] is not None and v[1]:
@@ -661,8 +665,12 @@ class Generator:
         aktiv = []
         for k in (1, 2, 3):
             p = f"HL{k}_"
-            if e.txt(p + "Aktiv").lower() == "ja" and (e.txt(p + "Titel") or e.tabelle(p + "Tabelle")):
+            if e.txt(p + "Aktiv").lower() != "ja":
+                continue
+            if any(z[1] is not None or z[2] is not None for z in e.tabelle(p + "Tabelle")):
                 aktiv.append(k)
+            elif e.txt(p + "Titel"):                              # ohne eigene Zahlen stünden dort die aus dem Muster
+                self.hinweise.append(f"Highlight «{e.txt(p + 'Titel')}»: noch keine Zahlen erfasst, die Folie fehlt darum.")
         if not aktiv:
             self.loeschen += [s_zt, s_hl1, s_hl2]
             return
@@ -691,12 +699,10 @@ class Generator:
             shp = self.diagramm(sld)
             if zeilen and shp is not None:
                 self._tabellen_diagramm(sld, shp, zeilen)
-            elif not zeilen:
-                self.hinweise.append(f"Highlight {k}: keine Zeilen erfasst – Diagramm zeigt Musterwerte")
 
     def datenanbindungen(self):
         e, sld = self.e, self.s[8]
-        if not e.aktiv("DA_Aktiv"):
+        if not e.aktiv("DA_Aktiv") or not any(e.txt(f"DA_T{k}_{f}") for k in (1, 2) for f in ("Titel", "Text")):
             self.loeschen.append(sld)
             return
         self.setze_text(sld, "Textplatzhalter 5", e.txt("DA_Untertitel"))
@@ -775,6 +781,11 @@ class Generator:
     def rahmenbedingungen(self):
         e, J = self.e, self.J
         s_zt, sld = self.s[15], self.s[16]
+        if not (e.liste("RB_Konditionen") or any(text(e.wert(f)) for f in ("RB_BonusAJ_Grund", "RB_BonusFJ_Grund", "RB_Ziel"))
+                or any(text(v) for f in ("RB_BonusAJ_Staffel", "RB_BonusFJ_Staffel", "RB_Marketing") for z in e.bereich(f) for v in z[1:])):
+            self.hinweise.append("Rahmenbedingungen: noch nichts erfasst, die Folie fehlt darum.")
+            self.loeschen += [s_zt, sld]
+            return
         self.setze_text(s_zt, "Textplatzhalter 3", str(J + 1))
         self.setze_text(sld, "Textplatzhalter 16", str(J + 1))
         self.setze_text(sld, "Textplatzhalter 7", f"Bonus {J}")

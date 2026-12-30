@@ -5,6 +5,7 @@ import { ArrowRight, Bot, Download, Inbox, Maximize2, Minimize2, RotateCcw, Save
 import { get, herunterladen, post } from './api'
 import { aufteilen } from './seiten/TabelleExcel'
 import { Knopf, Laedt, Md, Pillen, useAktion } from './ui'
+import { PdfKnopf } from './pdf'
 import { istTabelle, n } from './texte'
 
 // Eingefügte Tabelle (aus Mail oder Excel kopiert) – Antwort mit Vorschau und Excel-Knopf
@@ -95,7 +96,7 @@ export default function Chat({ zu }) {
           <div className="stapel" style={{ gap: '.6rem', padding: '.9rem 0' }}>
             <p className="leise" style={{ margin: 0 }}>Frag mich etwas oder gib mir einen Auftrag:</p>
             {VORSCHLAEGE.map((v) => <button key={v} type="button" className="chat-vorschlag" onClick={() => fragen(v)}>{v}<ArrowRight size={18} aria-hidden="true" /></button>)}
-            <p className="sehr-leise" style={{ margin: '.3rem 0 0' }}>Tipp: Eine kopierte Tabelle mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen, dann mache ich eine Excel daraus.</p>
+            <p className="sehr-leise" style={{ margin: '.3rem 0 0' }}>Tipp: Eine kopierte Tabelle mit <span className="tasten"><kbd>Strg</kbd> + <kbd>V</kbd></span> einfügen, dann mache ich eine Excel daraus.</p>
           </div>
         )}
         <div aria-live="polite">
@@ -105,6 +106,7 @@ export default function Chat({ zu }) {
               <div className="waechst">
                 <Md text={x.text} />
                 {x.info && <div className="sehr-leise" style={{ marginTop: '.3rem' }}>{x.info}</div>}
+                {x.rolle === 'ki' && x.text.length > 350 && <PdfKnopf className="klein" art="leise" holen={() => post('/pdf/text', { text: x.text, titel: 'Antwort des Assistenten' })} />}
                 {x.tabelle && <TabellenAntwort erg={x.tabelle} los={los} />}
                 {x.seite && <Knopf className="klein" art="haupt" icon={ArrowRight} style={{ marginTop: '.6rem' }} onClick={() => navigate(x.seite.pfad)}>{x.seite.name} öffnen</Knopf>}
                 {x.entwurf?.quelle === 'outlook' && <Knopf className="klein" icon={Save} style={{ marginTop: '.6rem' }} onClick={() => los(() => post('/chat/entwurf', x.entwurf), 'Entwurf in Outlook gespeichert (nicht gesendet)')}>Als Entwurf in Outlook speichern</Knopf>}

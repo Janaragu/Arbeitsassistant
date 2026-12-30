@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { ALargeSmall, Bot, FileText, Lightbulb, Megaphone, Plus, Search } from 'lucide-react'
 import { get } from './api'
 import { useThema } from './anzeige'
+import { Tropfen } from './fluss'
 import { AufgabeTitel, kachelIcon } from './teile'
 import { fristSatz, mailTitelText } from './texte'
 import { EINSTELLUNGEN, SEITEN } from './menue'
@@ -27,8 +28,11 @@ export default function Suche({ zu, anzeige }) {
     get('/aufgaben').then((d) => setAufgaben(d.aufgaben)).catch(() => {})
     get('/wissen').then((d) => setDokumente(d.dokumente)).catch(() => {})
     document.documentElement.classList.add('fenster-offen')
-    return () => { document.documentElement.classList.remove('fenster-offen'); vorher?.focus?.({ preventScroll: true }) }
-  }, [])
+    // Esc schliesst auch, wenn der Zeiger gerade woanders steht als im Eingabefeld
+    const esc = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); zu() } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && document.activeElement !== eingabe.current) eingabe.current?.focus() }
+    window.addEventListener('keydown', esc)
+    return () => { window.removeEventListener('keydown', esc); document.documentElement.classList.remove('fenster-offen'); vorher?.focus?.({ preventScroll: true }) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const q = klein(text).trim()
   const gruppen = useMemo(() => {
@@ -37,7 +41,7 @@ export default function Suche({ zu, anzeige }) {
     const aktionen = [
       { key: 'neu', titel: 'Neue Aufgabe', unter: 'Selbst etwas notieren', icon: Plus, farbe: farbe('aufgaben'), worte: 'todo notieren erinnern', los: () => navigate('/aufgaben?neu=1') },
       { key: 'mpt', titel: 'MPT einlesen', unter: 'Screenshot oder kopierte Zeilen', icon: Megaphone, farbe: farbe('trends'), worte: 'marketing screenshot', los: () => navigate('/aufgaben?mpt=1') },
-      { key: 'schrift', titel: 'Schriftgrösse und Kontrast', unter: 'Anzeige anpassen', icon: ALargeSmall, farbe: farbe('einstellungen'), worte: 'gross klein lesen brille', los: anzeige },
+      { key: 'schrift', titel: 'Aussehen anpassen', unter: 'Farbe, Schrift, Hintergrund, Kontrast', icon: ALargeSmall, farbe: farbe('einstellungen'), worte: 'gross klein lesen brille schriftgrösse design thema', los: anzeige },
       { key: 'licht', titel: thema === 'hell' ? 'Auf Dunkel wechseln' : 'Auf Hell wechseln', icon: Lightbulb, farbe: farbe('vergleich'), worte: 'dunkel hell licht design', los: () => setzen({ thema: thema === 'hell' ? 'dunkel' : 'hell' }) },
     ].filter((x) => !q || passt(q, x.titel, x.worte, x.unter))
     if (!q) return [['Aktionen', aktionen], ['Seiten', seiten]]
@@ -74,6 +78,7 @@ export default function Suche({ zu, anzeige }) {
             role="combobox" aria-expanded="true" aria-controls="suche-liste" aria-activedescendant={flach[an] ? `s-${flach[an].key}` : undefined} />
         </div>
         <div className="suche-liste" id="suche-liste" role="listbox" ref={liste}>
+          <Tropfen />
           {gruppen.map(([name, l]) => (
             <div key={name} role="group" aria-label={name}>
               <h3>{name}</h3>

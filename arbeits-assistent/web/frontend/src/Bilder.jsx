@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ImagePlus, Trash2, X } from 'lucide-react'
 import { del, get, hochladen } from './api'
+import { Becken } from './fluss'
 import { Knopf, Laedt, useAktion, useFrage, useMeldung } from './ui'
 
 const TYPEN = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -36,9 +37,10 @@ export function Einfuegen({ onBilder, text = 'Screenshot einfügen', gross }) {
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); eingabe.current?.click() } }}
       onDragOver={(e) => { e.preventDefault(); setDrueber(true) }} onDragLeave={() => setDrueber(false)}
       onDrop={(e) => { e.preventDefault(); setDrueber(false); nehmen(e.dataTransfer.files) }}>
+      {gross && <Becken pegel={drueber ? 0.55 : 0.14} />}
       <span className="ic" aria-hidden="true"><ImagePlus size={gross ? 30 : 22} /></span>
       <div>
-        <div className="fett haupt-text">{text}: <kbd>Strg</kbd> + <kbd>V</kbd></div>
+        <div className="fett haupt-text">{text}: <span className="tasten"><kbd>Strg</kbd> + <kbd>V</kbd></span></div>
         <div className="sehr-leise">oder klicken und ein Bild auswählen. <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> macht einen Screenshot.</div>
       </div>
       <input ref={eingabe} type="file" accept={TYPEN.join(',')} multiple hidden onClick={(e) => e.stopPropagation()}

@@ -1,14 +1,15 @@
 // Gemeinsame Bausteine der Oberfläche – gross genug, mit der Tastatur bedienbar, überall gleich
 import {
-  Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useMemo, useRef,
+  Children, Suspense, cloneElement, createContext, isValidElement, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef,
   useState, useSyncExternalStore,
 } from 'react'
 import { createPortal } from 'react-dom'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { Becken, Tropfen, platsch, useNachruecken } from './fluss'
+import { preisText, zahlText } from './texte'
+import { welle } from './wasser'
 import {
   AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronsUpDown, CircleAlert, CircleHelp, FileText,
-  Info, Maximize2, RotateCw, Search, Undo2, Upload, X,
+  GripVertical, Info, Maximize2, RotateCw, Search, Undo2, Upload, X,
 } from 'lucide-react'
 import HILFE from './hilfe'
 
@@ -102,16 +103,20 @@ export function useAktion() {
   return [laufend > 0, los]
 }
 
-// Daten laden (mit neu laden); nach einem Verbindungsunterbruch automatisch nochmals
-export function useDaten(laden, abh = []) {
-  const [daten, setDaten] = useState(null)
+// Daten laden (mit neu laden); nach einem Verbindungsunterbruch automatisch nochmals.
+// Mit einem Namen bleibt der letzte Stand gemerkt: Beim nächsten Besuch ist die Seite sofort da und frischt sich dahinter auf.
+const zuletztGeladen = new Map()
+window.addEventListener('person-gewechselt', () => zuletztGeladen.clear())
+export function useDaten(laden, abh = [], name = null) {
+  const merker = name && `${name}|${abh.join('|')}`
+  const [daten, setDaten] = useState(() => (merker && zuletztGeladen.get(merker)) || null)
   const [fehler, setFehler] = useState(null)
   const nr = useRef(0)
   const neu = useCallback(async () => {
     const meine = ++nr.current
     try {
       const d = await laden()
-      if (meine === nr.current) { setDaten(d); setFehler(null) }
+      if (meine === nr.current) { setDaten((alt) => (JSON.stringify(alt) === JSON.stringify(d) ? alt : d)); setFehler(null); if (merker) zuletztGeladen.set(merker, d) }      // nichts Neues: nichts neu zeichnen
       return d
     } catch (e) {
       if (meine === nr.current) setFehler(e.message)
@@ -121,8 +126,8 @@ export function useDaten(laden, abh = []) {
   }, abh)
   useEffect(() => { neu() }, [neu])
   useEffect(() => {
-    window.addEventListener('verbindung-da', neu)
-    return () => window.removeEventListener('verbindung-da', neu)
+    window.addEventListener('verbindung-da', neu); window.addEventListener('person-gewechselt', neu)
+    return () => { window.removeEventListener('verbindung-da', neu); window.removeEventListener('person-gewechselt', neu) }
   }, [neu])
   return [daten, neu, fehler, setDaten]
 }
@@ -311,6 +316,7 @@ export function Haken({ an, onChange, children, disabled, ...rest }) {
 export function Segmente({ optionen, wert, onChange, name }) {
   return (
     <div className="segmente" role="group" aria-label={name}>
+      <Tropfen />
       {optionen.map((o) => {
         const [k, t] = Array.isArray(o) ? o : [o, o]
         return <button key={k} type="button" className={k === wert ? 'an' : ''} aria-pressed={k === wert} onClick={() => onChange(k)}>{t}</button>
@@ -398,19 +404,16 @@ export function Klapp({ titel, icon: Icon, offen: anfangOffen = false, children,
 // Reiter: [Schlüssel, Name, Icon, Zahl]; mit Pfeiltasten wechselbar
 export function Reiter({ reiter, aktiv, onChange, name }) {
   const ref = useRef(null)
-  useEffect(() => {                                    // im schmalen Fenster: gewählter Reiter immer sichtbar
-    const r = ref.current, b = r?.querySelector('.an')
-    if (b) r.scrollLeft = Math.max(0, b.offsetLeft - r.offsetLeft - (r.clientWidth - b.offsetWidth) / 2)
-  }, [aktiv])
   const taste = (e) => {
     const s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
     if (!s) return
     const i = reiter.findIndex(([k]) => k === aktiv)
     const neu = (i + s + reiter.length) % reiter.length
-    e.preventDefault(); onChange(reiter[neu][0]); ref.current?.children[neu]?.focus()
+    e.preventDefault(); onChange(reiter[neu][0]); ref.current?.querySelectorAll('[role=tab]')[neu]?.focus()
   }
   return (
     <div className="reiter" role="tablist" aria-label={name} ref={ref} onKeyDown={taste}>
+      <Tropfen />
       {reiter.map(([k, t, Icon, zahl]) => (
         <button key={k} type="button" role="tab" aria-selected={k === aktiv} tabIndex={k === aktiv ? 0 : -1} className={k === aktiv ? 'an' : ''} onClick={() => onChange(k)}>
           {Icon && <Icon size={18} aria-hidden="true" />}{t}{zahl !== undefined && <span className="zahl">{zahl}</span>}
@@ -433,6 +436,47 @@ export function Schritte({ aktiv, erledigt, namen = ['Datei wählen', 'Prüfen',
         )
       })}
     </ol>
+  )
+}
+
+// ---------------------------------------------------------------------------
+//  Reihenfolge ändern: ziehen mit der Maus oder mit den Pfeil-Knöpfen (Tastatur)
+// ---------------------------------------------------------------------------
+export const verschoben = (liste, von, nach) => { const l = [...liste]; const [x] = l.splice(von, 1); l.splice(nach, 0, x); return l }
+export function useZiehen(verschieben) {
+  const [von, setVon] = useState(null)
+  const [ueber, setUeber] = useState(null)
+  const fertig = () => { setVon(null); setUeber(null) }
+  return (i) => ({
+    draggable: true,
+    onDragStart: (e) => { if (e.target.closest('input, textarea, select')) { e.preventDefault(); return } e.stopPropagation(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ''); setVon(i) },
+    onDragOver: (e) => { if (von !== null) { e.preventDefault(); if (ueber !== i) setUeber(i) } },
+    onDrop: (e) => { if (von !== null) { e.preventDefault(); e.stopPropagation(); if (von !== i) verschieben(von, i); fertig() } },
+    onDragEnd: fertig,
+    zustand: von === i ? 'gezogen' : von !== null && ueber === i && von !== i ? 'ziel-davor' : '',
+  })
+}
+// Liste zum Ordnen mit Ein/Aus: eintraege [{ key, name, unter, icon, an }]
+export function Ordnen({ eintraege, onOrdnen, onAn, name }) {
+  const ref = useRef(null)
+  const ziehen = useZiehen(onOrdnen)
+  useNachruecken(ref)
+  return (
+    <ul className="ordnen" aria-label={name} ref={ref}>
+      {eintraege.map((e, i) => {
+        const { zustand, ...z } = ziehen(i)
+        return (
+          <li key={e.key} data-k={e.key} className={klassen(zustand, !e.an && 'aus')} {...z}>
+            <GripVertical className="griff" size={19} aria-hidden="true" />
+            {e.icon && <e.icon size={20} style={{ color: e.farbe, flex: 'none' }} aria-hidden="true" />}
+            <span className="name">{e.name}{e.unter && <small>{e.unter}</small>}</span>
+            <Knopf className="klein" art="leise" icon={ArrowUp} title={`${e.name} nach oben`} disabled={!i} onClick={() => onOrdnen(i, i - 1)} />
+            <Knopf className="klein" art="leise" icon={ArrowDown} title={`${e.name} nach unten`} disabled={i === eintraege.length - 1} onClick={() => onOrdnen(i, i + 1)} />
+            {onAn && <label className="schalter" title={e.an ? 'Wird angezeigt' : 'Ausgeblendet'}><input type="checkbox" role="switch" aria-label={`${e.name} anzeigen`} checked={e.an} disabled={e.fest} onChange={(x) => onAn(i, x.target.checked)} /><span className="bahn" aria-hidden="true" /></label>}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -515,8 +559,9 @@ export function useSeitenAblage() {
     const ueber = (e) => {
       if (!mitDatei(e)) return
       e.preventDefault()
-      document.documentElement.classList.add('datei-schwebt')
-      clearTimeout(uhr); uhr = setTimeout(() => document.documentElement.classList.remove('datei-schwebt'), 250)
+      const k = document.documentElement.classList
+      if (!k.contains('datei-schwebt')) { k.add('datei-schwebt'); window.dispatchEvent(new Event('datei-schwebt')) }
+      clearTimeout(uhr); uhr = setTimeout(() => { k.remove('datei-schwebt'); window.dispatchEvent(new Event('datei-schwebt')) }, 250)
     }
     const fallen = (e) => {
       if (!mitDatei(e)) return
@@ -544,8 +589,17 @@ export function DateiZeile({ name, info, icon: Icon = FileText, entfernen, entfe
 
 export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gross, kompakt, dateien = [], entfernen, beispiel, laeuft }) {
   const [drueber, setDrueber] = useState(false)
-  const eingabe = useRef(null)
+  const [schwebt, setSchwebt] = useState(false)          // eine Datei wird irgendwo über die Seite gezogen
+  const [dran, setDran] = useState(false)                // der Zeiger ist über der Fläche
+  const eingabe = useRef(null), flaeche = useRef(null)
   const melden = useMeldung()
+  useEffect(() => {
+    const f = () => setSchwebt(document.documentElement.classList.contains('datei-schwebt'))
+    window.addEventListener('datei-schwebt', f)
+    return () => window.removeEventListener('datei-schwebt', f)
+  }, [])
+  // Das Wasser steigt der Datei entgegen; beim Fallenlassen spritzt es, beim Lesen wogt es
+  const ruhe = kompakt ? 0.1 : 0.15, pegel = laeuft ? 0.62 : drueber ? 0.58 : schwebt ? 0.4 : dran ? ruhe + 0.06 : ruhe
   const passend = (f) => !typen.length || typen.some((t) => f.name.toLowerCase().endsWith(`.${t}`))
   const nehmen = (liste) => {
     const alle = [...liste]
@@ -560,10 +614,11 @@ export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gr
   useEffect(() => { ablagen.add(aktuell); return () => { ablagen.delete(aktuell) } }, [])
   return (
     <div>
-      <div className={klassen('ablage', gross && 'gross', kompakt && 'kompakt', drueber && 'drueber')}
+      <div className={klassen('ablage', gross && 'gross', kompakt && 'kompakt', drueber && 'drueber')} ref={flaeche} onPointerEnter={() => setDran(true)} onPointerLeave={() => setDran(false)}
         onDragOver={(e) => { e.preventDefault(); setDrueber(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrueber(false) }}
-        onDrop={(e) => { e.preventDefault(); setDrueber(false); nehmen(e.dataTransfer.files) }}
+        onDrop={(e) => { e.preventDefault(); setDrueber(false); platsch(flaeche.current, e.clientX); welle(e.clientX, e.clientY, 2); nehmen(e.dataTransfer.files) }}
         onClick={(e) => { if (!e.target.closest('button, input')) eingabe.current?.click() }}>
+        <Becken pegel={pegel} unruhig={!!laeuft} />
         <span className="ablage-icon" aria-hidden="true">{laeuft ? <span className="dreher" /> : <Upload size={gross ? 32 : 24} />}</span>
         <div className="ablage-text">{text || (mehrere ? 'Dateien hierher ziehen' : 'Datei hierher ziehen')}</div>
         <div className="ablage-knoepfe">
@@ -587,8 +642,9 @@ export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gr
 }
 
 // ---------------------------------------------------------------------------
-//  Markdown (Antworten der KI, Chat)
+//  Markdown (Antworten der KI, Chat) – das Paket dafür kommt erst, wenn es gebraucht wird
 // ---------------------------------------------------------------------------
+const Markdown = lazy(() => import('./Markdown'))
 function vorbereiten(text) {
   return (text || '')
     .replace(/:material\/[a-z_]+:/g, '')
@@ -601,11 +657,7 @@ export function Md({ text, className = '' }) {
   const t = useMemo(() => vorbereiten(text), [text])
   return (
     <div className={`md ${className}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
-        a: ({ href, children }) => (href === '#grau' ? <span className="grau">{children}</span>
-          : <a href={href} target="_blank" rel="noreferrer">{children}</a>),
-        table: ({ children }) => <div className="md-tabelle"><table>{children}</table></div>,
-      }}>{t}</ReactMarkdown>
+      <Suspense fallback={<p style={{ whiteSpace: 'pre-line' }}>{t.replace(/\*\*/g, '')}</p>}><Markdown text={t} /></Suspense>
     </div>
   )
 }
@@ -617,8 +669,7 @@ export function zahlFormat(wert, art) {
   if (wert === null || wert === undefined || wert === '') return ''
   if (typeof wert !== 'number') return String(wert)
   if (art === 'prozent') return `${(wert * 100).toFixed(1)} %`
-  if (art === 'preis') return wert.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-  return wert.toLocaleString('de-CH', { maximumFractionDigits: 4 })
+  return art === 'preis' ? preisText(wert) : zahlText(wert)
 }
 
 export function Tabelle({ daten, spalten, formate = {}, zeileKlasse, zellen = {}, suchen = true, seite = 150, hoehe, rechts, name = 'Tabelle', leer = 'Keine Einträge.' }) {

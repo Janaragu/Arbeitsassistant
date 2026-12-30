@@ -1,6 +1,6 @@
 // «Was steht an»: alle offenen Aufgaben (Mails, MPT, eigene) in einer Liste nach Dringlichkeit.
 // Oben nach Zeit, links nach PM, Bereich und Quelle filtern; abhaken mit «Rückgängig»; Erledigtes nachschauen.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArchiveRestore, Download, Flag, ImagePlus, ListChecks, Mail, Megaphone, Pencil, Plus, Printer, Settings, X,
@@ -14,10 +14,13 @@ import { AbhakKreis, AufgabeFenster, NeueAufgabe, geaendertMelden } from '../Auf
 import { AufgabeTitel, Erinnerung, Frist, MptAngaben, OHNE_PM, PmName, PmZeichen, istMail, kachelIcon, kachelName, mptVon } from '../teile'
 import { absenderName, inTagen, kurzDatum, n, tageBis, zeitText } from '../texte'
 import { useThema } from '../anzeige'
+import { useNachruecken } from '../fluss'
+import { PdfKnopf } from '../pdf'
+import { useProfil } from '../profil'
 import MptEinlesen from '../Mpt'
 import PmFormular from '../PmFormular'
 
-const ALLE = '__alle__'
+const ALLE = '__alle__', MEINE = '__meine__'
 const QUELLE_ICON = { mail: Mail, mpt: Megaphone, manuell: Pencil }
 const GRUPPE_ART = { 'Überfällig': 'rot', Heute: 'rot', Morgen: 'gelb', 'Diese Woche': 'gelb' }
 
@@ -38,7 +41,7 @@ function Zeile({ a, d, neu, oeffnen }) {
     neu()
   }
   return (
-    <li className={`a-zeile ${weg ? 'weg' : ''}`}>
+    <li className={`a-zeile ${weg ? 'weg' : ''}`} data-k={a.id}>
       <AbhakKreis a={a} fertig={neu} setWeg={setWeg} />
       <div className="a-inhalt-block">
         <button type="button" className="a-inhalt" onClick={() => oeffnen(a)} title="Öffnen und bearbeiten">
@@ -90,17 +93,20 @@ const ZEITEN = {
 const ZEIT_NAME = { ueberfaellig: 'Überfällig', heute: 'Heute', bald: 'Nächste 7 Tage' }
 
 function Offene({ d, neu, oeffnen, suche, setSuche }) {
-  const [pmWahl, setPm] = useMerken('aufgaben_filter_pm', ALLE)
+  const eigene = useProfil().einstellungen.arbeit.pms.filter((x) => d.pms.includes(x))      // im Profil gewählt: dann zuerst nur diese
+  const [pmWahl, setPm] = useMerken('aufgaben_filter_pm', eigene.length ? MEINE : ALLE)
+  const huelle = useRef(null)
+  useNachruecken(huelle)
   const [bereichWahl, setBereich] = useMerken('aufgaben_filter_bereich', ALLE)
   const [quelleWahl, setQuelle] = useMerken('aufgaben_filter_quelle', ALLE)
   const [zeit, setZeit] = useState(ALLE)
   const alle = d.aufgaben
   const bereiche = d.kacheln.filter((k) => alle.some((a) => a.kachel === k))
   // Gemerkte Filter, die es nicht mehr gibt (PM entfernt, Bereich leer): so tun, als wäre «Alle» gewählt
-  const pm = pmWahl === OHNE_PM ? (alle.some((a) => !a.pm) ? OHNE_PM : ALLE) : d.pms.includes(pmWahl) ? pmWahl : ALLE
+  const pm = pmWahl === OHNE_PM ? (alle.some((a) => !a.pm) ? OHNE_PM : ALLE) : pmWahl === MEINE ? (eigene.length ? MEINE : ALLE) : d.pms.includes(pmWahl) ? pmWahl : ALLE
   const bereich = bereiche.includes(bereichWahl) ? bereichWahl : ALLE
   const quelle = d.quellen[quelleWahl] ? quelleWahl : ALLE
-  const pPm = (a, k = pm) => k === ALLE || (k === OHNE_PM ? !a.pm : a.pm === k)
+  const pPm = (a, k = pm) => k === ALLE || (k === OHNE_PM ? !a.pm : k === MEINE ? !a.pm || eigene.includes(a.pm) : a.pm === k)
   const pBereich = (a, k = bereich) => k === ALLE || a.kachel === k
   const pQuelle = (a, k = quelle) => k === ALLE || a.quelle === k
   const q = suche.trim().toLowerCase()
@@ -111,7 +117,7 @@ function Offene({ d, neu, oeffnen, suche, setSuche }) {
   const sichtbar = ohneZeit.filter(ZEITEN[zeit])
   // Zahlen je Filter: zusammen mit den anderen Filtern, damit man sieht, was übrig bleibt
   const rest = (a) => ZEITEN[zeit](a) && pSuche(a)
-  const pmOpt = [[ALLE, 'Alle PMs', zaehlen((a) => rest(a) && pBereich(a) && pQuelle(a))],
+  const pmOpt = [...(eigene.length ? [[MEINE, 'Deine PMs', zaehlen((a) => rest(a) && pPm(a, MEINE) && pBereich(a) && pQuelle(a))]] : []), [ALLE, 'Alle PMs', zaehlen((a) => rest(a) && pBereich(a) && pQuelle(a))],
     ...d.pms.map((p) => [p, p, zaehlen((a) => rest(a) && pPm(a, p) && pBereich(a) && pQuelle(a)), <PmZeichen key="z" name={p} farbe={d.pm_farben[p]} />]),
     ...(alle.some((a) => !a.pm) ? [[OHNE_PM, OHNE_PM, zaehlen((a) => rest(a) && pPm(a, OHNE_PM) && pBereich(a) && pQuelle(a)), <PmZeichen key="z" />]] : [])]
   const bOpt = [[ALLE, 'Alle Bereiche', zaehlen((a) => rest(a) && pPm(a) && pQuelle(a))], ...bereiche.map((k) => {
@@ -122,7 +128,7 @@ function Offene({ d, neu, oeffnen, suche, setSuche }) {
     const I = QUELLE_ICON[k] || Mail
     return [k, name, zaehlen((a) => rest(a) && pPm(a) && pBereich(a) && pQuelle(a, k)), <I key="i" size={17} aria-hidden="true" />]
   })]
-  const gewaehlt = [zeit !== ALLE && [ZEIT_NAME[zeit], () => setZeit(ALLE)], pm !== ALLE && [pm, () => setPm(ALLE)], bereich !== ALLE && [kachelName(bereich), () => setBereich(ALLE)],
+  const gewaehlt = [zeit !== ALLE && [ZEIT_NAME[zeit], () => setZeit(ALLE)], pm !== ALLE && pm !== MEINE && [pm, () => setPm(eigene.length ? MEINE : ALLE)], bereich !== ALLE && [kachelName(bereich), () => setBereich(ALLE)],
     quelle !== ALLE && [d.quellen[quelle], () => setQuelle(ALLE)], q && [`«${suche.trim()}»`, () => setSuche('')]].filter(Boolean)
   const zurueck = () => { setPm(ALLE); setBereich(ALLE); setQuelle(ALLE); setZeit(ALLE); setSuche('') }
   const zahl = (k) => ohneZeit.filter(ZEITEN[k]).length
@@ -147,7 +153,7 @@ function Offene({ d, neu, oeffnen, suche, setSuche }) {
           <FilterGruppe titel="Bereich" optionen={bOpt} wert={bereich} setWert={setBereich} />
           <FilterGruppe titel="Woher" optionen={qOpt} wert={quelle} setWert={setQuelle} />
         </aside>
-        <div className="stapel">
+        <div className="stapel" ref={huelle}>
           <div className="filter-kompakt">
             {[['PM', pmOpt, pm, setPm], ['Bereich', bOpt, bereich, setBereich], ['Woher', qOpt, quelle, setQuelle]].map(([t, o, w, s]) => (
               <Feld key={t} titel={t}><Auswahl wert={w} optionen={o.map(([k, name, z]) => [k, `${name} (${z})`])} onChange={s} /></Feld>
@@ -207,12 +213,13 @@ function Erledigte({ d, neu, suche }) {
 
 export default function Aufgaben() {
   const { farbe } = useThema()
-  const [roh, neu, fehler] = useDaten(() => get('/aufgaben'))
+  const [roh, neu, fehler] = useDaten(() => get('/aufgaben'), [], 'aufgaben')
   const [ansicht, setAnsicht] = useState('offen')
   const [suche, setSuche] = useState('')
   const [neuOffen, setNeuOffen] = useState(false)                // true oder schon getippter Text (aus der Suche)
   const [mptOffen, setMptOffen] = useState(false)
   const [offen, setOffen] = useState(null)                       // { a, bilder }
+  const [pdfPm, setPdfPm] = useState('')
   const [params, setParams] = useSearchParams()
   const d = useMemo(() => roh && { ...roh, pms: roh.pms.map((p) => p.name) }, [roh])
 
@@ -253,7 +260,11 @@ export default function Aufgaben() {
       </div>
       {ansicht === 'offen' ? <Offene d={d} neu={neu} oeffnen={(a, bilder) => setOffen({ a, bilder })} suche={suche} setSuche={setSuche} /> : <Erledigte d={d} neu={neu} suche={suche} />}
       <div className="nicht-drucken" style={{ marginTop: '1.75rem' }}>
-        <Klapp titel="Drucken, exportieren, PMs verwalten" icon={Settings}>
+        <Klapp titel="Als PDF, drucken, exportieren" icon={Settings}>
+          <div className="zeile" style={{ marginBottom: '.8rem' }}>
+            <Auswahl style={{ width: 'auto' }} wert={pdfPm} leer="Alle Aufgaben" optionen={d.pms.map((p) => [p, `Briefing für ${p}`])} onChange={setPdfPm} aria-label="Für wen ist das PDF?" />
+            <PdfKnopf art="haupt" holen={() => post('/aufgaben/pdf', { pm: pdfPm || null, quellen: Object.keys(d.quellen) })} />
+          </div>
           <div className="zeile">
             <Knopf icon={Printer} onClick={() => window.print()}>Liste drucken</Knopf>
             <Knopf icon={Download} onClick={() => linkHerunterladen(`/aufgaben/export?format=xlsx&quellen=${quellen}`)}>Als Excel-Liste</Knopf>

@@ -82,7 +82,7 @@ export default function MptEinlesen({ zu, fertig }) {
           <div className="raster raster-2">
             <section className="kasten-karte">
               <h3 className="unter-titel">Am genauesten: Zeilen kopieren</h3>
-              <p style={{ margin: '0 0 .7rem' }}>Im MPT die Zeilen markieren, <kbd>Strg</kbd> + <kbd>C</kbd>, dann hier <kbd>Strg</kbd> + <kbd>V</kbd>.</p>
+              <p style={{ margin: '0 0 .7rem' }}>Im MPT die Zeilen markieren, <span className="tasten"><kbd>Strg</kbd> + <kbd>C</kbd></span>, dann hier <span className="tasten"><kbd>Strg</kbd> + <kbd>V</kbd></span>.</p>
               <textarea className="feld" rows={4} value={text} aria-label="Kopierte MPT-Zeilen" onChange={(e) => setText(e.target.value)} placeholder="Kopierte Zeilen hier einfügen …" />
             </section>
             <section className="kasten-karte">

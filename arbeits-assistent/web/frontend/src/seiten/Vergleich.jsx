@@ -9,8 +9,9 @@ import {
 } from '../ui'
 import Zuordnung from '../Zuordnung'
 import { LISTEN_TYPEN, LeereListe, artikelEroeffnen } from './Preisliste'
-import { geld, n, prozent } from '../texte'
+import { geld, n, preisText, prozent } from '../texte'
 import { useThema } from '../anzeige'
+import { PdfKnopf } from '../pdf'
 
 const LEER = { alt: null, neu: null }
 
@@ -27,7 +28,7 @@ function Liste({ titel, datei, info, stand, lesen, weg, beispiel }) {
   )
 }
 
-const differenz = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? '+' : '−'}{Math.abs(x).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</span>)
+const differenz = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? '+' : '−'}{preisText(Math.abs(x))}</span>)
 const differenzProzent = (x) => (typeof x !== 'number' ? x : <span className={x > 0 ? 'plus' : 'minus'}>{x > 0 ? <ArrowUpRight size={16} style={{ verticalAlign: '-.15em' }} aria-label="teurer" /> : <ArrowDownRight size={16} style={{ verticalAlign: '-.15em' }} aria-label="günstiger" />} {prozent(x).replace('-', '−')}</span>)
 
 function Extrem({ titel, x, w, art }) {
@@ -108,7 +109,8 @@ export default function Vergleich() {
                 <p>{k.aenderungen > 0 && <><b className="plus">{k.erhoehungen} teurer</b>, <b className="minus">{k.senkungen} günstiger</b>{k.durchschnitt != null && <>, im Schnitt <b className={k.durchschnitt > 0 ? 'plus' : 'minus'}>{prozent(k.durchschnitt)}</b></>} ({k.preisfeld}). </>}
                   {n(k.gefunden, 'Artikel steht', 'Artikel stehen')} in beiden Listen, {k.neu} neu, {k.weggefallen} weggefallen.</p>
               </div></div>
-              <Knopf art="haupt" className="gross" icon={Download} laeuft={laeuft} onClick={async () => { if (await los(() => herunterladen('/vergleich/excel', auswahl, 'Vergleich.xlsx'), 'Vergleich gespeichert – im Ordner «Downloads»')) setGeladen(true) }}>Excel herunterladen</Knopf>
+              <div className="zeile"><PdfKnopf className="gross" holen={() => post('/vergleich/pdf', auswahl)} />
+              <Knopf art="haupt" className="gross" icon={Download} laeuft={laeuft} onClick={async () => { if (await los(() => herunterladen('/vergleich/excel', auswahl, 'Vergleich.xlsx'), 'Vergleich gespeichert – im Ordner «Downloads»')) setGeladen(true) }}>Excel herunterladen</Knopf></div>
             </Karte>
             <Karte>
               <Reiter name="Unterschiede" aktiv={reiter} onChange={setReiter} reiter={[['preise', 'Preise', Tag, imFeld.length], ['neu', 'Neu', PlusCircle, k.neu], ['weg', 'Weggefallen', MinusCircle, k.weggefallen],

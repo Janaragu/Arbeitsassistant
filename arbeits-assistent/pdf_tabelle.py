@@ -20,6 +20,7 @@ import re
 import statistics
 from collections import Counter
 
+import pdfium
 from faul import Faul
 
 np, pdfplumber, extract_words = Faul("numpy"), Faul("pdfplumber"), Faul("pdfplumber.utils", "extract_words")
@@ -144,15 +145,11 @@ def _seite_lesen(seite):
 
 def _seite_erkennen(pdf_bytes, nr, ocr):
     """Eingescannte Seite: als Bild zeichnen und die Texterkennung lesen lassen."""
-    import pypdfium2
-    dok = pypdfium2.PdfDocument(pdf_bytes)
-    try:
+    with pdfium.dokument(pdf_bytes) as dok:
         s = dok[nr]
         breite, hoehe = s.get_size()
         massstab = min(300 / 72, 4000 / max(breite, hoehe))
         bild = s.render(scale=massstab).to_pil().convert("L")
-    finally:
-        dok.close()
     puffer = io.BytesIO()
     bild.save(puffer, "PNG")
     woerter = []

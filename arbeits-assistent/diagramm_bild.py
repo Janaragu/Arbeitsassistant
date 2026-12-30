@@ -8,7 +8,7 @@ Zahlenformate. Die Anordnung folgt PowerPoint so nah wie nötig; massgebend ist 
 import math
 
 import schrift as s
-from excel_lesen import zahl_text
+from excel_lesen import skala, zahl_text
 from zeichnung import auf, mischen
 
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -41,17 +41,6 @@ def _werte(el):
         if v is not None and v.text is not None and int(p.get("idx")) < n:
             aus[int(p.get("idx"))] = float(v.text) if zahl else v.text
     return aus
-
-
-def skala(tief, hoch, teile=5):
-    """Runde Achsenwerte: (von, bis, Schritt)"""
-    if hoch == tief:
-        hoch = tief + 1
-    tief, hoch = min(0, tief), max(0, hoch)
-    roh = (hoch - tief) / teile
-    basis = 10 ** math.floor(math.log10(roh))
-    schritt = next(m * basis for m in (1, 2, 2.5, 5, 10) if m * basis >= roh * 0.999)
-    return math.floor(tief / schritt + 1e-9) * schritt, math.ceil(hoch / schritt - 1e-9) * schritt, schritt
 
 
 class _Text:
@@ -105,14 +94,17 @@ def _strichfarbe(z, sp, ersatz):
 
 
 def _reihen(z, gruppe, versatz):
-    aus = []
+    aus, linie = [], gruppe.tag in (f"{C}lineChart", f"{C}line3DChart")
     for i, ser in enumerate(gruppe.findall(f"{C}ser")):
         nr = int(_val(ser, "idx", str(versatz + i)))
         sp = ser.find(f"{C}spPr")
         name = "".join(x or "" for x in _werte(ser.find(f"{C}tx"))) if ser.find(f"{C}tx") is not None else f"Reihe {nr + 1}"
         val = ser.find(f"{C}val")
         code = next((k.text for k in val.iter(f"{C}formatCode")), "General") if val is not None else "General"
-        aus.append({"name": name, "werte": _werte(val), "kat": _werte(ser.find(f"{C}cat")), "farbe": _farbe(z, sp, z.t.name(AKZENTE[nr % 6])), "sp": sp, "el": ser, "code": code,
+        farbe = _farbe(z, sp, z.t.name(AKZENTE[nr % 6]))
+        if linie:                                                 # bei Linien zählt die Strichfarbe
+            farbe = _strichfarbe(z, sp, farbe)[0] or farbe
+        aus.append({"name": name, "werte": _werte(val), "kat": _werte(ser.find(f"{C}cat")), "farbe": farbe, "linie": linie, "sp": sp, "el": ser, "code": code,
                     "punkte": {int(_val(p, "idx", "0")): _farbe(z, p.find(f"{C}spPr"), None) for p in ser.findall(f"{C}dPt")},
                     "raender": {int(_val(p, "idx", "0")): _strichfarbe(z, p.find(f"{C}spPr"), None) for p in ser.findall(f"{C}dPt")}})
     return aus
@@ -169,6 +161,13 @@ def zeichnen(z, part, r):
             eintraege = [(k, gruppen[0][2][0]["punkte"].get(i) or z.t.name(AKZENTE[i % 6])) for i, k in enumerate(kat)]
         else:
             eintraege = [(q["name"], q["farbe"] or _strichfarbe(z, q["sp"], "808080")[0]) for q in alle]
+        linie = not kreis and all(q["linie"] for q in alle)
+
+        def zeichen(lx, ly, f):                                   # Linie: kurzer Strich, sonst ein Kästchen
+            if linie:
+                blatt.linie(lx - 3, ly - kast * 0.45, lx + kast + 1, ly - kast * 0.45, f or "808080", 2.25)
+            else:
+                blatt.rechteck(lx, ly - kast, kast, kast, f or "808080", radius=1.5)
         pos = _val(leg, "legendPos", "r")
         kast = t.g * 0.75
         if pos in ("b", "t"):
@@ -183,7 +182,7 @@ def zeichnen(z, part, r):
             for reihe in zeilen:
                 lx = x + (b - weit(reihe)) / 2
                 for n, f in reihe:
-                    blatt.rechteck(lx, ly - kast, kast, kast, f or "808080", radius=1.5)
+                    zeichen(lx, ly, f)
                     blatt.text(lx + kast + 5, ly, n, t.sch, t.g, t.farbe)
                     lx += kast + 5 + t.breite(n) + 16
                 ly += t.zeile
@@ -194,7 +193,7 @@ def zeichnen(z, part, r):
             lb = kast + 5 + max(t.breite(n) for n, _ in eintraege) + 10
             ly = y + (h - t.zeile * 1.25 * len(eintraege)) / 2 + t.g
             for n, f in eintraege:
-                blatt.rechteck(x + b - lb + 10, ly - kast, kast, kast, f or "808080", radius=1.5)
+                zeichen(x + b - lb + 10, ly, f)
                 blatt.text(x + b - lb + 15 + kast, ly, n, t.sch, t.g, t.farbe)
                 ly += t.zeile * 1.25
             b -= lb
@@ -263,15 +262,15 @@ def _achsendiagramm(z, plot, gruppen, alle, kat, wurzel, r):
         w = [v for q in alle for v in q["werte"] if v is not None] or [0]
         hoch, tief = max(w), min(w)
     skal = val.find(f"{C}scaling") if val is not None else None
-    von, bis, schritt = skala(tief, hoch if not hundert else 1, 5)
+    ab_null = _val(skal, "min") is not None or any(a not in ("lineChart", "line3DChart") for a, _, _ in gruppen)
+    fest_schritt = float(_val(val, "majorUnit")) if val is not None and _val(val, "majorUnit") is not None else None
+    von, bis, schritt = skala(tief, hoch if not hundert else 1, 5, ab_null, fest_schritt)
     if hundert:
         von, bis, schritt = min(0, von), 1.0, 0.1
     if _val(skal, "max") is not None:
         bis = float(_val(skal, "max"))
     if _val(skal, "min") is not None:
         von = float(_val(skal, "min"))
-    if val is not None and _val(val, "majorUnit") is not None:
-        schritt = float(_val(val, "majorUnit"))
     if bis <= von:
         bis = von + 1
     tk, tv = _Text(z, wurzel, cat), _Text(z, wurzel, val)
@@ -395,8 +394,13 @@ def _achsendiagramm(z, plot, gruppen, alle, kat, wurzel, r):
                     nf_e = nf_e.find(f"{C}numFmt") if nf_e is not None else None
                     code = nf_e.get("formatCode") if nf_e is not None else q["code"]
                     lage = _val(einzeln.get(i), "dLblPos") or (d or {}).get("lage") or "r"
+                    hand = einzeln[i].find(f"{C}layout/{C}manualLayout") if i in einzeln else None
+                    if hand is not None:                          # von Hand verschoben: Anteil der Diagrammgrösse
+                        p = (p[0] + float(_val(hand, "x", "0")) * z.r_diagramm[2], p[1] + float(_val(hand, "y", "0")) * z.r_diagramm[3])
                     if lage == "r":
                         blatt.text(p[0] + 6, p[1] + t.g * 0.35, zahl_text(q["werte"][i], code), t.sch, t.g, t.farbe)
+                    elif lage == "l":
+                        blatt.text(p[0] - 6, p[1] + t.g * 0.35, zahl_text(q["werte"][i], code), t.sch, t.g, t.farbe, "rechts")
                     else:
                         blatt.text(p[0], p[1] - 7 if lage == "t" else p[1] + t.g + 5, zahl_text(q["werte"][i], code), t.sch, t.g, t.farbe, "mitte")
     # Grundlinie und Kategorien

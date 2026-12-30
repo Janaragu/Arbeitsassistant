@@ -108,7 +108,7 @@ def aufgaben(liste, titel="Was steht an", unter="", stil=None):
                 was += f", {det['budget']}"
             von = a.get("absender") if a.get("quelle") == "mail" else a.get("auftraggeber")
             frist = a.get("frist")
-            von = re.sub(r"\s*<[^>]*>", "", von or "") or {"mpt": "MPT"}.get(a.get("quelle"), "")
+            von = re.sub(r"\s*<[^>]*(>|$)", "", von or "") or {"mpt": "MPT"}.get(a.get("quelle"), "")
             zeilen.append([was, von, a.get("pm") or "offen", dt.date.fromisoformat(frist[:10]) if frist else None])
             arten.append("")
     if zeilen:

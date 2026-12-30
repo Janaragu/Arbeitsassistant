@@ -28,6 +28,7 @@ from pathlib import Path
 import datenbank
 import ki
 import lernen
+import profil
 
 DATEN = lernen.DATEN
 DB = DATEN / "wissen.sqlite"
@@ -602,7 +603,7 @@ def antworten(frage, treffer=None):
     auszuege = "\n\n".join(f"[{i}] Quelle: {quelle_text(t)}\n{t['text']}" for i, t in enumerate(treffer, 1))
     prompt = f"Auszüge:\n\n{auszuege}\n\nFrage: {frage}"
     try:
-        k, info = ki.json_anfrage("wissen_antwort", SYSTEM, prompt, SCHEMA_ANTWORT)
+        k, info = ki.json_anfrage("wissen_antwort", SYSTEM + profil.ki_laenge(), prompt, SCHEMA_ANTWORT)
     except ki.KiNichtVerfuegbar as fehler:
         ergebnis.update(antwort="Die KI ist gerade nicht verfügbar – hier die passendsten Stellen aus deinen "
                                 "Dokumenten:", quellen=treffer[:3], gefunden=True, hinweis=str(fehler))

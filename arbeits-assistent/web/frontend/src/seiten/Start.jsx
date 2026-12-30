@@ -3,26 +3,43 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
-  ALargeSmall, ArrowRight, Bookmark, Bot, CalendarDays, Check, Clock, Download, ListChecks, Mail, Package, PartyPopper, Presentation, RotateCcw, Square, Volume2, X,
+  ALargeSmall, ArrowRight, Bot, CalendarDays, Check, Clock, Download, ListChecks, Mail, Package, PartyPopper, Presentation, RotateCcw, Square, Volume2, X,
 } from 'lucide-react'
 import { get, hochladen, post, tokenLaden } from '../api'
-import { Ablage, Hinweis, Karte, KartenTitel, Knopf, Laedt, Md, Schalter, Zustand, useAktion, useBleibt, useDaten, useMerken } from '../ui'
+import { Ablage, Hinweis, Karte, KartenTitel, Knopf, Laedt, Md, Zustand, bleibtSetzen, useAktion, useBleibt, useDaten, useMerken } from '../ui'
 import { AbhakKreis, AufgabeFenster, WartenFenster, geaendertMelden } from '../Aufgabe'
 import { AufgabeTitel, MailTitel, PmZeichen, istMail } from '../teile'
 import { absenderName, fristSatz, istTabelle, kurzDatum, mailTitelText, n, tageBis } from '../texte'
 import Kugel from '../Kugel'
 import { useVorlesen } from '../vorlesen'
+import { useProfil } from '../profil'
+import { useThema } from '../anzeige'
+import { useNachruecken } from '../fluss'
+import { menueFuer, vorladen } from '../menue'
+import { PdfKnopf } from '../pdf'
 import { artikelEroeffnen, preislisteOeffnen } from './Preisliste'
 
 // [Name, Frage] oder [Name, null, Anfang des Satzes zum Weiterschreiben]
 const CHIPS = [['Was ist dringend?', 'Was ist heute dringend?'], ['Termine heute', 'Was habe ich heute im Kalender?'], ['Aufgabe notieren', null, 'Notiere: '],
   ['Etwas merken', null, 'Merk dir, '], ['PowerPoint', 'Erstelle eine PowerPoint']]
 
-const HIERHER = { excel: 'Excel hierher ziehen', vorlage: 'Eigene Vorlage hierher ziehen', alt: 'Alte Preisliste hierher ziehen', neu: 'Neue Preisliste hierher ziehen' }
+// Bereiche der Startseite: Reihenfolge und Auswahl stellt jede Person in den Einstellungen ein
+export const BLOECKE = {
+  heute: ['Heute dran', 'überfällig und heute fällig'], woche: ['Die nächsten Tage', 'was bis in 5 Arbeitstagen fällig wird'], mails: ['Weitere Mails', 'wo du noch etwas tun musst'],
+  warten: ['Wartet auf Antwort', 'andere sind dran'], werkzeuge: ['Deine Werkzeuge', 'grosse Knöpfe zu allen Seiten'],
+}
+const HIERHER = { excel: 'Excel hierher ziehen', alt: 'Alte Preisliste hierher ziehen', neu: 'Neue Preisliste hierher ziehen' }
 
-function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft, vorlagen }) {
+// Fertige Präsentation aus dem Gespräch auf ihrer Seite öffnen, um die Folien anzuschauen und zu ändern
+function folienOeffnen(navigate, p) {
+  if (p.art === 'jg') bleibtSetzen('jg-daten', { daten: p.daten, dateien: {} })
+  else bleibtSetzen('folien-stand', { id: p.id, name: p.name, plan: p.plan, teile: p.teile, hinweise: p.hinweise, vorlage: p.vorlage || '', stil: null, erg: null })
+  bleibtSetzen('folien-weg', p.art)
+  navigate('/praesentation')
+}
+
+function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft }) {
   const navigate = useNavigate()
-  const [merken, setMerken] = useState(false)
   const unten = useRef(null)
   useEffect(() => {                                    // so weit rollen, dass die Antwort sichtbar wird – die Frage bleibt oben stehen
     const fragen = unten.current?.parentElement.querySelectorAll('.nachricht.du')
@@ -41,7 +58,11 @@ function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft, vorlagen }
             <span className="av" aria-hidden="true">{x.rolle === 'ki' ? <Bot size={19} /> : 'Du'}</span>
             <div className="waechst">
               <Md text={x.text} />
-              {x.download && <Knopf art="haupt" icon={Download} style={{ marginTop: '.75rem' }} onClick={() => tokenLaden(x.download.token, x.download.name)}>{x.download.name} herunterladen</Knopf>}
+              {x.download && <div className="zeile" style={{ marginTop: '.75rem' }}><Knopf art="haupt" icon={Download} title={x.download.name} onClick={() => tokenLaden(x.download.token, x.download.name)}>{x.download.name.endsWith('.pptx') ? 'PowerPoint' : 'Excel'} herunterladen</Knopf>
+                {(x.weitere || []).map((w) => <Knopf key={w.token} icon={Download} title={w.name} onClick={() => tokenLaden(w.token, w.name)}>{w.name.split('.').pop().toUpperCase()}</Knopf>)}
+                {x.praesentation && <Knopf icon={Presentation} onClick={() => folienOeffnen(navigate, x.praesentation)}>Folien ansehen</Knopf>}</div>}
+              {x.praesentation && !x.download && <div className="zeile" style={{ marginTop: '.75rem' }}><Knopf art="haupt" icon={Presentation} onClick={() => folienOeffnen(navigate, x.praesentation)}>Folien ansehen</Knopf></div>}
+              {x.rolle === 'ki' && x.text.length > 350 && !x.download && <PdfKnopf className="klein" art="leise" style={{ marginTop: '.5rem' }} holen={() => post('/pdf/text', { text: x.text, titel: 'Antwort des Assistenten' })} />}
               {(x.liste || x.blaetter) && (
                 <div className="zeile" style={{ marginTop: '.75rem' }}>
                   {(x.downloads || []).map((w, j) => <Knopf key={w.token} art={j ? '' : 'haupt'} icon={Download} title={w.name} onClick={() => tokenLaden(w.token, w.name)}>{w.titel}</Knopf>)}
@@ -56,17 +77,8 @@ function Gespraech({ verlauf, ablauf, weiter, abbrechen, neu, laeuft, vorlagen }
       {laeuft && <Laedt text="Einen Moment, ich arbeite daran …" />}
       {schritt && (
         <div className="stapel" style={{ marginTop: '.5rem' }}>
-          {schritt.key === 'vorlage' && (
-            <div className="zeile">
-              {vorlagen.length > 0 && <Knopf art="haupt" icon={Bookmark} onClick={() => weiter(schritt.key, null, vorlagen[0])}>Gespeicherte Vorlage nehmen ({vorlagen[0]})</Knopf>}
-              <Knopf icon={Presentation} onClick={() => weiter(schritt.key, null, '')}>Ohne Vorlage (schlichtes Design)</Knopf>
-            </div>
-          )}
-          <Ablage typen={schritt.typen} onDateien={([f]) => weiter(schritt.key, f, null, merken)} text={HIERHER[schritt.key] || 'Datei hierher ziehen'} />
-          <div className="zeile-zwischen">
-            {schritt.key === 'vorlage' ? <Schalter an={merken} onChange={setMerken}>Vorlage für nächstes Mal merken</Schalter> : <span />}
-            <Knopf art="leise" icon={X} onClick={abbrechen}>Abbrechen</Knopf>
-          </div>
+          <Ablage typen={schritt.typen} onDateien={([f]) => weiter(schritt.key, f)} text={HIERHER[schritt.key] || 'Datei hierher ziehen'} />
+          <div className="zeile" style={{ justifyContent: 'flex-end' }}><Knopf art="leise" icon={X} onClick={abbrechen}>Abbrechen</Knopf></div>
         </div>
       )}
       <div ref={unten} />
@@ -82,7 +94,7 @@ function ErsteSchritte({ e, weg }) {
     [e.name, 'Deinen Namen eintragen', 'Damit dich der Assistent mit Namen begrüsst.', 'Eintragen', () => nav('/einstellungen?bereich=ich')],
     [e.pms, 'Deine PMs erfassen', 'Dann ordnet der Assistent Mails und Aufgaben von selbst zu.', 'Erfassen', () => nav('/einstellungen?bereich=pms')],
     ...(e.outlook ? [[e.mails, 'Mails aus Outlook holen', 'Der Assistent zeigt danach, wo du dran bist.', 'Zu den Mails', () => nav('/mails')]] : []),
-    [!!gesehen, 'Schriftgrösse und Helligkeit wählen', 'So, wie es für deine Augen angenehm ist.', 'Anzeige öffnen', () => { setGesehen('1'); window.dispatchEvent(new Event('anzeige-oeffnen')) }],
+    [!!gesehen, 'Schriftgrösse und Helligkeit wählen', 'So, wie es für deine Augen angenehm ist.', 'Anzeige öffnen', () => { setGesehen('1'); window.dispatchEvent(new Event('aussehen-oeffnen')) }],
   ]
   if (schritte.slice(0, -1).every(([fertig]) => fertig)) {
     return gesehen ? null : <Hinweis titel="Für deine Augen:" rechts={<div className="zeile"><Knopf className="klein" icon={ALargeSmall} onClick={schritte.at(-1)[4]}>Anzeige öffnen</Knopf><Knopf className="klein" art="leise" onClick={weg}>Ausblenden</Knopf></div>}>Schriftgrösse, Helligkeit und Kontrast lassen sich jetzt einstellen.</Hinweis>
@@ -158,20 +170,33 @@ function Agenda({ tage, d, oeffnen }) {
   )
 }
 
+function Werkzeuge({ menue }) {
+  const { farbe } = useThema()
+  return (
+    <nav className="werkzeug-raster" aria-label="Deine Werkzeuge">
+      {menueFuer(menue).liste.filter((s) => s.pfad && s.pfad !== '/').map((s) => (
+        <Link key={s.pfad} to={s.pfad} className="karte werkzeug glanz" onPointerEnter={() => vorladen(s.pfad)}><span className="kopf-icon" style={{ '--f': farbe(s.farbe) }} aria-hidden="true"><s.icon size={24} /></span><b>{s.name}</b></Link>
+      ))}
+    </nav>
+  )
+}
+
 export default function Start() {
-  const [d, neu, fehler] = useDaten(() => get('/start'))
-  const [vorlagen] = useDaten(() => get('/vorlagen'))
+  const { einstellungen: { start, menue } } = useProfil()
+  const [d, neu, fehler] = useDaten(() => get('/start'), [], 'start')
   const [frage, setFrage] = useState('')
   const eingabe = useRef(null)
   const navigate = useNavigate()
   const ort = useLocation()
   const vorlesen = useVorlesen()
   const [verlauf, setVerlauf] = useBleibt('start-verlauf', () => { try { return JSON.parse(sessionStorage.getItem('assistent') || '[]') } catch (e) { return [] } })
-  const [ablauf, setAblauf] = useBleibt('start-ablauf', null)       // {werkzeug, name, schritte, schritt, dateien: {key: File}, vorlage}
+  const [ablauf, setAblauf] = useBleibt('start-ablauf', null)       // {werkzeug, name, schritte, schritt, dateien: {key: File}}
   const [laeuft, los] = useAktion()
   const [aufgabe, setAufgabe] = useState(null)
   const [warten, setWarten] = useState(null)
   const [ausgeblendet, setAusgeblendet] = useMerken('erste_schritte_weg', '')
+  const raster = useRef(null)
+  useNachruecken(raster)
   useEffect(() => { document.title = 'Arbeits-Assistent' }, [])
   useEffect(() => { try { sessionStorage.setItem('assistent', JSON.stringify(verlauf.slice(-20))) } catch (e) { /* egal */ } }, [verlauf])
 
@@ -193,7 +218,7 @@ export default function Start() {
     const r = await los(() => post('/assistent/frage', { frage: f }))
     if (!r) { sagen('ki', 'Das hat gerade nicht geklappt. Versuch es bitte nochmals.'); return }
     sagen('ki', r.text)
-    setAblauf(r.werkzeug ? { ...r.werkzeug, schritt: 0, dateien: {}, vorlage: null } : null)
+    setAblauf(r.werkzeug ? { ...r.werkzeug, schritt: 0, dateien: {} } : null)
     if (/^notiert/i.test(r.text)) { neu(); geaendertMelden() }
   }
   // Frage aus der Suche (Strg+K) übernommen
@@ -213,16 +238,14 @@ export default function Start() {
   const ausfuehren = async (a) => {
     const keys = Object.keys(a.dateien)
     const r = await los(() => hochladen('/assistent/ausfuehren', {
-      werkzeug: a.key, vorlage_gespeichert: a.vorlage || '', vorlage_merken: a.merken ? 'true' : 'false',
-      dateien: keys.map((k) => a.dateien[k]), schluessel: keys,
+      werkzeug: a.key, dateien: keys.map((k) => a.dateien[k]), schluessel: keys,
     }))
     setAblauf(null)
     sagen('ki', r ? r.text : 'Das hat nicht geklappt. Du kannst es mit einer anderen Datei nochmals versuchen.', r || {})
   }
-  const weiter = (key, datei, vorlage, merken) => {
-    const a = { ...ablauf, dateien: { ...ablauf.dateien }, merken: ablauf.merken || merken }
-    if (datei) { a.dateien[key] = datei; sagen('du', `Datei: ${datei.name}`) }
-    else if (vorlage !== null && vorlage !== undefined) { a.vorlage = vorlage; sagen('du', vorlage ? `Gespeicherte Vorlage: ${vorlage}` : 'Ohne Vorlage') }
+  const weiter = (key, datei) => {
+    const a = { ...ablauf, dateien: { ...ablauf.dateien, [key]: datei } }
+    sagen('du', `Datei: ${datei.name}`)
     a.schritt += 1
     setAblauf(a)
     if (a.schritt < a.schritte.length) sagen('ki', a.schritte[a.schritt].frage)
@@ -230,7 +253,7 @@ export default function Start() {
   }
 
   const stunde = new Date().getHours()
-  const gruss = `${stunde < 11 ? 'Guten Morgen' : stunde < 17 ? 'Guten Tag' : 'Guten Abend'}${d?.name ? `, ${d.name}` : ''}`
+  const gruss = `${stunde < 11 ? 'Guten Morgen' : stunde < 17 ? 'Guten Tag' : 'Guten Abend'}${d?.name ? `, ${d.name.split(' ')[0]}` : ''}`
   const heute = d?.heute_faellig || []
   const erledigt = d?.erledigt_heute || 0, gesamt = heute.length + erledigt
   const heuteMails = new Set(heute.map((a) => a.mail_id).filter(Boolean))
@@ -245,6 +268,43 @@ export default function Start() {
     mails.length ? `Dazu ${mails.length === 1 ? 'wartet eine weitere Mail' : `warten ${mails.length} weitere Mails`} auf dich.` : '',
     d.warten.length ? `Bei ${n(d.warten.length, 'Mail', 'Mails')} wartest du auf eine Antwort.` : '',
   ]))
+
+  // Bereiche in der gewählten Reihenfolge auf zwei Spalten verteilt (links die ersten, rechts der Rest)
+  const folge = start.folge.filter((k) => BLOECKE[k] && k !== 'werkzeuge'), halb = Math.ceil(folge.length / 2), spalten = [folge.slice(0, halb), folge.slice(halb)]
+  const block = d && {
+    heute: (
+      <StartKarte icon={ListChecks} farbe={heute.length ? 'var(--rot)' : 'var(--gruen)'} titel="Heute dran" zahl={heute.length} unter={d.ueberfaellig ? `${d.ueberfaellig} davon überfällig` : 'Muss heute erledigt sein'}
+        link="/aufgaben" linkText={`Alle Aufgaben ansehen (${d.offen})`} leer="Nichts Dringendes. Schön!">
+        {heute.slice(0, 7).map((a) => <HeuteZeile key={a.id} a={a} d={d} neu={neu} offen={() => setAufgabe(a)} />)}
+        {heute.length > 7 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {heute.length - 7} weitere</p>}
+      </StartKarte>
+    ),
+    woche: <Agenda tage={d.woche} d={d} oeffnen={setAufgabe} />,
+    mails: (
+      <StartKarte icon={Mail} farbe="var(--blau)" titel="Weitere Mails" zahl={mails.length} unter="Hier musst du auch noch etwas tun" link="/mails" linkText="Zu den Mails" leer="Keine weiteren Mails offen.">
+        {mails.slice(0, 3).map((a) => (
+          <div key={a.id} className="s-zeile">
+            <AbhakKreis a={a} fertig={neu} />
+            <button type="button" onClick={() => setAufgabe(a)}><span className="t"><MailTitel a={a} icon={false} /></span>
+              <span className="u">{a.anzahl > 1 ? `${a.anzahl} Aufgaben · ` : ''}{a.text}{a.frist ? ` · ${fristSatz(a.frist)}` : ''}</span></button>
+            <PmZeichen name={a.pm} farbe={d.pm_farben[a.pm]} />
+          </div>
+        ))}
+        {mails.length > 3 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {mails.length - 3} weitere</p>}
+      </StartKarte>
+    ),
+    warten: (
+      <StartKarte icon={Clock} farbe="var(--gelb)" titel="Wartet auf Antwort" zahl={d.warten.length} unter="Andere sind dran – vielleicht nachfassen?" link="/mails?zeigen=andere" linkText="Alle ansehen" leer="Niemand lässt dich warten.">
+        {d.warten.slice(0, 3).map((m) => (
+          <div key={m.id} className="s-zeile" style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>
+            <button type="button" onClick={() => setWarten(m)}><span className="t"><MailTitel a={m} icon={false} /></span>
+              <span className="u">seit {n(Math.max(0, -tageBis(m.datum)), 'Tag', 'Tagen')}</span></button>
+          </div>
+        ))}
+        {d.warten.length > 3 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {d.warten.length - 3} weitere</p>}
+      </StartKarte>
+    ),
+  }
 
   return (
     <div className="stapel">
@@ -269,51 +329,22 @@ export default function Start() {
             <Knopf art="haupt" type="submit" disabled={laeuft || !frage.trim()}>Fragen</Knopf>
           </form>
           <div className="chips">
-            {CHIPS.map(([name, f, anfang]) => <button key={name} type="button" className="pille" disabled={laeuft} onClick={() => (f ? fragen(f) : (setFrage(anfang), eingabe.current?.focus()))}>{name}</button>)}
+            {[...start.chips.map((c) => [c.name, c.frage]), ...CHIPS].map(([name, f, anfang], i) => <button key={`${name}${i}`} type="button" className="pille" disabled={laeuft} onClick={() => (f ? fragen(f) : (setFrage(anfang), eingabe.current?.focus()))}>{name}</button>)}
           </div>
         </div>
       </section>
 
       {(verlauf.length > 0 || ablauf) && (
-        <Gespraech verlauf={verlauf} ablauf={ablauf} weiter={weiter} laeuft={laeuft} vorlagen={vorlagen || []}
+        <Gespraech verlauf={verlauf} ablauf={ablauf} weiter={weiter} laeuft={laeuft}
           abbrechen={() => { setAblauf(null); sagen('ki', 'In Ordnung, abgebrochen.') }} neu={() => { setVerlauf([]); setAblauf(null) }} />
       )}
       {einrichten && <ErsteSchritte e={e} weg={() => setAusgeblendet('1')} />}
       {!d ? <Zustand fehler={fehler} neu={neu} text="Dein Tag wird geladen …" /> : (
         <>
-          <div className="start-raster">
-            <div className="stapel">
-            <StartKarte icon={ListChecks} farbe={heute.length ? 'var(--rot)' : 'var(--gruen)'} titel="Heute dran" zahl={heute.length} unter={d.ueberfaellig ? `${d.ueberfaellig} davon überfällig` : 'Muss heute erledigt sein'}
-              link="/aufgaben" linkText={`Alle Aufgaben ansehen (${d.offen})`} leer="Nichts Dringendes. Schön!">
-              {heute.slice(0, 7).map((a) => <HeuteZeile key={a.id} a={a} d={d} neu={neu} offen={() => setAufgabe(a)} />)}
-              {heute.length > 7 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {heute.length - 7} weitere</p>}
-            </StartKarte>
-            <Agenda tage={d.woche} d={d} oeffnen={setAufgabe} />
-            </div>
-            <div className="stapel">
-            <StartKarte icon={Mail} farbe="var(--blau)" titel="Weitere Mails" zahl={mails.length} unter="Hier musst du auch noch etwas tun" link="/mails" linkText="Zu den Mails" leer="Keine weiteren Mails offen.">
-              {mails.slice(0, 3).map((a) => (
-                <div key={a.id} className="s-zeile">
-                  <AbhakKreis a={a} fertig={neu} />
-                  <button type="button" onClick={() => setAufgabe(a)}><span className="t"><MailTitel a={a} icon={false} /></span>
-                    <span className="u">{a.anzahl > 1 ? `${a.anzahl} Aufgaben · ` : ''}{a.text}{a.frist ? ` · ${fristSatz(a.frist)}` : ''}</span></button>
-                  <PmZeichen name={a.pm} farbe={d.pm_farben[a.pm]} />
-                </div>
-              ))}
-              {mails.length > 3 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {mails.length - 3} weitere</p>}
-            </StartKarte>
-
-            <StartKarte icon={Clock} farbe="var(--gelb)" titel="Wartet auf Antwort" zahl={d.warten.length} unter="Andere sind dran – vielleicht nachfassen?" link="/mails?zeigen=andere" linkText="Alle ansehen" leer="Niemand lässt dich warten.">
-              {d.warten.slice(0, 3).map((m) => (
-                <div key={m.id} className="s-zeile" style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>
-                  <button type="button" onClick={() => setWarten(m)}><span className="t"><MailTitel a={m} icon={false} /></span>
-                    <span className="u">seit {n(Math.max(0, -tageBis(m.datum)), 'Tag', 'Tagen')}</span></button>
-                </div>
-              ))}
-              {d.warten.length > 3 && <p className="sehr-leise" style={{ margin: '.4rem 0 0' }}>und {d.warten.length - 3} weitere</p>}
-            </StartKarte>
-            </div>
-          </div>
+          {folge.length > 0 && <div className={`start-raster ${folge.length < 2 ? 'eine' : ''}`} ref={raster}>
+            {spalten.map((s, i) => s.length > 0 && <div key={i} className="stapel">{s.map((k) => <div key={k} data-k={k}>{block[k]}</div>)}</div>)}
+          </div>}
+          {start.folge.includes('werkzeuge') && <Werkzeuge menue={menue} />}
 
           {d.hintergrund && <p className="sehr-leise" style={{ margin: 0 }}>Mails automatisch prüfen: {d.hintergrund}</p>}
         </>

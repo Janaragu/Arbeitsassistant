@@ -10,6 +10,7 @@ geraten: Was unklar ist, steht in den Hinweisen.
 import csv
 import datetime as dt
 import io
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -151,6 +152,24 @@ def _stellen(werte):
     """So viele Nachkommastellen, wie die Werte wirklich haben – bei gerechneten Zahlen mit langem Schwanz zwei (kleine: vier)."""
     n = max((len(repr(round(float(v), 6)).split(".")[1]) if "e" not in repr(round(float(v), 6)) and not float(v).is_integer() else 0) for v in werte)
     return n if n <= 4 else 2 if any(abs(v) >= 1 for v in werte) else 4
+
+
+def skala(tief, hoch, teile=5, ab_null=True, schritt=None):
+    """Zahlenachse wie in PowerPoint: (von, bis, Schritt). 5 % Luft; liegen die Werte nahe beieinander, beginnen Linien über 0."""
+    if tief == hoch:
+        tief, hoch = min(0, tief), max(0, hoch) or 1
+    spanne = hoch - tief
+    if tief >= 0:
+        unten, oben = 0 if ab_null or spanne > hoch / 6 else tief - spanne / 2, hoch + 0.05 * spanne
+    elif hoch <= 0:
+        unten, oben = tief - 0.05 * spanne, 0 if ab_null or spanne > -tief / 6 else hoch + spanne / 2
+    else:
+        unten, oben = tief - 0.05 * spanne, hoch + 0.05 * spanne
+    if not schritt:
+        roh = (oben - unten) / teile
+        basis = 10 ** math.floor(math.log10(roh))
+        schritt = next(m * basis for m in (1, 2, 5, 10) if m * basis >= roh * 0.999)
+    return math.floor(unten / schritt + 1e-9) * schritt, math.ceil(oben / schritt - 1e-9) * schritt, schritt
 
 
 def zahl_text(v, code="General", stellen=None, gruppen=True):

@@ -6,6 +6,7 @@ import { del, get, hochladen, post } from '../api'
 import { Ablage, Badge, Balken, Feld, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Laedt, Leer, Md, Suchfeld, Zustand, useAktion, useBleibt, useDaten, useFrage, useMeldung } from '../ui'
 import { n, zeitText } from '../texte'
 import { useThema } from '../anzeige'
+import { PdfKnopf } from '../pdf'
 
 const BEISPIELE = ['Welche Zahlungsbedingungen hat Lumina?', 'Wie läuft eine Artikeleröffnung ab?', 'Was kostet PL-6060-40 netto?']
 
@@ -55,7 +56,7 @@ export default function Wissen() {
     if (!text.trim()) return
     setFrage(text)
     const r = await losSuchen(() => post('/wissen/fragen', { frage: text, nur_suchen: nurSuchen }))
-    if (r) setErg(r)
+    if (r) setErg({ ...r, frage: text.trim() })
   }
   const aufnehmen = async (liste) => {
     setDateien(liste)
@@ -95,6 +96,7 @@ export default function Wissen() {
                     <div style={{ fontSize: '1.0938rem' }}><Md text={erg.antwort} /></div>
                     {erg.quellen.length > 0 && <Quellen liste={erg.quellen} titel="Daher weiss ich das" />}
                     {erg.ki && erg.weitere.length > 0 && <div style={{ marginTop: '.6rem' }}><Klapp titel={`${n(erg.weitere.length, 'weitere Stelle', 'weitere Stellen')}, die passen könnten`} icon={Search}>{erg.weitere.map((t, i) => <div key={i} className="verlauf-eintrag"><b>{t.quelle}</b><Md text={t.ausschnitt} className="leise" /></div>)}</Klapp></div>}
+                    {erg.gefunden && <PdfKnopf className="klein" style={{ marginTop: '.8rem' }} holen={() => post('/pdf/text', { titel: erg.frage || 'Antwort aus deinen Dokumenten', text: `${erg.antwort}\n\n## Quellen\n${erg.quellen.map((q, i) => `${i + 1}. ${q.quelle}`).join('\n')}` })} />}
                     <p className="sehr-leise" style={{ margin: '.85rem 0 0' }}>Bei Wichtigem kurz im Dokument nachschauen.{erg.ki ? ` Beantwortet mit ${erg.ki.modell} in ${erg.ki.sekunden} s.` : ''}</p>
                   </>
                 )}

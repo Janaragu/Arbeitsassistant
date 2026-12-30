@@ -11,6 +11,7 @@ import datetime as dt
 import io
 import re
 
+import pdfium
 import schrift as s
 import zeichnung
 from excel_lesen import MONATE, Spalte, Tabelle, Zelle, _ist_zahl
@@ -588,10 +589,8 @@ class Dokument:
 
     def pruefen(self, pdf):
         """Steht jedes Wort und jede Zahl wirklich im PDF? Rückgabe {"zellen", "fehlen": [...]}"""
-        import pypdfium2 as pdfium
-        doc = pdfium.PdfDocument(pdf)
-        text = "".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
-        doc.close()
+        with pdfium.dokument(pdf) as doc:
+            text = "".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
         glatt = lambda x: re.sub(r"[\s\u00ad\ufffe\u0002-]+", "", x)  # noqa: E731 – Zeilenumbrüche und Trennstriche zählen nicht
         ganz = glatt(text)
         fehlen = [w for w in dict.fromkeys(self.woerter) if glatt(w) and glatt(w) not in ganz]
@@ -643,17 +642,14 @@ def veraenderung(zelle):
 
 def zusammenfuegen(teile):
     """Mehrere PDFs (Bytes) zu einem."""
-    import pypdfium2 as pdfium
     if len(teile) == 1:
         return teile[0]
-    neu = pdfium.PdfDocument.new()
-    for t in teile:
-        quelle = pdfium.PdfDocument(t)
-        neu.import_pages(quelle)
-        quelle.close()
     puffer = io.BytesIO()
-    neu.save(puffer)
-    neu.close()
+    with pdfium.dokument() as neu:
+        for t in teile:
+            with pdfium.dokument(t) as quelle:
+                neu.import_pages(quelle)
+        neu.save(puffer)
     return puffer.getvalue()
 
 

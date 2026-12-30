@@ -48,10 +48,19 @@ export default {
   },
   praesentation: {
     schritte: [
-      ['Art wählen', '«Jahresgespräch» für das Lieferantengespräch, sonst «Aus beliebiger Excel».'],
-      ['Excel wählen', 'Der Assistent zeigt, welche Folien daraus werden.'],
-      ['PowerPoint herunterladen', 'Die fertige Präsentation in eurer Vorlage – danach kannst du alles noch ändern.'],
+      ['Zahlen geben', 'Eine Excel hineinziehen, eine Tabelle einfügen, Stichworte schreiben oder das Jahresgespräch hier ausfüllen.'],
+      ['Folien anschauen', 'Du siehst die echten Folien. Ein Klick darauf öffnet sie: Titel, Diagrammart und Spalten lassen sich ändern.'],
+      ['Herunterladen', 'Als PowerPoint mit bearbeitbaren Diagrammen, als PDF oder als Bericht zum Lesen.'],
     ],
+    tipp: 'Nach dem Erstellen vergleicht der Assistent jede Zahl auf den Folien mit deiner Datei. In den Notizen jeder Folie steht, woher die Zahlen kommen.',
+  },
+  pdf: {
+    schritte: [
+      ['Bausteine sammeln', 'Dateien hineinziehen, Text schreiben oder Kopiertes mit Strg + V einfügen.'],
+      ['Reihenfolge ziehen', 'Von PDFs kannst du einzelne Seiten nehmen, zu Tabellen ein Diagramm dazugeben.'],
+      ['PDF herunterladen', 'Rechts siehst du jede Seite genau so, wie sie im PDF steht.'],
+    ],
+    tipp: 'Farbe, Logo und Fusszeile stellst du einmal unter Einstellungen › PowerPoint und PDF ein.',
   },
   wissen: {
     schritte: [

@@ -142,8 +142,9 @@ def _ablegen(pptx, name, **mehr):
     import folien_bild
     pdf, meldungen = folien_bild.pdf(pptx, titel=Path(name).stem, autor=profil.name())
     warnungen = [f"Folie {nr}: {text}" for nr, art, text in meldungen if art in ("ueberlauf", "rand")]
-    token = FERTIG.neu({"pptx": pptx, "pdf": pdf, "name": name, **mehr})
-    return {"token": token, "name": name, "warnungen": warnungen, "bild_fehlt": any(art == "bild" for _, art, _ in meldungen)}
+    fehlt = any(art == "bild" for _, art, _ in meldungen)
+    token = FERTIG.neu({"pptx": pptx, "pdf": pdf, "name": name, "bild_fehlt": fehlt, **mehr})
+    return {"token": token, "name": name, "warnungen": warnungen, "bild_fehlt": fehlt}
 
 
 @router.post("/bauen")
@@ -205,7 +206,7 @@ def datei(d: dict = Body(...)):
     e = FERTIG.get(d["token"])
     stamm = Path(e["name"]).stem
     if d.get("art") == "pdf":
-        genau, womit = office.als_pdf(e["name"], e["pptx"])
+        genau, womit = office.als_pdf(e["name"], e["pptx"], libre=e["bild_fehlt"])      # sonst ist die eigene Zeichnung genauer
         antwort = datei_antwort(genau or e["pdf"], f"{stamm}.pdf", "application/pdf")
         antwort.headers["X-Womit"] = womit if genau else "Arbeits-Assistent"
         return antwort

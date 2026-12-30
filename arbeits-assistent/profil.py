@@ -25,7 +25,7 @@ STANDARD = {
     "aussehen": {"thema": "auto", "akzent": "#0E7490", "hintergrund": "fluss", "effekte": "voll", "glas": 55, "ecken": "rund", "dichte": "normal", "schriftart": "manrope",
                  "schrift": "normal", "kontrast": "normal", "bewegung": "normal"},
     "menue": {"folge": [], "aus": [], "art": "breit"},
-    "start": {"folge": ["heute", "woche", "mails", "warten"], "aus": [], "seite": "/", "chips": []},
+    "start": {"folge": ["heute", "woche", "mails", "warten"], "seite": "/", "chips": []},
     "ausgabe": {"vorlage": "", "farbe": "", "schrift": "", "zahlen": "genau", "diagramme": "genau", "groesse": "normal", "seitenzahl": True, "fusszeile": "", "autor": "", "sofort": True},
     "arbeit": {"pms": [], "liste": "importtool"},
     "assistent": {"antwort": "normal", "gruss": ""},
@@ -190,6 +190,23 @@ def stil(p=None):
     if a["fusszeile"]:
         aus["fusszeile"] = a["fusszeile"]
     return aus
+
+
+def ki_laenge(p=None):
+    """Zusatz für die lokale KI: wie ausführlich diese Person Antworten mag."""
+    a = (p or aktuell())["einstellungen"]["assistent"]["antwort"]
+    return {"kurz": " Antworte so kurz wie möglich, höchstens zwei Sätze oder eine kurze Liste.",
+            "ausfuehrlich": " Antworte ausführlich: alle wichtigen Einzelheiten, klar gegliedert."}.get(a, "")
+
+
+def grussformel(p=None):
+    """Eigene Grussformel für Antwort-Entwürfe; leer = Standard."""
+    return " ".join((p or aktuell())["einstellungen"]["assistent"]["gruss"].split())[:80]
+
+
+def rolle(p=None):
+    r = (p or aktuell())["rolle"]
+    return ROLLEN[r] if r in ("pma", "pm", "spm") else "Mitarbeiters im Produktmanagement"
 
 
 def meine_pms(p=None):

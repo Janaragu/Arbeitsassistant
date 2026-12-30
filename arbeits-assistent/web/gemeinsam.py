@@ -7,6 +7,7 @@ web/gemeinsam.py – Hilfen für den Web-Server
 - Dateien, Downloads und Hintergrund-Aufträge im Arbeitsspeicher (nur dieser Laptop, weg nach Neustart)
 """
 
+import contextvars
 import datetime as dt
 import math
 import threading
@@ -202,5 +203,6 @@ AUFTRAEGE = Ablage(30)
 def auftrag_starten(fn):
     a = Auftrag(fn)
     AUFTRAEGE.neu(a, a.id)
-    threading.Thread(target=a._lauf, name=f"auftrag-{a.id}", daemon=True).start()
+    # mit dem Zusammenhang der Anfrage (welches Profil), der sonst im neuen Faden verloren geht
+    threading.Thread(target=contextvars.copy_context().run, args=(a._lauf,), name=f"auftrag-{a.id}", daemon=True).start()
     return a
