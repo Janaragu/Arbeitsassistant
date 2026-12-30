@@ -88,7 +88,8 @@ def verstehen_regeln(frage):
     if re.search(r"fass|zusammenfass|worum geht", f):
         ergebnis["absicht"] = "zusammenfassen"
     elif re.search(r"antwort (wird )?erwartet|antwort erwarten|warten auf (eine |meine )?antwort|unbeantwortet|"
-                   r"noch (nicht )?beantwort|muss ich .{0,30}(antworten|beantworten)|wem muss ich", f):
+                   r"noch (nicht )?beantwort|muss ich .{0,30}(antworten|beantworten)|wem muss ich|"
+                   r"(mails?|wer|jemand|niemand)\b.{0,24}\bwart\w*\b.{0,24}\b(auf mich|von mir|antwort)|\bwart\w*\b.{0,24}\bauf mich\b|\bbin ich dran\b|bei welchen mails", f):
         ergebnis["absicht"] = "antwort_erwartet"
         m = re.search(r"\b(?:bei|von|an)\s+([A-ZÄÖÜ][\w-]+(?:\s[A-ZÄÖÜ][\w-]+)?)", frage)
         ergebnis["stichwort"] = m.group(1) if m else None

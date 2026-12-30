@@ -1,4 +1,4 @@
-// Der Hintergrund: ruhiges Wasser, auf dessen Grund sich Licht bricht. Karten und Menü schwimmen darüber.
+// Der Hintergrund. Im Design «Flüssiges Glas» ruhiges Wasser, auf dessen Grund sich Licht bricht (die anderen Designs malen ihren Grund in der CSS).
 // Klicks und Seitenwechsel lösen eine Welle aus, der Zeiger zieht ein wenig Licht mit. Gezeichnet wird klein (rund 1/6 der
 // Fensterbreite) auf der Grafikkarte und weich vergrössert. Ohne Grafikkarte, mit «Weniger Bewegung» oder wenn eine Minute
 // nichts passiert, steht das Bild still und braucht keine Leistung.
@@ -72,7 +72,7 @@ export const welle = (x, y, kraft = 1) => window.dispatchEvent(new CustomEvent('
 export default memo(function Wasser() {
   const ref = useRef(null)
   const { einstellungen: { aussehen: a } } = useProfil()
-  const an = a.hintergrund === 'fluss' && a.effekte !== 'aus' && a.kontrast !== 'stark'
+  const an = a.stil === 'fluessig' && a.hintergrund === 'fluss' && a.effekte !== 'aus' && a.kontrast !== 'stark'
 
   // Erst wenn die Seite steht, und ohne sie aufzuhalten: Bis das Wasser bereit ist, liegt der Farbverlauf aus der CSS dort
   useEffect(() => {

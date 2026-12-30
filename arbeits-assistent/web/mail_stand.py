@@ -2,9 +2,9 @@
 web/mail_stand.py – Stand der Mail-Liste merken, damit nach einem Neustart nicht neu synchronisiert werden muss
 
 Gespeichert wird in daten/mail_stand.json nur, was ohnehin schon in den Aufgaben-Daten steht: Mail-ID, Betreff,
-Absender, Datum, Ordner/Postfach, Status (gelesen, beantwortet, weitergeleitet), Verlauf-Verweise und die
-Einordnung (Kategorie, Priorität, wer ist dran). KEIN Mailtext, keine Anhänge, keine KI-Zusammenfassung –
-den Text holt das Tool beim Aufklappen wie bisher direkt aus Outlook.
+Absender, Datum, Ordner/Postfach, Status (gelesen, beantwortet, weitergeleitet, mit Anhang), Verlauf-Verweise und die
+Einordnung (Kategorie, Priorität, wer ist dran). KEIN Mailtext, kein Inhalt von Anhängen, keine KI-Zusammenfassung –
+Text und Anhänge holt das Tool bei Bedarf wie bisher direkt aus Outlook.
 
 Nur Outlook-Mails werden gemerkt (Mails aus Dateien hätten nach einem Neustart keinen Text mehr).
 """
@@ -18,7 +18,7 @@ import mail_quelle
 
 DATEI = lernen.DATEN / "mail_stand.json"
 MAIL_FELDER = ("id", "betreff", "absender", "absender_adresse", "quelle", "ordner", "postfach", "store_id", "bereich",
-               "gelesen", "wichtig", "beantwortet", "weitergeleitet", "antwort_von")
+               "gelesen", "wichtig", "beantwortet", "weitergeleitet", "antwort_von", "hat_anhang")
 EINORDNUNG_FELDER = ("kategorie", "prio", "wer", "quelle", "stichworte")
 
 
@@ -72,7 +72,7 @@ def _mail_bauen(d):
                          lader=functools.partial(mail_quelle._text_lesen, d["id"], d.get("store_id") or ""),
                          weitergeleitet=bool(d.get("weitergeleitet")), beantwortet_am=_zeit_lesen(d.get("beantwortet_am")),
                          absender_adresse=d.get("absender_adresse") or "")
-    m.antwort_von = d.get("antwort_von") or ""
+    m.antwort_von, m.hat_anhang = d.get("antwort_von") or "", d.get("hat_anhang")
     for feld in ("gesendet_danach", "gesendet_thema"):
         liste = []
         for g in d.get(feld) or []:

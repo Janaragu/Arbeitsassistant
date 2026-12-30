@@ -12,10 +12,13 @@ Danach: importtool.py (CSV für das ImportTool) und navision.py (Excel für das 
 Alles läuft lokal. Es werden keine Daten ins Internet geschickt.
 """
 
+import hashlib
 import io
 import json
 import re
+import threading
 import unicodedata
+from collections import OrderedDict
 from functools import lru_cache
 
 from openpyxl import Workbook
@@ -473,17 +476,35 @@ def lesefehler(name, inhalt, fehler):
     return RuntimeError(f"Beim Lesen ist etwas schiefgegangen ({type(fehler).__name__}: {fehler}).")
 
 
+_GELESEN = OrderedDict()          # Prüfsumme -> (Tabelle, info): Erkennen und Umwandeln lesen dieselbe Datei nur einmal
+_GELESEN_SCHLOSS = threading.Lock()
+
+
 def datei_lesen(name, inhalt, fortschritt=None):
     """PDF, Excel oder CSV lesen, je nach Dateiendung. `fortschritt(seite, anzahl)` wird bei PDFs pro Seite aufgerufen.
     Wirft LeseFehler mit einem verständlichen Satz, wenn die Datei kaputt oder geschützt ist."""
+    endung = name.lower().rsplit(".", 1)[-1]
+    schluessel = (hashlib.md5(inhalt).hexdigest(), endung)
+    with _GELESEN_SCHLOSS:
+        if schluessel in _GELESEN:
+            _GELESEN.move_to_end(schluessel)
+            roh, info = _GELESEN[schluessel]
+            return roh.copy(), dict(info)
     try:
-        if name.lower().endswith((".xlsx", ".xlsm")):
-            return tabelle_aus_excel(inhalt)
-        if name.lower().endswith(".csv"):
-            return tabelle_aus_csv(inhalt)
-        return tabellen_lesen(inhalt, fortschritt)
+        if endung in ("xlsx", "xlsm"):
+            roh, info = tabelle_aus_excel(inhalt)
+        elif endung == "csv":
+            roh, info = tabelle_aus_csv(inhalt)
+        else:
+            roh, info = tabellen_lesen(inhalt, fortschritt)
     except Exception as f:  # noqa: BLE001
         raise lesefehler(name, inhalt, f) from f
+    if not info.get("ocr_fehler"):
+        with _GELESEN_SCHLOSS:
+            _GELESEN[schluessel] = (roh.copy(), dict(info))
+            while len(_GELESEN) > 8:
+                _GELESEN.popitem(last=False)
+    return roh, info
 
 
 # -----------------------------------------------------------------------------

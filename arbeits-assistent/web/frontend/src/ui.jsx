@@ -1,7 +1,6 @@
 // Gemeinsame Bausteine der Oberfläche – gross genug, mit der Tastatur bedienbar, überall gleich
 import {
-  Children, Suspense, cloneElement, createContext, isValidElement, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef,
-  useState, useSyncExternalStore,
+  Children, Suspense, cloneElement, createContext, isValidElement, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Becken, Tropfen, platsch, useNachruecken } from './fluss'
@@ -12,6 +11,8 @@ import {
   GripVertical, Info, Maximize2, RotateCw, Search, Undo2, Upload, X,
 } from 'lucide-react'
 import HILFE from './hilfe'
+
+export { bleibtSetzen, useBleibt } from './bleibt'
 
 const klassen = (...k) => k.filter(Boolean).join(' ')
 
@@ -132,32 +133,12 @@ export function useDaten(laden, abh = [], name = null) {
   return [daten, neu, fehler, setDaten]
 }
 
-// Wie useState, aber der Wert bleibt beim Seitenwechsel (bis zum Neuladen des Browsers)
-const speicher = new Map()
-const hoerer = new Map()
-export function useBleibt(schluessel, start) {
-  if (!speicher.has(schluessel)) speicher.set(schluessel, typeof start === 'function' ? start() : start)
-  const wert = useSyncExternalStore(
-    useCallback((fn) => {
-      if (!hoerer.has(schluessel)) hoerer.set(schluessel, new Set())
-      hoerer.get(schluessel).add(fn)
-      return () => hoerer.get(schluessel).delete(fn)
-    }, [schluessel]),
-    () => speicher.get(schluessel))
-  const setzen = useCallback((x) => {
-    speicher.set(schluessel, typeof x === 'function' ? x(speicher.get(schluessel)) : x)
-    hoerer.get(schluessel)?.forEach((fn) => fn())
-  }, [schluessel])
-  return [wert, setzen]
-}
-
-// Einen solchen Wert von einer anderen Seite aus setzen (z.B. «Damit Artikel eröffnen»)
-export function bleibtSetzen(schluessel, wert) {
-  speicher.set(schluessel, wert)
-  hoerer.get(schluessel)?.forEach((fn) => fn())
-}
-
 // Im Browser gemerkt (Filter, Ansichten)
+// Wie viel Platz das Fenster hat (index.html setzt es): 'eng', 'normal', 'weit' oder 'sehr-weit'
+const platzJetzt = () => document.documentElement.dataset.platz || 'normal'
+const platzHoeren = (f) => { const o = new MutationObserver(f); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-platz'] }); return () => o.disconnect() }
+export const usePlatz = () => useSyncExternalStore(platzHoeren, platzJetzt)
+
 export function useMerken(schluessel, start) {
   const [w, setW] = useState(() => { try { return localStorage.getItem(schluessel) || start } catch (e) { return start } })
   return [w, (x) => { setW(x); try { localStorage.setItem(schluessel, x) } catch (e) { /* egal */ } }]
@@ -177,8 +158,19 @@ export function Zustand({ fehler, neu, text }) {
 }
 
 // ---------------------------------------------------------------------------
-//  Kopf einer Seite: Titel (= Name im Menü), ein Satz, Aktionen, «So geht's»
+//  Kopf einer Seite: Titel (= Name im Kästchen), ein Satz, Aktionen, «So geht's»
 // ---------------------------------------------------------------------------
+export function Hilfe({ name, zu, id }) {
+  const h = HILFE[name]
+  return (
+    <section className="hilfe-karte" id={id} aria-label="So geht’s">
+      <ol>{h.schritte.map(([t, x], i) => <li key={t}><span className="kreis" aria-hidden="true">{i + 1}</span><div><b>{t}</b><span>{x}</span></div></li>)}</ol>
+      {h.tipp && <p className="hilfe-tipp"><Info size={18} aria-hidden="true" /><span>{h.tipp}</span></p>}
+      <Knopf className="klein" onClick={zu}>Alles klar</Knopf>
+    </section>
+  )
+}
+
 export function Kopf({ titel, text, icon: Icon, farbe = 'var(--akzent-text)', hilfe, children }) {
   const [offen, setOffen] = useState(false)
   const id = useId()
@@ -199,13 +191,7 @@ export function Kopf({ titel, text, icon: Icon, farbe = 'var(--akzent-text)', hi
         </div>
       </div>
       {text && <p>{text}</p>}
-      {h && offen && (
-        <section className="hilfe-karte" id={id} aria-label={`So geht’s: ${titel}`}>
-          <ol>{h.schritte.map(([t, x], i) => <li key={t}><span className="kreis" aria-hidden="true">{i + 1}</span><div><b>{t}</b><span>{x}</span></div></li>)}</ol>
-          {h.tipp && <p className="hilfe-tipp"><Info size={18} aria-hidden="true" /><span>{h.tipp}</span></p>}
-          <Knopf className="klein" onClick={() => setOffen(false)}>Alles klar</Knopf>
-        </section>
-      )}
+      {h && offen && <Hilfe name={hilfe} id={id} zu={() => setOffen(false)} />}
     </header>
   )
 }
@@ -550,8 +536,15 @@ export const typenText = (typen) => {
 }
 const ablagen = new Set()
 
-// Einmal im Gerüst: Datei irgendwo auf die Seite fallen gelassen (der Browser würde sie sonst öffnen und das Tool verlassen)
-export function useSeitenAblage() {
+// Diese Seite nimmt Dateien, egal wo sie fallen: fn(Dateien, dataTransfer)
+export function useAblage(fn) {
+  const aktuell = useRef(fn); aktuell.current = fn
+  useEffect(() => { ablagen.add(aktuell); return () => { ablagen.delete(aktuell) } }, [])
+}
+
+// Einmal im Gerüst: Datei irgendwo auf die Seite fallen gelassen (der Browser würde sie sonst öffnen und das Tool verlassen).
+// sonst(dataTransfer): Die offene Seite nimmt selbst keine Dateien.
+export function useSeitenAblage(sonst) {
   const melden = useMeldung()
   useEffect(() => {
     let uhr
@@ -568,12 +561,13 @@ export function useSeitenAblage() {
       const erledigt = e.defaultPrevented
       e.preventDefault()
       if (erledigt) return
-      if (ablagen.size === 1) [...ablagen][0].current(e.dataTransfer.files)
-      else melden(ablagen.size ? 'Bitte die Datei genau auf eine der gestrichelten Flächen ziehen.' : 'Hier kann ich mit einer Datei nichts anfangen. Wähle links zuerst ein Werkzeug.', 'info')
+      if (ablagen.size === 1) [...ablagen][0].current(e.dataTransfer.files, e.dataTransfer)
+      else if (ablagen.size) melden('Bitte die Datei genau auf eine der Flächen ziehen.', 'info')
+      else if (!document.documentElement.classList.contains('fenster-offen')) sonst(e.dataTransfer)
     }
     window.addEventListener('dragover', ueber); window.addEventListener('drop', fallen)
     return () => { window.removeEventListener('dragover', ueber); window.removeEventListener('drop', fallen); clearTimeout(uhr) }
-  }, [melden])
+  }, [melden, sonst])
 }
 
 export function DateiZeile({ name, info, icon: Icon = FileText, entfernen, entfernenText = 'Entfernen', laeuft }) {
@@ -609,9 +603,7 @@ export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gr
     if (ok.length > 1 && !mehrere) melden(`Hier geht nur eine Datei – ich nehme «${ok[0].name}».`, 'info')
     if (ok.length) { if (!falsch.length) window.dispatchEvent(new Event('fehler-weg')); onDateien(mehrere ? ok : [ok[0]]) }
   }
-  const aktuell = useRef(nehmen)
-  aktuell.current = nehmen
-  useEffect(() => { ablagen.add(aktuell); return () => { ablagen.delete(aktuell) } }, [])
+  useAblage(nehmen)
   return (
     <div>
       <div className={klassen('ablage', gross && 'gross', kompakt && 'kompakt', drueber && 'drueber')} ref={flaeche} onPointerEnter={() => setDran(true)} onPointerLeave={() => setDran(false)}

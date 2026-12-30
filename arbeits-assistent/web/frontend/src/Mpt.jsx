@@ -35,6 +35,46 @@ function Zeile({ z, pms, aendern }) {
   )
 }
 
+const vorbereiten = (erg) => erg.zeilen.map((z) => ({ ...z, faellig_gelesen: z.faellig }))
+async function uebernehmenLassen(los, melden, zeilen) {
+  const r = await los(() => post('/mpt/uebernehmen', { zeilen }))
+  if (!r) return false
+  const teile = [r.neu && `${r.neu} neu`, r.aktualisiert && `${r.aktualisiert} aktualisiert`, r.erledigt && `${r.erledigt} abgehakt (in Produktion)`, r.uebersprungen && `${r.uebersprungen} übersprungen`].filter(Boolean)
+  melden(`MPT übernommen: ${teile.join(', ') || 'nichts geändert'}`)
+  for (const e of ['aufgaben-geaendert', 'aufgaben-neu-laden']) window.dispatchEvent(new Event(e))
+  return true
+}
+
+function Liste({ erg, zeilen, setZeilen, zu }) {
+  return (
+    <div className="stapel" style={{ gap: '.85rem' }}>
+      {erg.hinweise.map((h) => <Hinweis key={h} art="warnung">{h}</Hinweis>)}
+      {zeilen.some((z) => z.in_produktion) && <Hinweis>Was «In Produktion» ist, hat das Marketing schon übernommen. Dafür wird keine Aufgabe angelegt; eine offene wird abgehakt.</Hinweis>}
+      {!erg.pms.length && zeilen.length > 0 && <Hinweis>Tipp: Erfasse deine PMs unter <Link to="/einstellungen?bereich=pms" onClick={zu}>Einstellungen › PMs</Link>, dann wird automatisch zugeordnet.</Hinweis>}
+      <div className="mpt-liste">
+        {zeilen.map((z, i) => <Zeile key={z.ref} z={z} pms={erg.pms} aendern={(neu) => setZeilen((l) => l.map((x, j) => (j === i ? { ...x, ...neu } : x)))} />)}
+      </div>
+      <p className="sehr-leise" style={{ margin: 0 }}>Gelesen aus: {erg.motor}{erg.kopf ? ', Kopfzeile erkannt' : ', ohne Kopfzeile'}. Erinnert wirst du 3 Arbeitstage vor der Frist.</p>
+    </div>
+  )
+}
+
+// Rechts im Chat: gelesene Einträge prüfen und übernehmen
+export function MptErgebnis({ erg }) {
+  const [zeilen, setZeilen] = useState(() => vorbereiten(erg))
+  const [fertig, setFertig] = useState(false)
+  const [laeuft, los] = useAktion()
+  const melden = useMeldung()
+  const gewaehlt = zeilen.filter((z) => z.uebernehmen)
+  return (
+    <div className="stapel mpt-ergebnis">
+      {fertig ? <Hinweis art="ok" titel="Übernommen.">Du findest sie unter <Link to="/aufgaben">Was steht an</Link>.</Hinweis>
+        : <div><Knopf art="haupt" icon={Check} laeuft={laeuft} disabled={!gewaehlt.length} onClick={async () => { if (await uebernehmenLassen(los, melden, gewaehlt)) setFertig(true) }}>{n(gewaehlt.length, 'Aufgabe', 'Aufgaben')} übernehmen</Knopf></div>}
+      <Liste erg={erg} zeilen={zeilen} setZeilen={setZeilen} />
+    </div>
+  )
+}
+
 export default function MptEinlesen({ zu, fertig }) {
   const [bilder, setBilder] = useState([])
   const [text, setText] = useState('')
@@ -46,7 +86,7 @@ export default function MptEinlesen({ zu, fertig }) {
 
   const auslesen = async (kopiert) => {
     const r = await losLesen(() => hochladen('/mpt/lesen', { dateien: bilder, text: kopiert ?? text }))
-    if (r) { setErg(r); setZeilen(r.zeilen.map((z) => ({ ...z, faellig_gelesen: z.faellig }))) }
+    if (r) { setErg(r); setZeilen(vorbereiten(r)) }
   }
   // Kopierte MPT-Zeilen: Strg+V irgendwo im Fenster genügt (Screenshots nimmt die Fläche selbst)
   useEffect(() => {
@@ -61,13 +101,7 @@ export default function MptEinlesen({ zu, fertig }) {
     return () => window.removeEventListener('paste', einfuegen)
   })
   const gewaehlt = zeilen.filter((z) => z.uebernehmen)
-  const uebernehmen = async () => {
-    const r = await losSpeichern(() => post('/mpt/uebernehmen', { zeilen: gewaehlt }))
-    if (!r) return
-    const teile = [r.neu && `${r.neu} neu`, r.aktualisiert && `${r.aktualisiert} aktualisiert`, r.erledigt && `${r.erledigt} abgehakt (in Produktion)`, r.uebersprungen && `${r.uebersprungen} übersprungen`].filter(Boolean)
-    melden(`MPT übernommen: ${teile.join(', ') || 'nichts geändert'}`)
-    fertig(); zu()
-  }
+  const uebernehmen = async () => { if (await uebernehmenLassen(losSpeichern, melden, gewaehlt)) { fertig(); zu() } }
 
   return (
     <Fenster titel="MPT einlesen" icon={Megaphone} zu={zu} breit ungespeichert={!!erg && gewaehlt.length > 0}
@@ -94,15 +128,7 @@ export default function MptEinlesen({ zu, fertig }) {
           <p className="sehr-leise" style={{ margin: 0 }}>Alles wird nur auf diesem Laptop gelesen. Der Screenshot wird nicht gespeichert.</p>
         </div>
       ) : (
-        <div className="stapel" style={{ gap: '.85rem' }}>
-          {erg.hinweise.map((h) => <Hinweis key={h} art="warnung">{h}</Hinweis>)}
-          {zeilen.some((z) => z.in_produktion) && <Hinweis>Was «In Produktion» ist, hat das Marketing schon übernommen. Dafür wird keine Aufgabe angelegt; eine offene wird abgehakt.</Hinweis>}
-          {!erg.pms.length && zeilen.length > 0 && <Hinweis>Tipp: Erfasse deine PMs unter <Link to="/einstellungen?bereich=pms" onClick={zu}>Einstellungen › PMs</Link>, dann wird automatisch zugeordnet.</Hinweis>}
-          <div className="mpt-liste">
-            {zeilen.map((z, i) => <Zeile key={z.ref} z={z} pms={erg.pms} aendern={(neu) => setZeilen((l) => l.map((x, j) => (j === i ? { ...x, ...neu } : x)))} />)}
-          </div>
-          <p className="sehr-leise" style={{ margin: 0 }}>Gelesen aus: {erg.motor}{erg.kopf ? ', Kopfzeile erkannt' : ', ohne Kopfzeile'}. Erinnert wirst du 3 Arbeitstage vor der Frist.</p>
-        </div>
+        <Liste erg={erg} zeilen={zeilen} setZeilen={setZeilen} zu={zu} />
       )}
     </Fenster>
   )

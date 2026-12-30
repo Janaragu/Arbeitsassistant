@@ -8,23 +8,25 @@ Alle Outlook-Aufrufe laufen über den einen Outlook-Thread (web.gemeinsam.im_out
 
 import datetime as dt
 import json
+import threading
 import time
-from pathlib import Path
+from collections import OrderedDict
 
 from fastapi import APIRouter, Body, File, Form, UploadFile
+from fastapi.responses import Response
 
 import anhang
-import assistent
 import hintergrund
 import ki
 import lernen
+import mail_anhaenge
 import mail_arbeit
 import mail_logik
 import mail_quelle
 import pendenzen
 import wissen
-from web.gemeinsam import XLSX, download_merken, fehler, im_outlook_thread, outlook, sauber
-from web.r_start import ki_info_text
+from web.gemeinsam import auftrag_starten, datei_antwort, fehler, im_outlook_thread, outlook, sauber
+from web.r_start import ki_info_kurz, ki_info_text
 from web import mail_stand, r_wissen
 
 router = APIRouter(prefix="/api/mail")
@@ -37,8 +39,8 @@ STIL_ICH = "Wie ich (meine gesendeten Mails)"
 STIL_NEUTRAL = "Neutral"
 
 Z = {"bereiche": {}, "einordnung": {}, "auftrag": None, "uebernommen": set(), "dauer": {}, "team_name": "",
-     "postfaecher": None, "anhaenge": {}, "entwuerfe": {}, "warnung": None,
-     "stand_zeit": None, "einstellungen": {}, "versucht": False}
+     "postfaecher": None, "entwuerfe": {}, "warnung": None,
+     "stand_zeit": None, "einstellungen": {}, "versucht": False, "weitere": OrderedDict()}
 
 
 def _wiederherstellen():
@@ -73,6 +75,37 @@ def _mail(mail_id):
     if m is None:
         fehler("Diese Mail ist nicht mehr geladen. Bitte die Mails neu laden.", 404)
     return m
+
+
+def geladene():
+    """Die Mails auf der Seite «Mails» (auch vom letzten Mal)."""
+    _wiederherstellen()
+    return _alle()
+
+
+def bekannt(mails):
+    """Mails aus einer Suche im Chat merken, damit man sie öffnen und beantworten kann."""
+    for m in mails:
+        Z["weitere"][m.id] = m
+        Z["weitere"].move_to_end(m.id)
+    while len(Z["weitere"]) > 300:
+        Z["weitere"].popitem(last=False)
+
+
+def mail_holen(mail_id):
+    """Geladene Mail, sonst aus einer Suche oder aus den gespeicherten Angaben (Aufgabe aus einer älteren Mail). Fehler 404, wenn es sie nicht gibt."""
+    m = next((x for x in _alle() for x in [x, *x.aeltere] if x.id == mail_id), None) or Z["weitere"].get(mail_id)
+    if m is None and (z := pendenzen.mail(mail_id)) and mail_quelle.outlook_vorhanden() and not str(mail_id).startswith("datei:"):
+        m = mail_quelle.Mail(z["id"], z["betreff"] or "", z["absender"] or "", dt.datetime.fromisoformat(z["datum"]), quelle="outlook", store_id=z["store_id"] or "",
+                             lader=lambda: outlook("text_lesen", z["id"], z["store_id"] or ""))
+    if m is None:
+        fehler("Diese Mail ist nicht mehr geladen. Bitte die Mails neu laden.", 404)
+    return m
+
+
+def anhaenge_holen(m):
+    """[(Name, Bytes)] aus Outlook oder aus der hineingezogenen Mail-Datei."""
+    return (m.dateien or []) if m.quelle != "outlook" else outlook("anhaenge", m.id, m.store_id, m.betreff, m.datum)
 
 
 def _dran(m, e):
@@ -156,7 +189,11 @@ def _einordnen_und_merken(bereiche, neu_einordnen, dauer, team_name):
     if alt:
         alt.abbrechen = True
     Z.update(bereiche=bereiche, einordnung=einordnung, uebernommen=set(), dauer=dauer, entwuerfe={},
-             auftrag=mail_arbeit.KiAuftrag(auftraege).starten(), team_name=team_name, stand_zeit=dt.datetime.now())
+             team_name=team_name, stand_zeit=dt.datetime.now(), auftrag=None)
+    if hintergrund.einstellungen()["anhaenge"]:                 # Anhänge gleich mitlesen: zuerst dort, wo du dran bist
+        alle = [m for liste in bereiche.values() for m in liste]
+        mail_anhaenge.starten(sorted(alle, key=lambda m: (not _dran(m, einordnung[m.id]), PRIO_RANG.get(einordnung[m.id]["prio"], 1), -m.datum.timestamp())), anhaenge_holen)
+    Z["auftrag"] = mail_arbeit.KiAuftrag(auftraege).starten()
     _merken()
 
 
@@ -230,7 +267,8 @@ def _status(m):
     return ("Beantwortet" if m.status == "beantwortet" else "Weitergeleitet") + wann + von
 
 
-def _mail_json(m, e, auftrag):
+def _mail_json(m, e, auftrag, gemerkt):
+    anh = mail_anhaenge.fuer_anzeige(m.id, gemerkt.get(m.id))
     return {"id": m.id, "betreff": m.betreff or "(ohne Betreff)", "absender": m.absender, "datum": m.datum,
             "postfach": m.postfach if m.bereich == "team" else "", "quelle": m.quelle, "store_id": m.store_id,
             "gelesen": m.gelesen, "status": m.status, "status_text": _status(m), "verlauf_anzahl": len(m.aeltere) + 1,
@@ -241,8 +279,8 @@ def _mail_json(m, e, auftrag):
                                                      else "") + (f" · {e['sekunden']} s" if e.get("sekunden") else ""),
             "nur_regeln": e.get("quelle", "").startswith("Regeln") and not e.get("wartet"),
             "wartet": bool(e.get("wartet") and m.id not in (auftrag.ergebnisse if auftrag else {})),
-            "aufgaben": pendenzen.aufgaben_der_mail(m.id), "dran": _dran(m, e),
-            "anhaenge_gelesen": Z["anhaenge"].get(m.id) is not None or hintergrund.anhaenge(m.id) is not None}
+            "aufgaben": pendenzen.aufgaben_der_mail(m.id), "dran": _dran(m, e), "hat_anhang": m.hat_anhang,
+            "anhaenge": anh, "aktionen": mail_anhaenge.aktionen(anh)}
 
 
 @router.get("/liste")
@@ -263,14 +301,14 @@ def liste():
     if d_hg and Z.get("stand_zeit"):
         bekannt = {m.id for m in _alle()}
         neu_seit = sum(1 for x in d_hg.neu if x["zeit"] > Z["stand_zeit"] and x["id"] not in bekannt)
-    bereiche = []
+    bereiche, gemerkt = [], pendenzen.anhaenge_aller([m.id for m in _alle()])
     for b, mails in Z["bereiche"].items():
         sortiert = sorted(mails, key=lambda m: (WER_RANG.get(einordnung[m.id].get("wer", "ich"), 0),
                                                 STATUS_RANG.get(m.status, 0), PRIO_RANG.get(einordnung[m.id]["prio"], 1),
                                                 -m.datum.timestamp()))
         bereiche.append({"key": b, "name": BEREICH_NAME.get(b, b) + (f": {Z['team_name']}" if b == "team" and
                                                                      Z.get("team_name") else ""),
-                         "mails": [_mail_json(m, einordnung[m.id], auftrag) for m in sortiert]})
+                         "mails": [_mail_json(m, einordnung[m.id], auftrag, gemerkt) for m in sortiert]})
     alle = _alle()
     ki_fehler = next((e["ki"]["fehler"] for e in einordnung.values() if e.get("ki") and "fehler" in e["ki"]), None)
     dauer = [f"{n} {s} s" for n, s in Z["dauer"].items()]
@@ -280,7 +318,7 @@ def liste():
         "geladen": bool(Z["bereiche"]), "bereiche": bereiche,
         "stand": {"zeit": Z.get("stand_zeit"), **(Z.get("einstellungen") or {})} if Z.get("stand_zeit") else None,
         "neu_seit_stand": neu_seit, "nur_gemerkt": Z["auftrag"] is None and bool(Z["bereiche"]), "warnung": Z["warnung"], "ki_fehler": ki_fehler,
-        "dauer": " · ".join(dauer),
+        "dauer": " · ".join(dauer), "anhaenge": mail_anhaenge.stand(), "anhaenge_lesen": hintergrund.einstellungen()["anhaenge"],
         "ki": {"laeuft": bool(auftrag and auftrag.laeuft), "erledigt": auftrag.erledigt if auftrag else 0,
                "gesamt": auftrag.gesamt if auftrag else 0, "aktuell": auftrag.aktuell if auftrag else "",
                "schnitt": auftrag.schnitt if auftrag else None, "fehler": auftrag.fehler if auftrag else None},
@@ -314,12 +352,13 @@ def verlauf(d: dict = Body(...)):
 @router.post("/ki_einordnen")
 def ki_einordnen(d: dict = Body(...)):
     m = _mail(d["id"])
-
-    def lauf():
-        neu = mail_logik.einordnen(m, mail_logik.verlauf_fuer_ki(m))
-        pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"), neu.get("stichworte"))
-        Z["einordnung"][m.id] = neu
-    im_outlook_thread(lauf)
+    kontext = im_outlook_thread(mail_logik.verlauf_fuer_ki, m)             # nur das Lesen braucht Outlook, die KI nicht
+    anh = anhang.fuer_ki(mail_anhaenge.da(m.id))
+    neu = mail_logik.einordnen(m, kontext + ("\n\n" + anh if anh else ""))
+    if (neu.get("ki") or {}).get("fehler"):
+        fehler(neu["ki"]["fehler"])
+    pendenzen.mail_speichern(m, neu["kategorie"], neu["prio"], neu["aufgaben"], neu.get("wer"), neu.get("stichworte"))
+    Z["einordnung"][m.id] = neu
     _merken()
     return {"ok": True}
 
@@ -370,70 +409,88 @@ def oeffnen(d: dict = Body(...)):
 # -----------------------------------------------------------------------------
 #  Anhänge
 # -----------------------------------------------------------------------------
-def _anhang_json(a):
-    return {k: v for k, v in a.items() if k not in ("inhalt", "text", "excel")} | {"hat_excel": "excel_token" in a}
-
-
-def _analysen(mail_id):
-    erg = Z["anhaenge"].get(mail_id)
-    if erg is None:
-        erg = hintergrund.anhaenge(mail_id)
-        if erg is not None:
-            Z["anhaenge"][mail_id] = erg
-    return erg
-
-
 @router.post("/anhaenge")
 def anhaenge(d: dict = Body(...)):
-    """Schon ausgewertete Anhänge zeigen – oder mit lesen=true jetzt lesen und auswerten."""
-    m = _mail(d["id"])
-    erg = _analysen(m.id)
-    if erg is None and d.get("lesen"):
+    """Schon gelesene Anhänge zeigen, mit lesen=true jetzt lesen (auch bei Aufgaben aus älteren Mails). Die KI fasst sie danach zusammen."""
+    m = mail_holen(d["id"])
+    if d.get("lesen") and mail_anhaenge.da(m.id) is None:
         try:
-            dateien = outlook("anhaenge", m.id, m.store_id, m.betreff, m.datum)
+            mail_anhaenge.lesen(m, anhaenge_holen)
         except Exception as f:  # noqa: BLE001
             fehler(f"Anhänge konnten nicht gelesen werden: {f}")
-        erg = []
-        for name, inhalt in dateien:
-            if inhalt is None:
-                erg.append({"name": name, "fehler": "Zu gross – bitte direkt in Outlook öffnen."})
-                continue
-            a = anhang.analysieren(name, inhalt, betreff=m.betreff)
-            a["inhalt"] = inhalt
-            erg.append(a)
-        Z["anhaenge"][m.id] = erg
-    return sauber(None if erg is None else [_anhang_json(a) for a in erg])
+
+        def nachher():
+            with ki.im_hintergrund():
+                mail_anhaenge.zusammenfassen(m)
+        if mail_anhaenge.da(m.id):
+            threading.Thread(target=nachher, name="anhang-ki", daemon=True).start()
+    return sauber(mail_anhaenge.fuer_anzeige(m.id, (pendenzen.mail(m.id) or {}).get("anhaenge")))
 
 
-def _anhang(d):
-    erg = _analysen(d["id"])
-    if not erg or not (0 <= int(d["nr"]) < len(erg)):
-        fehler("Anhang nicht gefunden – bitte nochmals lesen.", 404)
-    return erg[int(d["nr"])]
+@router.post("/anhaenge_lesen")
+def anhaenge_lesen(d: dict = Body(...)):
+    """Schalter «Anhänge von selbst lesen»."""
+    hintergrund.einstellungen_setzen(anhaenge=bool(d.get("an")))
+    return {"ok": True}
 
 
-@router.post("/anhang/excel")
-def anhang_excel(d: dict = Body(...)):
-    a = _anhang(d)
-    excel = assistent.preisliste(a["name"], a["inhalt"])[0]
-    name = Path(a["name"]).stem + "_bereinigt.xlsx"
-    a["excel_token"] = download_merken(excel, name, XLSX)
-    return {"token": a["excel_token"], "name": name}
+def anhang_datei(mail_id, nr):
+    """Ein Anhang mit Inhalt (bei Bedarf nochmals aus der Mail geholt)."""
+    try:
+        a = mail_anhaenge.inhalt(mail_holen(mail_id), int(nr), anhaenge_holen)
+    except LookupError as f:
+        fehler(str(f), 404)
+    except RuntimeError as f:
+        fehler(f"Der Anhang konnte nicht gelesen werden: {f}")
+    if a.get("inhalt") is None:
+        fehler(a.get("fehler") or "Der Anhang konnte nicht gelesen werden.")
+    return a
 
 
 @router.post("/anhang/oeffnen")
 def anhang_oeffnen(d: dict = Body(...)):
     """Anhang auf der passenden Seite weiterbearbeiten: Datenblatt oder Preisliste (Hintergrund-Auftrag)."""
     from web import r_werkzeuge
-    a = _anhang(d)
+    a = anhang_datei(d["id"], d["nr"])
     if d.get("als") == "datenblatt":
         return r_werkzeuge.datenblatt_ablegen(a["name"], a["inhalt"])
     return r_werkzeuge.liste_auftrag(a["name"], a["inhalt"])
 
 
+@router.post("/anhang/laden")
+def anhang_laden(d: dict = Body(...)):
+    """Anhang im Original herunterladen."""
+    a = anhang_datei(d["id"], d["nr"])
+    return datei_antwort(a["inhalt"], a["name"], "application/octet-stream")
+
+
+@router.get("/anhang/bild")
+def anhang_bild(id: str, nr: int, b: int = 900):  # noqa: A002 – so heisst es in der Adresse
+    """Bild aus einer Mail oder die erste Seite eines PDF als Vorschau."""
+    import io
+    a = anhang_datei(id, nr)
+    b = max(120, min(2000, b))
+    if a["name"].lower().endswith(".pdf"):
+        import zeichnung
+        bilder = zeichnung.bilder(a["inhalt"], b, [0])
+        if not bilder:
+            fehler("Keine Vorschau.", 404)
+        return Response(bilder[0], media_type="image/png", headers={"Cache-Control": "private, max-age=600"})
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(a["inhalt"])) as bild:
+            bild = bild.convert("RGB")
+            bild.thumbnail((b, b * 2))
+            puffer = io.BytesIO()
+            bild.save(puffer, "JPEG", quality=88)
+    except Exception:  # noqa: BLE001
+        fehler("Keine Vorschau.", 404)
+    return Response(puffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
 @router.post("/anhang/wissen")
 def anhang_wissen(d: dict = Body(...)):
-    a = _anhang(d)
+    a = anhang_datei(d["id"], d["nr"])
     wissen.datei_speichern(a["name"], a["inhalt"])
     r_wissen.einlesen_starten()
     return {"ok": True}
@@ -441,20 +498,28 @@ def anhang_wissen(d: dict = Body(...)):
 
 @router.post("/anhang/frage")
 def anhang_frage(d: dict = Body(...)):
-    a = _anhang(d)
-    try:
-        antwort, info = ki.json_anfrage("wissen_antwort", wissen.SYSTEM,
-                                        f"Auszüge:\n\n[1] Quelle: {a['name']}\n{a['text'][:5000]}\n\nFrage: {d['frage']}",
-                                        wissen.SCHEMA_ANTWORT)
-    except ki.KiNichtVerfuegbar as f:
-        fehler(f"Die KI ist gerade nicht verfügbar: {f}")
-    a.setdefault("antworten", []).append([d["frage"], antwort.get("antwort", "")])
-    return {"antwort": antwort.get("antwort", ""), "info": ki_info_text(info)}
+    """Frage zu einem Anhang, Antwort Wort für Wort (Auftrag). Steht sie in einer Tabelle, kommt sie ohne KI."""
+    a, frage = anhang_datei(d["id"], d["nr"]), (d.get("frage") or "").strip()
+    if not frage:
+        fehler("Bitte eine Frage eingeben.")
+
+    def lauf(auftrag):
+        if a.get("unterlage") is None:
+            try:
+                a["unterlage"] = wissen.Unterlage(a["name"], a["inhalt"])
+            except wissen.WissenFehler as f:
+                raise RuntimeError(str(f)) from f
+        return r_wissen.antwort_json(frage, wissen.antworten(frage, beim_text=r_wissen.mitlesen(auftrag, frage), griff=auftrag, unterlage=a["unterlage"]))
+    return auftrag_starten(lauf).json()
 
 
 # -----------------------------------------------------------------------------
 #  Antwort-Vorschläge und Outlook-Fenster
 # -----------------------------------------------------------------------------
+def _kategorie(m):
+    return (Z["einordnung"].get(m.id) or pendenzen.mail(m.id) or {}).get("kategorie") or "Info"
+
+
 def _stil_texte(wahl, mail):
     if wahl == STIL_ICH and mail.quelle == "outlook":
         gesendet = [g for g in mail_quelle.outlook().gesendete(60) if not g["weiterleitung"]]
@@ -469,53 +534,56 @@ def _stil_texte(wahl, mail):
     return [], ""
 
 
+def vorschlaege_machen(m, stil_wahl, hinweis="", griff=None):
+    """2–3 Antwort-Vorschläge mit ganzem Verlauf und Anhängen. Rückgabe {"liste", "info"}. Wirft KiNichtVerfuegbar."""
+    kat = _kategorie(m)
+
+    def lesen():                                                           # alles, was Outlook braucht, auf einmal
+        text = mail_logik.verlauf_fuer_ki(m)
+        try:
+            vorbilder, name = _stil_texte(stil_wahl, m)
+        except Exception:  # noqa: BLE001
+            vorbilder, name = [], ""
+        return text, vorbilder, name, m.text
+    verlauf_text, vorbilder, stil_name, _ = im_outlook_thread(lesen)
+    anh = anhang.fuer_ki(mail_anhaenge.da(m.id))
+    liste_, info_ = mail_logik.antwort_vorschlaege(m, kat, verlauf_text + ("\n\n" + anh if anh else ""), hinweis, vorbilder, stil_name)
+    zahl = len(mail_logik.stil_beispiele(vorbilder)) if vorbilder else 0
+    stil = f"{zahl} deiner Mails" if zahl > 1 and stil_name == "ich" else f"{zahl} Vorbild-Mails" if zahl > 1 else ""
+    erg = {"liste": liste_, "info": ki_info_text(info_) + (f" · Stil aus {stil}" if stil else ""), "info_kurz": ki_info_kurz(info_) + (f" Im Stil von {stil}." if stil else "")}
+    Z["entwuerfe"][m.id] = erg
+    return erg
+
+
 @router.post("/vorschlaege")
 def vorschlaege(d: dict = Body(...)):
-    m = _mail(d["id"])
-    stil_wahl, hinweis = d.get("stil") or STIL_ICH, d.get("hinweis") or ""
+    m, stil_wahl = mail_holen(d["id"]), d.get("stil") or STIL_ICH
     if stil_wahl in stil_optionen():
         lernen.wert_setzen("stil_wahl", stil_wahl)
-    kat = Z["einordnung"][m.id]["kategorie"]
-
-    def lauf():
-        verlauf_text = mail_logik.verlauf_fuer_ki(m)
-        anh = anhang.fuer_ki(_analysen(m.id) or [])
-        if anh:
-            verlauf_text += "\n\n" + anh
-        try:
-            vorbilder, stil_name = _stil_texte(stil_wahl, m)
-        except Exception:  # noqa: BLE001
-            vorbilder, stil_name = [], ""
-        liste_, info_ = mail_logik.antwort_vorschlaege(m, kat, verlauf_text, hinweis, vorbilder, stil_name)
-        stil = f"{len(mail_logik.stil_beispiele(vorbilder))} Vorbild-Mails" if vorbilder else ""
-        return liste_, info_, stil
     try:
-        vorschlag_liste, info_, stil = im_outlook_thread(lauf)
+        return sauber(vorschlaege_machen(m, stil_wahl, d.get("hinweis") or ""))
     except ki.KiNichtVerfuegbar as f:
-        fehler(f"Keine Vorschläge möglich: {f}")
-    erg = {"liste": vorschlag_liste, "info": ki_info_text(info_) + (f" · Stil aus {stil}" if stil else "")}
-    Z["entwuerfe"][m.id] = erg
-    return sauber(erg)
+        fehler(f"Keine Vorschläge möglich. {f}")
 
 
 @router.post("/fenster")
 def fenster(d: dict = Body(...)):
-    m = _mail(d["id"])
+    m = mail_holen(d["id"])
     try:
         outlook("antwort_fenster", m.id, d["text"], d["art"], m.store_id,
                 d.get("an", "") if d["art"] == "weiterleiten" else "", m.betreff, m.datum)
     except Exception as f:  # noqa: BLE001
         fehler(f"Outlook-Fenster konnte nicht geöffnet werden: {f}")
-    gelernt = lernen.antwort_merken(m.betreff, Z["einordnung"][m.id]["kategorie"], d.get("original", ""), d["text"])
+    gelernt = lernen.antwort_merken(m.betreff, _kategorie(m), d.get("original", ""), d["text"])
     return {"gelernt": bool(gelernt)}
 
 
 @router.post("/entwurf")
 def entwurf(d: dict = Body(...)):
-    m = _mail(d["id"])
+    m = mail_holen(d["id"])
     try:
         outlook("entwurf_anlegen", m.id, d["text"], m.store_id)
     except Exception as f:  # noqa: BLE001
         fehler(f"Entwurf konnte nicht gespeichert werden: {f}")
-    lernen.antwort_merken(m.betreff, Z["einordnung"][m.id]["kategorie"], d.get("original", ""), d["text"])
+    lernen.antwort_merken(m.betreff, _kategorie(m), d.get("original", ""), d["text"])
     return {"ok": True}

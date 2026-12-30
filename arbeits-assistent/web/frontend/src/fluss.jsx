@@ -133,7 +133,11 @@ export class Wellen {
 }
 
 // Wasserbecken in einer Fläche. pegel 0…1; bewegt sich nur, solange etwas passiert.
-export function Becken({ pegel = 0.2, unruhig = false, stoss }) {
+export function Becken(props) {
+  const { einstellungen: { aussehen: { stil } } } = useProfil()
+  return stil === 'fluessig' ? <Wasserbecken {...props} /> : null          // Wasser gibt es nur im Design «Flüssiges Glas»
+}
+function Wasserbecken({ pegel = 0.2, unruhig = false, stoss }) {
   const ref = useRef(null), ziel = useRef({}); ziel.current = { pegel, unruhig }
   const wecken = useRef(() => {})
   const { einstellungen: { aussehen: a } } = useProfil()

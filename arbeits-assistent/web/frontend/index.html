@@ -17,13 +17,12 @@
           var s = document.createElement('style'); s.id = 'aussehen'; s.textContent = v[t]; document.head.appendChild(s)
         }
         e.dataset.thema = t
-        // Wie viel Platz das Fenster hat, gemessen in der Schriftgrösse dieser Person: grosse Schrift braucht früher das kompakte Menü
+        // Wie viel Platz das Fenster hat, gemessen in der Schriftgrösse dieser Person: grosse Schrift braucht früher die schmale Anordnung
         e.style.fontSize = '100%'; var px = parseFloat(getComputedStyle(e).fontSize) || 16; e.style.fontSize = ''
         window.platzSetzen = function () {
           var d = e.dataset, b = window.innerWidth / px / ({ gross: 1.125, 'sehr-gross': 1.27 }[d.schrift] || 1)
-          var platz = b <= 61 ? 'eng' : b < 78 ? 'normal' : b < 90 ? 'weit' : 'sehr-weit', leiste = d.menue === 'schmal' || b <= 61 ? 'ja' : 'nein'
+          var platz = b <= 61 ? 'eng' : b < 78 ? 'normal' : b < 90 ? 'weit' : 'sehr-weit'
           if (d.platz !== platz) d.platz = platz
-          if (d.leiste !== leiste) d.leiste = leiste
         }
         window.platzSetzen(); window.addEventListener('resize', window.platzSetzen)
       })()

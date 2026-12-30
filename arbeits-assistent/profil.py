@@ -1,8 +1,8 @@
 """
 profil.py – persönliche Profile: jede Person stellt das Tool für sich ein
 
-Pro Person: Name, Rolle, Aussehen (Farbe, Hintergrund, Schrift …), Menü, Startseite, eigene PMs und wie PowerPoint und PDF
-aussehen sollen (Vorlage, Farbe, Logo, Zahlen). Aufgaben, Mails, Preislisten und Gelerntes gehören weiterhin allen, die
+Pro Person: Name, Rolle, Aussehen (Design, Farbe, Schrift …), Kästchen mit den Tools, Startseite, eigene PMs und wie PowerPoint
+und PDF aussehen sollen (Vorlage, Farbe, Logo, Zahlen). Aufgaben, Mails, Preislisten und Gelerntes gehören weiterhin allen, die
 diesen Arbeits-Assistenten nutzen. Ein Profil ist keine Anmeldung und schützt nichts – es richtet das Tool nur ein.
 Welches Profil gilt, sagt der Browser bei jeder Anfrage (Kopfzeile X-Profil).
 """
@@ -20,20 +20,23 @@ import lernen
 ORDNER = lernen.DATEN / "profile"
 AKTUELL = ContextVar("profil", default=None)
 ROLLEN = {"pma": "Product Manager Assistant", "pm": "Product Manager", "spm": "Senior Product Manager", "andere": "Andere Aufgabe"}
+FARBCODE = r"#[0-9a-fA-F]{6}"
 FARBEN = ("#0E7490", "#1D4ED8", "#6D3FD1", "#B4236E", "#C2183C", "#B4530A", "#15803D", "#475569")
+STILE = ("fluessig", "lichtraum", "tafel", "schaltplan", "papier", "plakat", "futur", "bluete", "effizient", "einfach", "produktiv")
 STANDARD = {
-    "aussehen": {"thema": "auto", "akzent": "#0E7490", "hintergrund": "fluss", "effekte": "voll", "glas": 55, "ecken": "rund", "dichte": "normal", "schriftart": "manrope",
-                 "schrift": "normal", "kontrast": "normal", "bewegung": "normal"},
-    "menue": {"folge": [], "aus": [], "art": "breit"},
-    "start": {"folge": ["heute", "woche", "mails", "warten"], "seite": "/", "chips": []},
+    # je_stil: was diese Person bei einem Design zuletzt gewählt hatte ({"papier": {"akzent", "thema", "ecken"}}), damit es beim Zurückwechseln wieder da ist
+    "aussehen": {"stil": "fluessig", "je_stil": {}, "thema": "auto", "akzent": "#0E7490", "hintergrund": "fluss", "effekte": "voll", "glas": 55, "ecken": "rund", "dichte": "normal",
+                 "schriftart": "manrope", "schrift": "normal", "kontrast": "normal", "bewegung": "normal"},
+    "menue": {"folge": [], "aus": []},
+    "start": {"karten": ["aufgaben", "trends"], "seite": "/", "chips": []},
     "ausgabe": {"vorlage": "", "farbe": "", "schrift": "", "zahlen": "genau", "diagramme": "genau", "groesse": "normal", "seitenzahl": True, "fusszeile": "", "autor": "", "sofort": True},
     "arbeit": {"pms": [], "liste": "importtool"},
     "assistent": {"antwort": "normal", "gruss": ""},
 }
-WAHL = {("aussehen", "thema"): ("auto", "hell", "dunkel"), ("aussehen", "hintergrund"): ("fluss", "ruhig", "papier", "bild"), ("aussehen", "effekte"): ("voll", "leicht", "aus"),
+WAHL = {("aussehen", "stil"): STILE, ("aussehen", "thema"): ("auto", "hell", "dunkel"), ("aussehen", "hintergrund"): ("fluss", "ruhig", "papier", "bild"), ("aussehen", "effekte"): ("voll", "leicht", "aus"),
         ("aussehen", "ecken"): ("rund", "weich", "klar"), ("aussehen", "dichte"): ("luftig", "normal", "kompakt"), ("aussehen", "schriftart"): ("manrope", "atkinson", "system"),
         ("aussehen", "schrift"): ("normal", "gross", "sehr-gross"), ("aussehen", "kontrast"): ("normal", "stark"), ("aussehen", "bewegung"): ("normal", "wenig"),
-        ("menue", "art"): ("breit", "schmal"), ("ausgabe", "zahlen"): ("genau", "kurz"), ("ausgabe", "diagramme"): ("genau", "muster"), ("ausgabe", "groesse"): ("klein", "normal", "gross"),
+        ("ausgabe", "zahlen"): ("genau", "kurz"), ("ausgabe", "diagramme"): ("genau", "muster"), ("ausgabe", "groesse"): ("klein", "normal", "gross"),
         ("assistent", "antwort"): ("kurz", "normal", "ausfuehrlich")}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profile (id TEXT PRIMARY KEY, name TEXT NOT NULL, rolle TEXT, einstellungen TEXT, erstellt TEXT, zuletzt TEXT);
@@ -69,13 +72,18 @@ def _pruefen(neu):
                     v = max(0, min(100, int(v)))
                 except (TypeError, ValueError):
                     continue
+            elif isinstance(std, dict):                            # je_stil: jede Angabe einzeln prüfen
+                if not isinstance(v, dict):
+                    continue
+                v = {stil: {x: w for x, w in (angaben or {}).items() if x in ("thema", "ecken") and w in WAHL[(b, x)] or x == "akzent" and re.fullmatch(FARBCODE, str(w))}
+                     for stil, angaben in v.items() if stil in STILE and isinstance(angaben, dict)}
             elif isinstance(std, list):
                 if not isinstance(v, list):
                     continue
                 v = [x if isinstance(x, (str, dict)) else str(x) for x in v][:40]
             else:
                 v = str(v or "").strip()[:400]
-                if k in ("akzent", "farbe") and v and not re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+                if k in ("akzent", "farbe") and v and not re.fullmatch(FARBCODE, v):
                     continue
             aus.setdefault(b, {})[k] = v
     return aus

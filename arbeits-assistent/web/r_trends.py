@@ -1,5 +1,5 @@
 """
-web/r_trends.py – Trend-Radar: Einträge, Themen im Aufwind, Quellen, Aktualisieren, Vormerken beim PM.
+web/r_trends.py – Trends: Einträge, Themen im Aufwind, Quellen, Aktualisieren, Vormerken beim PM.
 """
 
 import datetime as dt
@@ -9,6 +9,7 @@ import threading
 from fastapi import APIRouter, Body
 
 import pendenzen
+import profil
 import trend_regeln
 import trends
 import zustaendigkeit
@@ -23,7 +24,8 @@ def zustand(tage: int = 60):
     e = trends.einstellungen()
     if e["an"]:
         trends.bereit()
-    liste = trends.eintraege(tage) if e["an"] else []
+    alle = trends.eintraege(tage, alle_status=True) if e["an"] else []           # auch ausgeblendete, die stehen in einem eigenen Reiter
+    liste = [x for x in alle if x["status"] != "verworfen"]
     letzte = trends.letzter_lauf()
     woche = (dt.datetime.now() - dt.timedelta(days=7)).isoformat()
     pro_pm = {}
@@ -34,7 +36,7 @@ def zustand(tage: int = 60):
     return sauber({
         "einstellungen": e, "laeuft": trends.STAND["laeuft"], "stand_text": trends.STAND["text"],
         "fehler": trends.STAND["fehler"] or (json.loads(letzte["fehler"]) if letzte and letzte["fehler"] else {}),
-        "letzte": letzte["zeit"] if letzte else None, "eintraege": liste,
+        "letzte": letzte["zeit"] if letzte else None, "eintraege": alle, "gesehen": trends.zuletzt_gesehen(profil.aktuell()["id"]), "meine_pms": profil.meine_pms(),
         "themen": [{"thema": t, "jetzt": n, "vorher": v, "prozent": p} for t, n, v, p in trends.themen_im_aufwind()] if e["an"] else [],
         "kennzahlen": {"neu_woche": sum(1 for x in unsere if x["datum"] >= woche),
                        "bei_uns": sum(1 for x in unsere if x["bei_uns"]),
@@ -43,6 +45,13 @@ def zustand(tage: int = 60):
         "pro_pm": pro_pm, "ohne_pm": len(liste) - len(unsere), "pms": [p["name"] for p in pendenzen.pms()], "pm_farben": pm_farben(),
         "zustaendigkeiten": zustaendigkeit.anzahl(), "themen_liste": list(trends.THEMEN),
         "themen_pm": trend_regeln.thema_pms(), "unbekannte_kuerzel": list(zustaendigkeit.unbekannte_kuerzel()) if zustaendigkeit.anzahl() else []})
+
+
+@router.post("/gesehen")
+def gesehen():
+    """Die Seite ist offen: Die Zahl in der Kopfzeile zählt ab jetzt neu."""
+    trends.gesehen_merken(profil.aktuell()["id"])
+    return {"ok": True}
 
 
 @router.post("/thema")

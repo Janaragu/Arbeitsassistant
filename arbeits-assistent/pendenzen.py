@@ -3,7 +3,7 @@ pendenzen.py – eingeordnete Mails und erkannte Aufgaben (lokal in daten/gelern
 
 Gespeichert wird pro Mail nur: Mail-ID, Betreff, Absender, Datum, Kategorie, Priorität.
 Pro Aufgabe: Text, Frist, Auftraggeber, PM, Quelle (Mail/MPT/eigene), Kachel (optional), Priorität, erledigt.
-Kein Mailtext, keine Zusammenfassung.
+Zu Anhängen nur Name, Art und Umfang («24 Artikel»). Kein Mailtext, kein Inhalt, keine Zusammenfassung.
 
 Jede Aufgabe gehört zu einem PM: automatisch über Auftraggeber/Absender (Namen und Kurzformen der PMs)
 oder über eine gelernte Zuordnung «Absender -> PM» (einmal von Hand zugeordnet, danach automatisch).
@@ -40,7 +40,7 @@ NACHTRAEGE = (("aufgaben", "pm", "TEXT"), ("aufgaben", "quelle", "TEXT DEFAULT '
               ("mails", "store_id", "TEXT"), ("aufgaben", "bereich", "TEXT"),
               ("mails", "absender_adresse", "TEXT"), ("mails", "wer", "TEXT"),
               ("aufgaben", "erinnern", "TEXT"), ("aufgaben", "erinnert", "INTEGER DEFAULT 0"),
-              ("mails", "stichworte", "TEXT"), ("aufgaben", "details", "TEXT"),
+              ("mails", "stichworte", "TEXT"), ("mails", "anhaenge", "TEXT"), ("aufgaben", "details", "TEXT"),
               ("aufgaben", "erledigt_am", "TEXT"),   # wann abgehakt (für «heute erledigt» und die Erledigt-Liste)
               ("aufgaben", "urtext", "TEXT"))        # ursprünglicher Text, falls die Aufgabe von Hand geändert wurde
 
@@ -308,8 +308,10 @@ def mail_speichern(mail, kategorie, prio, aufgaben, wer=None, stichworte=None):
         return pm_fuer(auftraggeber, mail.absender, texte=(adresse, mail.betreff))
 
     with closing(_verbindung()) as con, con:
-        con.execute("INSERT OR REPLACE INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, "
-                    "store_id, absender_adresse, wer, stichworte) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        con.execute("INSERT INTO mails (id, betreff, absender, datum, kategorie, prio, eingeordnet, store_id, absender_adresse, wer, stichworte) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET betreff=excluded.betreff, absender=excluded.absender, "
+                    "datum=excluded.datum, kategorie=excluded.kategorie, prio=excluded.prio, eingeordnet=excluded.eingeordnet, store_id=excluded.store_id, "
+                    "absender_adresse=excluded.absender_adresse, wer=excluded.wer, stichworte=excluded.stichworte",
                     (mail.id, mail.betreff[:200], mail.absender[:120], mail.datum.isoformat(timespec="minutes"),
                      kategorie, prio, jetzt, getattr(mail, "store_id", "") or "", adresse, wer,
                      json.dumps([str(s)[:40] for s in (stichworte or [])][:3], ensure_ascii=False) or None))
@@ -345,6 +347,44 @@ def mail_speichern(mail, kategorie, prio, aufgaben, wer=None, stichworte=None):
     with closing(_verbindung()) as con, con:
         for sql, werte in schritte:
             con.execute(sql, werte)
+
+
+def anhaenge_merken(mail_id, liste):
+    """Name, Art und Umfang der Anhänge zu einer schon eingeordneten Mail."""
+    with closing(_verbindung()) as con, con:
+        con.execute("UPDATE mails SET anhaenge=? WHERE id=?", (json.dumps(liste, ensure_ascii=False), mail_id))
+
+
+def mail(mail_id):
+    """Gespeicherte Angaben zu einer Mail (für «Was steht an», wenn sie nicht geladen ist) oder None."""
+    with closing(_verbindung()) as con:
+        z = con.execute("SELECT * FROM mails WHERE id=?", (mail_id,)).fetchone()
+    return _anhaenge_auspacken(dict(z)) if z else None
+
+
+def anhaenge_aller(mail_ids):
+    """{Mail-ID: gespeicherte Anhänge} für viele Mails auf einmal."""
+    with closing(_verbindung()) as con:
+        zeilen = con.execute("SELECT id, anhaenge FROM mails WHERE anhaenge IS NOT NULL").fetchall()
+    ids = set(mail_ids)
+    return {z["id"]: _anhaenge_auspacken(dict(z))["anhaenge"] for z in zeilen if z["id"] in ids}
+
+
+def mails_mit_anhang(tage=60):
+    """Gespeicherte Mails mit Anhängen, neueste zuerst: [{id, betreff, absender, datum, store_id, anhaenge}] (für den Chat: «die Preisliste von Anna»)."""
+    grenze = (dt.datetime.now() - dt.timedelta(days=tage)).isoformat()
+    with closing(_verbindung()) as con:
+        zeilen = con.execute("SELECT id, betreff, absender, datum, store_id, anhaenge FROM mails WHERE anhaenge IS NOT NULL AND anhaenge <> '[]' AND datum >= ? "
+                             "ORDER BY datum DESC LIMIT 200", (grenze,)).fetchall()
+    return [_anhaenge_auspacken(dict(z)) for z in zeilen]
+
+
+def _anhaenge_auspacken(z):
+    try:
+        z["anhaenge"] = json.loads(z["anhaenge"]) if z.get("anhaenge") else None
+    except ValueError:
+        z["anhaenge"] = None
+    return z
 
 
 def einordnung_aendern(mail_id, kategorie, prio):
@@ -421,7 +461,7 @@ PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 
 
 _AUFGABEN_SQL = ("SELECT a.*, m.betreff, m.absender, m.datum, m.kategorie, m.store_id, m.absender_adresse, "
-                 "m.stichworte FROM aufgaben a LEFT JOIN mails m ON m.id = a.mail_id ")
+                 "m.stichworte, m.anhaenge FROM aufgaben a LEFT JOIN mails m ON m.id = a.mail_id ")
 
 
 def offene_aufgaben(heute=None):
@@ -460,6 +500,7 @@ def _ergaenzen(zeilen, heute=None):
     for z in zeilen:
         z["gruppe"] = gruppe(z["frist"], heute)
         z["quelle"] = z.get("quelle") or "mail"
+        _anhaenge_auspacken(z)
         if z.get("pm") not in gueltig:                 # (noch) nicht oder nicht mehr gültig zugeordnet
             z["pm"] = pm_fuer(z.get("auftraggeber"), z.get("absender"),
                               texte=(z.get("absender_adresse"), z.get("betreff")))
@@ -536,6 +577,9 @@ def aufgabe_verstehen(text, heute=None):
     """Frist und PM aus einem frei geschriebenen Satz lesen -> {"text", "frist", "pm"}; der Rest bleibt der Text."""
     heute = heute or dt.date.today()
     rest = " ".join((text or "").split())
+    erinnern = re.match(r"(bitte\s+)?(erinnere?|erinner)\s+mich\b(\s+(bitte|daran|dran))*\s*[,:]?\s*", rest, flags=re.I)
+    if erinnern:
+        rest = rest[erinnern.end():]
     frist, stelle = _frist_im_text(rest, heute)
     if stelle:
         rest = (rest[:stelle[0]] + " " + rest[stelle[1]:])
@@ -555,6 +599,8 @@ def aufgabe_verstehen(text, heute=None):
     if not pm_name:                                   # sonst nur erkennen, nichts aus dem Text entfernen
         pm_name = next((pm["name"] for pm in pms() if _passt(rest, pm)), None)
     rest = re.sub(r"\s+([,.;:!?])", r"\1", " ".join(rest.split())).strip(" ,;:–-")
+    if erinnern:                                      # «Erinnere mich am Montag an die Preisliste» -> «Preisliste»
+        rest = re.sub(r"^(daran|dran)\s*,?\s*|^ans?\s+((die|den|das|dem|der|meinen?|meine|unsere?n?)\s+)?(?=\S)", "", rest, flags=re.I)
     return {"text": (rest[:1].upper() + rest[1:]) if rest else "", "frist": frist.isoformat() if frist else None,
             "pm": pm_name}
 

@@ -107,8 +107,10 @@ def outlook_klartext(f):
 
 
 def im_outlook_thread(fn, *args, **kwargs):
-    """fn im Outlook-Thread ausführen und auf das Ergebnis warten."""
+    """fn im Outlook-Thread ausführen und auf das Ergebnis warten (von dort aus gerufen: gleich ausführen)."""
     try:
+        if threading.current_thread().name.startswith("outlook"):
+            return fn(*args, **kwargs)
         return _outlook_pool.submit(fn, *args, **kwargs).result()
     except Exception as f:
         text = outlook_klartext(f)
@@ -155,7 +157,7 @@ class Ablage:
 
 
 DATEIEN = Ablage(60)          # hochgeladene Dateien mit gelesenen Tabellen
-DOWNLOADS = Ablage(40)        # fertige Dateien: {inhalt, name, mime}
+DOWNLOADS = Ablage(80)        # fertige Dateien: {inhalt, name, mime}
 
 
 def download_merken(inhalt, name, mime):
@@ -169,6 +171,8 @@ class Auftrag:
     def __init__(self, fn):
         self.id = uuid.uuid4().hex[:12]
         self.anteil, self.text = 0.0, ""
+        self.zwischen = None                     # was schon da ist (Stellen, der Text bisher), während es weitergeht
+        self.schliessen = None                   # setzt ki.py: Verbindung zur KI trennen, wenn abgebrochen wird
         self.ergebnis, self.fehler = None, None
         self.laeuft, self.abbruch = True, False
         self.start = time.time()
@@ -180,11 +184,18 @@ class Auftrag:
         if text is not None:
             self.text = text
 
+    def abbrechen(self):
+        self.abbruch = True
+        if self.schliessen:
+            self.schliessen()
+
     def _lauf(self):
         try:
             self.ergebnis = self._fn(self)
         except kern.LeseFehler as f:             # Datei kaputt oder geschützt: Satz für die Seite, nichts zu untersuchen
             self.fehler = str(f)
+        except HTTPException as f:
+            self.fehler = str(f.detail)
         except Exception as f:  # noqa: BLE001 – auf der Seite anzeigen
             traceback.print_exc()
             self.fehler = str(f)
@@ -193,7 +204,7 @@ class Auftrag:
 
     def json(self):
         return {"id": self.id, "laeuft": self.laeuft, "anteil": self.anteil, "text": self.text,
-                "fehler": self.fehler, "ergebnis": sauber(self.ergebnis) if not self.laeuft else None,
+                "fehler": self.fehler, "zwischen": sauber(self.zwischen) if self.laeuft else None, "ergebnis": sauber(self.ergebnis) if not self.laeuft else None,
                 "sekunden": round(time.time() - self.start, 1)}
 
 

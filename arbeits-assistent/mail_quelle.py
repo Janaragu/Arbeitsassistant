@@ -32,6 +32,7 @@ PR_LAST_VERB_EXECUTION_TIME = "http://schemas.microsoft.com/mapi/proptag/0x10820
 PR_CONVERSATION_TOPIC = "http://schemas.microsoft.com/mapi/proptag/0x0070001F"
 PR_MESSAGE_CLASS = "http://schemas.microsoft.com/mapi/proptag/0x001A001F"
 PR_DISPLAY_TO = "http://schemas.microsoft.com/mapi/proptag/0x0E04001F"
+PR_HASATTACH = "http://schemas.microsoft.com/mapi/proptag/0x0E1B000B"               # Hat die Mail Anhänge? (auch Bilder in der Signatur)
 # Tabellen liefern bei Exchange nur kurzlebige EntryIDs (gültig, solange die Tabelle lebt).
 # Die dauerhafte ID kommt aus dieser Spalte (binär) – nur damit findet GetItemFromID später die richtige Mail.
 PR_LONGTERM_ENTRYID_FROM_TABLE = "http://schemas.microsoft.com/mapi/proptag/0x66700102"
@@ -76,6 +77,8 @@ class Mail:
         self._text = None if text is None else _text_kuerzen(text)
         self._lader = lader
         self.quelle, self.ordner, self.postfach, self.store_id, self.bereich = quelle, ordner, postfach, store_id, bereich
+        self.hat_anhang = None             # True/False, None = unbekannt
+        self.dateien = None                # [(Name, Bytes)] bei Mails aus Dateien
         self.gelesen, self.wichtig = gelesen, wichtig
         self.beantwortet, self.beantwortet_am = beantwortet, beantwortet_am
         self.weitergeleitet = weitergeleitet
@@ -144,6 +147,29 @@ def _zeit(wert, utc=False):
 # -----------------------------------------------------------------------------
 #  Outlook (COM)
 # -----------------------------------------------------------------------------
+
+def _anhaenge_von(item, max_mb=25):
+    import tempfile
+    liste = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        for i in range(1, item.Attachments.Count + 1):
+            a = item.Attachments.Item(i)
+            if getattr(a, "Type", 1) != 1:                          # 1 = normale Datei
+                continue
+            name = a.FileName or f"Anhang {i}"
+            if Path(name).suffix.lower() in BILDER and a.Size < 60_000:
+                continue                                            # Logos und Signatur-Bilder
+            if a.Size > max_mb * 1e6:
+                liste.append((name, None))
+                continue
+            pfad = Path(tmp) / f"{i}_{Path(name).name}"
+            a.SaveAsFile(str(pfad))
+            liste.append((name, pfad.read_bytes()))
+    return liste
+
+
+BILDER = (".png", ".jpg", ".jpeg", ".gif", ".bmp")
+
 
 class OutlookNichtVerfuegbar(Exception):
     pass
@@ -279,12 +305,12 @@ class OutlookQuelle:
 
     EINGANG_SPALTEN = ("EntryID", PR_LONGTERM_ENTRYID_FROM_TABLE, "Subject", "SenderName", "SenderEmailAddress",
                        "ReceivedTime", "UnRead",
-                       "Importance", PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME)
+                       "Importance", PR_LAST_VERB_EXECUTED, PR_LAST_VERB_EXECUTION_TIME, PR_HASATTACH)
 
     def _mail_aus_zeile(self, z, store_id, postfach, pfad, bereich=""):
         verb = z.get(PR_LAST_VERB_EXECUTED) or 0
         eid = _dauerhafte_id(z)
-        return Mail(id=eid, betreff=z.get("Subject") or "", absender=z.get("SenderName") or "",
+        m = Mail(id=eid, betreff=z.get("Subject") or "", absender=z.get("SenderName") or "",
                     datum=_zeit(z.get("ReceivedTime")) or dt.datetime.now(), quelle="outlook", ordner=pfad,
                     postfach=postfach, store_id=store_id, bereich=bereich,
                     gelesen=not z.get("UnRead"), wichtig=z.get("Importance") == 2,
@@ -292,6 +318,8 @@ class OutlookQuelle:
                     beantwortet_am=_zeit(z.get(PR_LAST_VERB_EXECUTION_TIME), utc=True),
                     lader=functools.partial(_text_lesen, eid, store_id),
                     absender_adresse=_smtp(z.get("SenderEmailAddress")))
+        m.hat_anhang = None if z.get(PR_HASATTACH) is None else bool(z[PR_HASATTACH])
+        return m
 
     def mails(self, ordner_pfad=None, tage=7, max_anzahl=30, postfach=None, adresse=None, unterordner=False,
               bereich="", verlauf=True):
@@ -618,24 +646,7 @@ class OutlookQuelle:
     def anhaenge(self, entry_id, store_id="", betreff=None, datum=None, max_mb=25):
         """Anhänge einer Mail als [(name, bytes)]. Eingebettete Bilder (Logos in Signaturen) und eingebettete
         Mails werden übersprungen. Die Dateien liegen nur kurz in einem temporären Ordner."""
-        import tempfile
-        item = self._item_sicher(entry_id, store_id, betreff, datum)
-        liste = []
-        with tempfile.TemporaryDirectory() as tmp:
-            for i in range(1, item.Attachments.Count + 1):
-                a = item.Attachments.Item(i)
-                name = a.FileName or f"Anhang {i}"
-                if getattr(a, "Type", 1) != 1:                       # 1 = normale Datei
-                    continue
-                if Path(name).suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".bmp") and a.Size < 60_000:
-                    continue                                            # Logos und Signatur-Bilder
-                if a.Size > max_mb * 1e6:
-                    liste.append((name, None))
-                    continue
-                pfad = Path(tmp) / f"{i}_{Path(name).name}"
-                a.SaveAsFile(str(pfad))
-                liste.append((name, pfad.read_bytes()))
-        return liste
+        return _anhaenge_von(self._item_sicher(entry_id, store_id, betreff, datum), max_mb)
 
     def antwort_fenster(self, entry_id, text, art="antworten", store_id="", an="", betreff=None, datum=None):
         """Öffnet in Outlook ein Antwort-, Allen-antworten- oder Weiterleiten-Fenster mit dem Text oben drin.
@@ -663,9 +674,15 @@ class OutlookQuelle:
 
     def msg_lesen(self, pfad):
         item = self.ns.OpenSharedItem(str(Path(pfad).resolve()))
-        return Mail(id=f"datei:{Path(pfad).name}", betreff=item.Subject or "", absender=item.SenderName or "",
-                    datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei",
-                    absender_adresse=_smtp(getattr(item, "SenderEmailAddress", "")))
+        m = Mail(id=f"datei:{Path(pfad).name}", betreff=item.Subject or "", absender=item.SenderName or "",
+                 datum=_zeit(item.ReceivedTime) or dt.datetime.now(), text=item.Body, quelle="datei",
+                 absender_adresse=_smtp(getattr(item, "SenderEmailAddress", "")))
+        try:
+            m.dateien = _anhaenge_von(item)
+        except Exception:  # noqa: BLE001 – die Mail selbst ist lesbar
+            m.dateien = []
+        m.hat_anhang = bool(m.dateien)
+        return m
 
 
 def gesendet_text(g):
@@ -723,8 +740,16 @@ def _eml(name, inhalt):
         datum = dt.datetime.now()
     absender = nachricht["From"]
     name_absender = absender.addresses[0].display_name or absender.addresses[0].addr_spec if absender else ""
-    return Mail(id=f"datei:{name}", betreff=str(nachricht["Subject"] or ""), absender=name_absender,
-                datum=datum, text=text, absender_adresse=absender.addresses[0].addr_spec if absender else "")
+    m = Mail(id=f"datei:{name}", betreff=str(nachricht["Subject"] or ""), absender=name_absender,
+             datum=datum, text=text, absender_adresse=absender.addresses[0].addr_spec if absender else "")
+    m.dateien = []
+    for t in nachricht.iter_attachments():
+        inhalt_t = t.get_payload(decode=True) or b""
+        dateiname = t.get_filename() or ""
+        if dateiname and inhalt_t and not (Path(dateiname).suffix.lower() in BILDER and len(inhalt_t) < 60_000):
+            m.dateien.append((dateiname, inhalt_t))
+    m.hat_anhang = bool(m.dateien)
+    return m
 
 
 def _txt(name, inhalt):
@@ -743,8 +768,9 @@ def _txt(name, inhalt):
             datum = dt.datetime.strptime(felder.get("datum", ""), "%d.%m.%Y")
         except ValueError:
             datum = dt.datetime.now()
-    return Mail(id=f"datei:{name}", betreff=felder.get("betreff", name), absender=felder.get("von", ""),
-                datum=datum, text=rumpf)
+    m = Mail(id=f"datei:{name}", betreff=felder.get("betreff", name), absender=felder.get("von", ""), datum=datum, text=rumpf)
+    m.hat_anhang, m.dateien = False, []
+    return m
 
 
 def datei_lesen(name, inhalt):

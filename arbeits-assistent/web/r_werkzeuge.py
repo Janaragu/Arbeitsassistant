@@ -61,7 +61,7 @@ async def tabelle_lesen(datei: UploadFile = File(...)):
 
 def _ki_bereit():
     s = ki.status()
-    return bool(s["laeuft"] and any(m in s["installiert"] for m in ki.MODELLE.values()))
+    return bool(ki.chat_modelle(s)) if s["laeuft"] else ki.programm() is not None        # aus: startet bei der ersten Frage selbst
 
 
 @router.post("/tabelle/{datei_id}/text_ki")
@@ -178,47 +178,27 @@ def _importtool(e, d, artikel_df):
             "ausgelassen_anzahl": len(weg), "hinweise": hinweise, "nummer_art": art, "zwei_nummern": zwei, "beispiel": beispiel}
 
 
-KEINE_TABELLE = ("In der Datei habe ich keine Tabelle mit Artikeln erkannt. Klick auf «Genauer ansehen»: Dort siehst du, was ich "
-                 "gelesen habe, und kannst die Spalten wählen.")
-
-
-def liste_zusammenfassen(info):
-    """Für das Gespräch auf der Startseite: was gelesen wurde, mit der CSV fürs ImportTool und der sauberen Excel."""
+def liste_fertig(info, nummer_art=None):
+    """Für den Chat: gelesene Liste -> Zuordnung, Artikel, CSV fürs ImportTool und saubere Excel. None, wenn keine Artikel erkannt sind."""
     if info["leer"]:
-        return {"text": KEINE_TABELLE, "liste": info, "anzahl": 0, "mit_preis": 0}
+        return None
     e, z = DATEIEN.get(info["id"]), zuordnung(info["id"])
-    d = {"zuordnung": z["zuordnung"], "waehrung": z["waehrung"], "lieferant": z["lieferant"]}
+    d = {"zuordnung": z["zuordnung"], "waehrung": z["waehrung"], "lieferant": z["lieferant"], "nummer_art": nummer_art}
     artikel_df, ausgelassen = _umwandeln(e, d)
-    it, stamm = _importtool(e, d, artikel_df), Path(e["name"]).stem
     if not len(artikel_df):
-        return {"text": KEINE_TABELLE, "liste": info, "anzahl": 0, "mit_preis": 0}
-    pruefen = int((artikel_df["Hinweis"] != "").sum())
-    preis = artikel_df["Einkaufspreis"].notna() if "Einkaufspreis" in artikel_df else None
-    seiten = f" auf {info['seiten']} Seiten" if (info["seiten"] or 1) > 1 else ""
-    text = f"Fertig: **{len(artikel_df)} Artikel**{seiten} gelesen ({d['waehrung'] or 'CHF'})"
-    text += f", **{pruefen}** davon bitte kurz prüfen (in der Excel gelb)." if pruefen else "."
-    if info.get("hinweis"):
-        text += f"\n\n⚠️ {info['hinweis']}"
-    downloads = []
+        return None
+    if nummer_art and (d["lieferant"] or "").strip():                   # selbst gewählt: für das nächste Mal merken
+        gedaechtnis.angabe_setzen(d["lieferant"], gedaechtnis.NUMMER, nummer_art)
+    it, stamm, downloads = _importtool(e, d, artikel_df), Path(e["name"]).stem, []
+    name = f"{stamm}_bereinigt.xlsx"
+    downloads.append({"art": "datei", "titel": "Excel herunterladen", "name": name,
+                      "token": download_merken(kern.excel_erstellen(artikel_df, ausgelassen, e["roh"]), name, XLSX)})
     if it["anzahl"]:
         name = f"{stamm}_ImportTool.csv"
         spalten, fertig, _, _ = importtool.zeilen(artikel_df, it["nummer_art"])
-        downloads.append({"titel": "CSV für das ImportTool", "name": name,
-                          "token": download_merken(importtool.csv_datei(spalten, fertig), name, "text/csv; charset=utf-8")})
-        if it["ausgelassen_anzahl"]:
-            fehlt = it["ausgelassen_anzahl"]
-            text += (f"\n\nIn die CSV {'kommt' if it['anzahl'] == 1 else 'kommen'} {it['anzahl']} davon. "
-                     f"{'Einem' if fehlt == 1 else str(fehlt)} {'fehlt' if fehlt == 1 else 'fehlen'} Nummer oder Einkaufspreis.")
-        if not it["zwei_nummern"] and it["beispiel"]:
-            text += (f"\n\nIch nehme an, «{it['beispiel']}» ist die Nummer vom {it['nummer_art']}. "
-                     "Stimmt das nicht, klick auf «Genauer ansehen».")
-    else:
-        text += "\n\nFür die CSV fehlen Artikelnummer oder Einkaufspreis. Klick auf «Genauer ansehen» und wähle die Spalten."
-    name = f"{stamm}_bereinigt.xlsx"
-    downloads.append({"titel": "Saubere Excel", "name": name,
-                      "token": download_merken(kern.excel_erstellen(artikel_df, ausgelassen, e["roh"]), name, XLSX)})
-    return {"text": text, "downloads": downloads, "liste": info, "anzahl": len(artikel_df),
-            "mit_preis": int(preis.sum()) if preis is not None else 0}
+        csv = {"art": "datei", "titel": "CSV fürs ImportTool", "name": name, "token": download_merken(importtool.csv_datei(spalten, fertig), name, "text/csv; charset=utf-8")}
+        downloads.append(csv)
+    return {"auswahl": d, "artikel": artikel_df, "ausgelassen": ausgelassen, "importtool": it, "downloads": downloads}
 
 
 @router.post("/tabelle/{datei_id}/importtool")

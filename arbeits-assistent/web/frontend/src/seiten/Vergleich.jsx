@@ -8,7 +8,8 @@ import {
   Tabelle, useAktion, useBleibt,
 } from '../ui'
 import Zuordnung from '../Zuordnung'
-import { LISTEN_TYPEN, LeereListe, artikelEroeffnen } from './Preisliste'
+import { LISTEN_TYPEN, LeereListe } from './Preisliste'
+import { artikelEroeffnen } from '../uebergabe'
 import { geld, n, preisText, prozent } from '../texte'
 import { useThema } from '../anzeige'
 import { PdfKnopf } from '../pdf'

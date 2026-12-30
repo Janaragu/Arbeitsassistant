@@ -180,6 +180,12 @@ def anzahl():
     return z[0]["n"] if z else 0
 
 
+def beispiel_hersteller():
+    """Hersteller mit den meisten Artikeln, für den Beispielsatz «Wer ist für … zuständig?»; leer ohne Liste."""
+    z = _zeilen("SELECT hersteller, SUM(COALESCE(artikel, 0)) AS n FROM zustaendigkeiten WHERE LENGTH(COALESCE(hersteller, '')) BETWEEN 3 AND 18 GROUP BY hersteller ORDER BY n DESC LIMIT 1")
+    return z[0]["hersteller"] if z else ""
+
+
 # -----------------------------------------------------------------------------
 #  Kürzel -> PM
 # -----------------------------------------------------------------------------

@@ -1,15 +1,17 @@
-// Das persönliche Profil: Aussehen, Menü, Startseite, PMs, PowerPoint/PDF und Assistent – jede Person stellt alles für sich ein.
+// Das persönliche Profil: Aussehen, Kästchen mit den Tools, Startseite, PMs, PowerPoint/PDF und Assistent – jede Person stellt alles für sich ein.
 // Gespeichert auf dem Server (gilt in jedem Browser dieses Laptops), mit einer Kopie im Browser, damit beim Start nichts aufblitzt.
 import { useCallback, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { User } from 'lucide-react'
 import { get, personId, personSetzen } from './api'
-import { toene } from './farben'
+import { kontrast, toene } from './farben'
+import { stilDa, stilLaden, stilVorgabe } from './stile'
 
 export const FARBEN = ['#0E7490', '#1D4ED8', '#6D3FD1', '#B4236E', '#C2183C', '#B4530A', '#15803D', '#475569']
 const STANDARD = {
-  aussehen: { thema: 'auto', akzent: '#0E7490', hintergrund: 'fluss', effekte: 'voll', glas: 55, ecken: 'rund', dichte: 'normal', schriftart: 'manrope', schrift: 'normal', kontrast: 'normal', bewegung: 'normal' },
-  menue: { folge: [], aus: [], art: 'breit' },
-  start: { folge: ['heute', 'woche', 'mails', 'warten'], seite: '/', chips: [] },
+  aussehen: { stil: 'fluessig', je_stil: {}, thema: 'auto', akzent: '#0E7490', hintergrund: 'fluss', effekte: 'voll', glas: 55, ecken: 'rund', dichte: 'normal', schriftart: 'manrope', schrift: 'normal', kontrast: 'normal', bewegung: 'normal' },
+  menue: { folge: [], aus: [] },
+  start: { karten: ['aufgaben', 'trends'], seite: '/', chips: [] },
   ausgabe: { vorlage: '', farbe: '', schrift: '', zahlen: 'genau', diagramme: 'genau', groesse: 'normal', seitenzahl: true, fusszeile: '', autor: '', sofort: true },
   arbeit: { pms: [], liste: 'importtool' },
   assistent: { antwort: 'normal', gruss: '' },
@@ -17,7 +19,7 @@ const STANDARD = {
 const SPEICHER = 'profil-stand', VORAB = 'aussehen-vorab'
 const lesen = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null') } catch (e) { return null } }
 const schreiben = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) { /* egal */ } }
-const voll = (e) => Object.fromEntries(Object.entries(STANDARD).map(([b, w]) => [b, { ...w, ...(e?.[b] || {}) }]))
+const voll = (e) => Object.fromEntries(Object.entries(STANDARD).map(([b, w]) => [b, { ...w, ...Object.fromEntries(Object.entries(e?.[b] || {}).filter(([k]) => k in w)) }]))
 
 // Früher standen Hell/Dunkel, Schriftgrösse, Kontrast und Bewegung nur im Browser: einmal ins Profil übernehmen
 function altes() {
@@ -44,18 +46,19 @@ export const wenigBewegung = () => document.documentElement.dataset.bewegung ===
   || !!ruhe?.matches
 
 export function aussehenAnwenden() {
-  const { aussehen: a, menue } = stand.einstellungen
+  const { aussehen: a } = stand.einstellungen
+  if (!stilDa(a.stil)) { stilLaden(a.stil).then(aussehenAnwenden); return }          // zuerst Schrift und Formen holen, dann alles auf einmal wechseln
   const bild = a.hintergrund === 'bild' && stand.bild
   const regeln = {}, farben = {}
   for (const t of ['hell', 'dunkel']) {
-    const x = toene({ akzent: a.akzent, thema: t, glas: a.glas, kontrast: a.kontrast === 'stark', ohneGlas: a.effekte === 'aus', bild })
+    const x = toene({ stil: a.stil, akzent: a.akzent, thema: t, glas: a.glas, kontrast: a.kontrast === 'stark', ohneGlas: a.effekte === 'aus', bild })
     farben[t] = x.farben
     regeln[t] = `html:root{${Object.entries(x.css).map(([k, v]) => `${k}:${v}`).join(';')}${bild ? `;--bild:url("/api/profile/${stand.id}/bild/hintergrund?v=${stand.bildStand || 1}")` : ''}}`
   }
   const thema = themaAufloesen(a.thema), d = document.documentElement.dataset
-  const daten = { schrift: a.schrift, kontrast: a.kontrast, bewegung: a.bewegung, hintergrund: a.hintergrund === 'bild' && !bild ? 'fluss' : a.hintergrund, effekte: a.effekte, ecken: a.ecken, dichte: a.dichte, schriftart: a.schriftart, menue: menue.art }
+  const daten = { stil: a.stil, schrift: a.schrift, kontrast: a.kontrast, bewegung: a.bewegung, hintergrund: (a.hintergrund === 'bild' && !bild) || (a.hintergrund === 'ruhig' && a.stil !== 'fluessig') ? 'fluss' : a.hintergrund, effekte: a.effekte, ecken: a.ecken, dichte: a.dichte, schriftart: a.schriftart }
   Object.assign(d, daten, { thema })
-  window.platzSetzen?.()                               // index.html: Menü als schmale Leiste, wenn selbst so gewählt oder das Fenster schmal ist
+  window.platzSetzen?.()                               // index.html: wie viel Platz das Fenster in dieser Schriftgrösse hat
   let el = document.getElementById('aussehen')
   if (!el) { el = document.createElement('style'); el.id = 'aussehen'; document.head.appendChild(el) }
   if (el.textContent !== regeln[thema]) el.textContent = regeln[thema]
@@ -99,10 +102,29 @@ export async function profilLaden() {
 export function profilAendern(block, werte) {
   offen[block] = { ...offen[block], ...werte }
   setzen({ einstellungen: { ...stand.einstellungen, [block]: { ...stand.einstellungen[block], ...werte } } })
-  if (block === 'aussehen' || block === 'menue') aussehenAnwenden()
+  if (block === 'aussehen') aussehenAnwenden()
   clearTimeout(uhr); uhr = setTimeout(senden, 350)
 }
 export const profilZuruecksetzen = (block, felder) => profilAendern(block, Object.fromEntries((felder || Object.keys(STANDARD[block])).map((k) => [k, STANDARD[block][k]])))
+
+// Anderes Design: Farbe, Helligkeit und Ecken kommen mit – beim ersten Mal die vom Design, danach die, die du dort zuletzt hattest.
+// Ausdrücklich Gewünschtes (z.B. «Design Papier in Blau» im Chat) geht vor.
+export function aussehenWaehlen(werte) {
+  const a = stand.einstellungen.aussehen
+  if (!werte.stil || werte.stil === a.stil) { profilAendern('aussehen', werte); return }
+  const merken = ({ akzent, thema, ecken }) => ({ akzent, thema, ecken }), wurzel = document.documentElement
+  const wechseln = () => profilAendern('aussehen', { ...stilVorgabe(werte.stil), ...a.je_stil[werte.stil], je_stil: { ...a.je_stil, [a.stil]: merken(a) }, ...werte })
+  stilLaden(werte.stil).then(() => {
+    if (!document.startViewTransition || wenigBewegung()) { wechseln(); return }
+    wurzel.classList.add('stilwechsel')                // weich überblenden
+    document.startViewTransition(() => flushSync(wechseln)).finished.finally(() => wurzel.classList.remove('stilwechsel'))
+  })
+}
+// Zurück auf Standard: das Design bleibt, alles andere wird wie am Anfang
+export function aussehenZurueck() {
+  const { stil, je_stil } = stand.einstellungen.aussehen
+  profilAendern('aussehen', { ...STANDARD.aussehen, stil, je_stil: Object.fromEntries(Object.entries(je_stil).filter(([k]) => k !== stil)), ...stilVorgabe(stil) })
+}
 export const standard = (block) => STANDARD[block]
 export const profilUebernehmen = uebernehmen
 export function bildNeu() { setzen({ bildStand: Date.now() }); return profilLaden() }
@@ -128,5 +150,5 @@ export function useEinstellung(block) {
 
 export const kuerzel = (name) => (name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase() || '?'
 export function Person({ p, gross }) {
-  return <span className={`person ${gross ? 'gross' : ''}`} style={{ '--p': p.akzent }} aria-hidden="true">{!p.name || /^(Mein|Dein) Profil$/.test(p.name) ? <User size={gross ? 26 : 18} /> : kuerzel(p.name)}</span>
+  return <span className={`person ${gross ? 'gross' : ''}`} style={{ '--p': p.akzent, '--auf-p': kontrast(p.akzent || '#0E7490', '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#14181F' }} aria-hidden="true">{!p.name || /^(Mein|Dein) Profil$/.test(p.name) ? <User size={gross ? 26 : 18} /> : kuerzel(p.name)}</span>
 }

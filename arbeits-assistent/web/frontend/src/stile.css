@@ -1,0 +1,34 @@
+/* Gemeinsames aller Designs ausser «Flüssiges Glas»: feste Flächen statt Glas, ruhige Formen statt Tropfen.
+   Was ein Design ausmacht (Grund, Schrift, Knöpfe, Feld, Abhaken), steht in stile/<key>.css. Die Farben rechnet farben.js.
+   Muster und Bilder im Grund stehen in :where(…) .wasser, damit «Einfarbig», «Eigenes Bild» und «Starker Kontrast» weiter gelten. */
+html:root:not([data-stil="fluessig"]) { --schimmer: none; --kante: transparent; --glanz-voll: linear-gradient(transparent, transparent); --kante-voll: 0 0 0 0 transparent; --tropfen-klar: var(--karte-voll); --schatten-tropfen: 0 0 0 0 transparent; }
+html:root:not([data-stil="fluessig"])[data-thema="dunkel"] { --rot: #FFB0B9; --gelb: #FFD07A; --blau: #B9CEFF; --gruen: #86EBAA; }
+html:not([data-stil="fluessig"]) { background: var(--bg); }
+:where(html:not([data-stil="fluessig"])) .wasser { background: var(--bg); }
+:root:not([data-stil="fluessig"]) :is(.kopf-icon, .ablage-icon, .ziel-icon) { border-radius: calc(.95rem * var(--r)); animation: none; }
+:root:not([data-stil="fluessig"]) :is(.fenster, .suche-fenster, .kiste, .seitenfenster, .aufklapp, .insel) { backdrop-filter: none; background: var(--karte-voll); }
+:where(html:not([data-stil="fluessig"])) .tool-zeichen.tool-zeichen { background: var(--f); box-shadow: none; } :root:not([data-stil="fluessig"]) .kachel .tool-zeichen { animation-name: none; }
+:root:not([data-stil="fluessig"]) .kachel { transform-origin: 0 0; }
+:root:not([data-stil="fluessig"]) .hinweis.info { background-image: none; background-color: var(--karte-voll); box-shadow: inset 0 0 0 1px var(--karte-rand); } :root:not([data-stil="fluessig"]) .hinweis.info > svg { color: var(--akzent-text); }
+:root:not([data-stil="fluessig"]) .person { color: var(--auf-p, #FFFFFF); background: var(--p); box-shadow: none; } :root:not([data-stil="fluessig"]) .ich { box-shadow: none; background: none; }
+:root:not([data-stil="fluessig"]) .kopf-icon { background: color-mix(in srgb, var(--f) 13%, var(--karte-voll)); box-shadow: none; } :root:not([data-stil="fluessig"]) .farbe { background: var(--f, conic-gradient(#C2183C, #B4530A, #15803D, #0E7490, #1D4ED8, #6D3FD1, #C2183C)); box-shadow: none; } :root:not([data-stil="fluessig"]) .farbe.an { box-shadow: 0 0 0 3px var(--karte-voll), 0 0 0 5.5px var(--text); } :root:not([data-stil="fluessig"]) .farbe svg { filter: none; }
+:root:not([data-stil="fluessig"]) .geschafft { color: var(--akzent-text); }
+html:root:not([data-stil="fluessig"]) .knopf.haupt:disabled { color: var(--text3); background: var(--mulde); box-shadow: inset 0 0 0 1.5px var(--karte-rand); filter: none; }
+:root:not([data-stil="fluessig"]) .meldung:not(.fehler) { color: var(--karte-voll); background: var(--text); box-shadow: var(--schatten-gross); border-radius: var(--r-m); } :root:not([data-stil="fluessig"]) .meldung:not(.fehler) :is(svg, .meldung-aktion, .meldung-zu) { color: inherit; } :root:not([data-stil="fluessig"]) .meldung:not(.fehler) .meldung-aktion { background: color-mix(in srgb, var(--karte-voll) 22%, transparent); }
+:root:not([data-stil="fluessig"]) .schritte .aktiv .kreis { text-shadow: none; box-shadow: none; }
+:where(html:not([data-stil="fluessig"])) .datei.datei { background: color-mix(in srgb, var(--akzent) 5%, var(--karte-voll)); }
+.taste { display: none; }                               /* Buchstaben zeigt nur «Effizient», im Kästchen gelten sie überall */
+.stilwechsel::view-transition-new(root) { animation: einblenden .38s ease; } .stilwechsel::view-transition-old(root) { animation: ausblenden .38s ease; } @keyframes ausblenden { to { opacity: 0; } }
+.figur { display: block; position: relative; flex: none; width: 8.25rem; height: 8.25rem; } .figur svg { display: block; width: 100%; height: 100%; overflow: visible; }
+@container buehne (max-width: 40rem) { .figur, .blume { width: 5.4rem; height: 5.4rem; } .datumsstempel > span { zoom: .74; } .tastenblock { zoom: .66; } .held:has(.figur, .blume, .tastenblock) { gap: 1.1rem; } }
+@media (max-height: 50rem) { .figur { width: 6.6rem; height: 6.6rem; } .datumsstempel > span { zoom: .86; } .tastenblock { zoom: .84; } }
+/* Zeichen des Assistenten: Grundform, jedes Design füllt sie anders */
+.ki-zeichen:not(.kugelchen) { overflow: visible; }
+/* Lokale Farben für Flächen, die von der Seite abweichen (Anzeigetafel, Zettel, angeleuchtete Karte): Text darin nimmt sie von selbst an */
+/* Drucken: in jedem Design schwarz auf weiss, ohne Tafel, Zettel und Lochung */
+@media print {
+  html:root:not([data-stil="fluessig"]) :is(.links, .seitenliste, .start-karte, .lz, .lz.an) { --text: #000 !important; --text2: #222 !important; --text3: #444 !important; --rot: #900 !important; --gelb: #640 !important; --linie: #bbb !important; --karte-voll: #fff !important; color: #000 !important; background: none !important; box-shadow: none !important; transform: none !important; margin-left: 0 !important; }
+  html:root:not([data-stil="fluessig"]) :is(.lz-text b, .seitenliste h2) { font-family: inherit !important; letter-spacing: 0 !important; color: inherit !important; background: none !important; box-shadow: none !important; padding: 0 !important; }
+  html:root:not([data-stil="fluessig"]) :is(.links, .lz)::before, html:root:not([data-stil="fluessig"]) .lz::after { display: none !important; }
+  html:root:not([data-stil="fluessig"]) .kreis-knopf i { width: 1.3rem; height: 1.3rem; border: 1.5px solid #000 !important; border-radius: .25rem; background: none !important; mask: none !important; box-shadow: none !important; filter: none; } html:root:not([data-stil="fluessig"]) .kreis-knopf i::before, html:root:not([data-stil="fluessig"]) .kreis-knopf i::after { display: none !important; }
+}

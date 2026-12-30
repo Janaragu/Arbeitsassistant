@@ -1,37 +1,40 @@
-// Alle Seiten des Menüs (auch für die Suche). Reihenfolge und Sichtbarkeit stellt jede Person selbst ein (Profil).
+// Alle Seiten: drei Wege in der Kopfzeile, die Tools im Kästchen. Welche Tools dort stehen und in welcher Reihenfolge, stellt jede Person selbst ein.
 import {
-  BookOpen, ClipboardPaste, FileDiff, FileText, Home, ListChecks, Mail, Package, Presentation, Settings, Table2, TrendingUp,
+  BookOpen, ClipboardPaste, FileDiff, FileText, ListChecks, Mail, MessageCircle, Package, PenLine, Presentation, Settings, Table2, TrendingUp,
 } from 'lucide-react'
 
-// Der Name im Menü ist auch der Titel der Seite. Die Seiten selbst werden erst geladen, wenn man sie braucht.
-export const SEITEN = [
-  { pfad: '/', name: 'Start', icon: Home, farbe: 'start', worte: 'übersicht heute dringend kalender woche' },
-  { gruppe: 'Tagesgeschäft', kurz: 'tag' },
-  { pfad: '/mails', name: 'Mails', icon: Mail, farbe: 'mail', gruppeVon: 'tag', laden: () => import('./seiten/Mails'), worte: 'outlook antwort posteingang anhang' },
-  { pfad: '/aufgaben', name: 'Was steht an', icon: ListChecks, farbe: 'aufgaben', gruppeVon: 'tag', laden: () => import('./seiten/Aufgaben'), worte: 'aufgaben pendenzen todo mpt frist pm' },
-  { gruppe: 'Werkzeuge', kurz: 'werk' },
-  { pfad: '/preisliste', name: 'Preisliste umwandeln', icon: Table2, farbe: 'preisliste', gruppeVon: 'werk', laden: () => import('./seiten/Preisliste'), worte: 'pdf excel csv importtool preise einlesen angebot lieferant' },
-  { pfad: '/vergleich', name: 'Preislisten vergleichen', icon: FileDiff, farbe: 'vergleich', gruppeVon: 'werk', laden: () => import('./seiten/Vergleich'), worte: 'teurer günstiger preisänderung alt neu' },
-  { pfad: '/tabelle', name: 'Tabelle → Excel', icon: ClipboardPaste, farbe: 'tabelle', gruppeVon: 'werk', laden: () => import('./seiten/TabelleExcel'), worte: 'kopieren einfügen mail strg v' },
-  { pfad: '/artikel', name: 'Artikel eröffnen', icon: Package, farbe: 'artikel', gruppeVon: 'werk', laden: () => import('./seiten/Artikel'), worte: 'navision erfassungsjournal datenblatt eröffnung vorlage artikel kreditor titel beschreibung neu' },
-  { pfad: '/praesentation', name: 'Präsentation erstellen', icon: Presentation, farbe: 'praesentation', gruppeVon: 'werk', laden: () => import('./seiten/Praesentation'), worte: 'powerpoint pptx folien jahresgespräch diagramm' },
-  { pfad: '/pdf', name: 'PDF erstellen', icon: FileText, farbe: 'pdf', gruppeVon: 'werk', laden: () => import('./seiten/Pdf'), worte: 'pdf zusammenfügen bericht dokument drucken bilder seiten' },
-  { pfad: '/wissen', name: 'Dokumente fragen', icon: BookOpen, farbe: 'wissen', gruppeVon: 'werk', laden: () => import('./seiten/Wissen'), worte: 'wissen konditionen datenblätter suchen prozess' },
-  { pfad: '/trends', name: 'Trend-Radar', icon: TrendingUp, farbe: 'trends', gruppeVon: 'werk', laden: () => import('./seiten/Trends'), worte: 'neue produkte matter news hersteller' },
+// Der Name ist auch der Titel der Seite. Die Seiten selbst werden erst geladen, wenn man sie braucht.
+export const WEGE = [
+  { taste: 'S', pfad: '/', name: 'Chat', icon: MessageCircle, farbe: 'start', worte: 'start assistent fragen übersicht gespräch' },
+  { taste: 'W', pfad: '/aufgaben', name: 'Was steht an', icon: ListChecks, farbe: 'aufgaben', laden: () => import('./seiten/Aufgaben'), worte: 'aufgaben pendenzen todo mpt frist pm heute dringend' },
+  { taste: 'R', pfad: '/trends', name: 'Trends', icon: TrendingUp, farbe: 'trends', laden: () => import('./seiten/Trends'), worte: 'neue produkte matter news hersteller radar' },
 ]
-export const EINSTELLUNGEN = { pfad: '/einstellungen', name: 'Einstellungen', icon: Settings, farbe: 'einstellungen', laden: () => import('./seiten/Einstellungen'), worte: 'name firma pms kürzel zuständigkeit herstellercode ki gedächtnis merken memory notizen gelerntes schrift anzeige aussehen farbe profil person menü startseite logo' }
-export const ALLE_SEITEN = [...SEITEN.filter((s) => s.pfad), EINSTELLUNGEN]
+// kurz: Name auf der Kachel · taste: Buchstabe im offenen Kästchen (im Design «Effizient» überall) · key: so heisst das Tool beim Server (r_chat.py)
+export const TOOLS = [
+  { key: 'mail', taste: 'M', pfad: '/mails', name: 'Mails', icon: Mail, farbe: 'mail', laden: () => import('./seiten/Mails'), worte: 'outlook antwort posteingang anhang' },
+  { key: 'preisliste', taste: 'P', pfad: '/preisliste', name: 'Preisliste umwandeln', icon: Table2, farbe: 'preisliste', laden: () => import('./seiten/Preisliste'), worte: 'pdf excel csv importtool preise einlesen angebot lieferant' },
+  { key: 'vergleich', taste: 'V', pfad: '/vergleich', name: 'Preislisten vergleichen', icon: FileDiff, farbe: 'vergleich', laden: () => import('./seiten/Vergleich'), worte: 'teurer günstiger preisänderung alt neu' },
+  { key: 'tabelle', taste: 'T', pfad: '/tabelle', name: 'Tabelle in Excel', icon: ClipboardPaste, farbe: 'tabelle', laden: () => import('./seiten/TabelleExcel'), worte: 'kopieren einfügen mail strg v' },
+  { key: 'artikel', taste: 'A', pfad: '/artikel', name: 'Artikel eröffnen', icon: Package, farbe: 'artikel', laden: () => import('./seiten/Artikel'), worte: 'navision erfassungsjournal datenblatt eröffnung vorlage artikel kreditor titel beschreibung neu' },
+  { key: 'praesentation', taste: 'F', pfad: '/praesentation', name: 'Präsentation erstellen', kurz: 'Präsentation', icon: Presentation, farbe: 'praesentation', laden: () => import('./seiten/Praesentation'), worte: 'powerpoint pptx folien jahresgespräch diagramm' },
+  { key: 'pdf', taste: 'D', pfad: '/pdf', name: 'PDF erstellen', icon: FileText, farbe: 'pdf', laden: () => import('./seiten/Pdf'), worte: 'pdf zusammenfügen bericht dokument drucken bilder seiten' },
+  { key: 'wissen', taste: 'Q', pfad: '/wissen', name: 'Dokumente fragen', icon: BookOpen, farbe: 'wissen', laden: () => import('./seiten/Wissen'), worte: 'wissen konditionen datenblätter suchen prozess' },
+  { key: 'einstellungen', taste: 'E', pfad: '/einstellungen', name: 'Einstellungen', icon: Settings, farbe: 'einstellungen', laden: () => import('./seiten/Einstellungen'), fest: true,
+    worte: 'name firma pms kürzel zuständigkeit herstellercode ki gedächtnis merken memory notizen gelerntes schrift anzeige aussehen design farbe profil person kästchen startseite logo' },
+]
+export const ALLE_SEITEN = [...WEGE, ...TOOLS]
 
-// Menü nach Wunsch: [{gruppe}, Seiten …] in eigener Reihenfolge, dazu die ausgeblendeten
-export function menueFuer({ folge = [], aus = [] }) {
-  const platz = (s) => { const i = folge.indexOf(s.pfad); return i < 0 ? 100 + SEITEN.indexOf(s) : i }
-  const liste = SEITEN.filter((s) => s.pfad === '/')
-  for (const g of SEITEN.filter((s) => s.gruppe)) {
-    const drin = SEITEN.filter((s) => s.gruppeVon === g.kurz && !aus.includes(s.pfad)).sort((a, b) => platz(a) - platz(b))
-    if (drin.length) liste.push(g, ...drin)
-  }
-  return { liste, weitere: SEITEN.filter((s) => s.pfad && aus.includes(s.pfad)) }
+// Zeichen und Farbe eines Ergebnisses im Chat
+const ANDERE = { aufgaben: WEGE[1], trends: WEGE[2], text: { name: 'Text', icon: PenLine, farbe: 'praesentation' } }
+export const toolFuer = (key) => TOOLS.find((t) => t.key === key) || ANDERE[key] || ANDERE.text
+
+// Kästchen nach Wunsch: eigene Reihenfolge, Ausgeblendete separat. Die Einstellungen bleiben immer da.
+export function toolsFuer({ folge = [], aus = [] }) {
+  const platz = (s) => { const i = folge.indexOf(s.pfad); return i < 0 ? 100 + TOOLS.indexOf(s) : i }
+  const alle = [...TOOLS].sort((a, b) => platz(a) - platz(b))
+  return { da: alle.filter((s) => s.fest || !aus.includes(s.pfad)), weitere: alle.filter((s) => !s.fest && aus.includes(s.pfad)), alle }
 }
+
 // Seite schon laden, wenn der Zeiger darüber ist – beim Klick ist sie dann da und erscheint im selben Bild
 export const fertig = new Map()                          // Pfad -> geladene Seite
 export const holen = (s) => s.laden().then((m) => { fertig.set(s.pfad, m.default); return m })

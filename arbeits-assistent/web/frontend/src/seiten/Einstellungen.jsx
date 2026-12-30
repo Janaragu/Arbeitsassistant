@@ -1,24 +1,24 @@
-// Einstellungen: Persönliches (Aussehen, Menü, Startseite, PowerPoint/PDF, Assistent) und Gemeinsames (PMs, KI, Gedächtnis)
+// Einstellungen: Persönliches (Aussehen, Kästchen, Startseite, PowerPoint/PDF, Assistent) und Gemeinsames (PMs, KI, Gedächtnis)
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  Bot, Brain, Building2, Check, Cpu, FileSpreadsheet, FileText, FlaskConical, Home, ImagePlus, LayoutList, Mail, Network, NotebookPen, Palette, Pencil, PenLine, Plus, PowerOff, Presentation,
-  RotateCcw, Save, Settings, Trash2, User, UserCheck, Users,
+  Bot, Brain, Building2, Check, Cpu, FileSpreadsheet, FileText, FlaskConical, Home, ImagePlus, LayoutGrid, Mail, Network, NotebookPen, Palette, Pencil, PenLine, Plus, Presentation,
+  RotateCcw, Save, Settings, SlidersHorizontal, Trash2, User, UserCheck, Users,
 } from 'lucide-react'
 import { aufWarten, del, get, hochladen, post } from '../api'
 import {
-  Ablage, Auswahl, Badge, Feld, Fortschritt, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Ordnen, Pillen, Regler, Reiter, Schalter, Segmente, Tabelle, Zustand,
+  Ablage, Auswahl, Feld, Fortschritt, Haken, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Leer, Ordnen, Pillen, Regler, Reiter, Schalter, Segmente, Tabelle, Zustand,
   useAktion, useDaten, useFrage, verschoben,
 } from '../ui'
-import { SEITEN } from '../menue'
+import { ALLE_SEITEN, toolsFuer } from '../menue'
 import { Person, profilLaden, profilUebernehmen, profilWechseln, useEinstellung, useProfil } from '../profil'
 import { VorlageWahl } from './Praesentation'
-import { BLOECKE } from './Start'
+import { KARTEN } from '../StartKarten'
 import { AnzeigeWahl, useThema } from '../anzeige'
-import { kiZustand } from '../Layout'
+import { KiKnopf, KiLicht, useKi } from '../KiStand'
 import PmFormular from '../PmFormular'
 import { PmZeichen } from '../teile'
-import { n, zeitText } from '../texte'
+import { kuerzen, n, zahlText, zeitText } from '../texte'
 
 // ---------------------------------------------------------------------------
 //  Über mich: Name, Aufgabe, Logo, Firma – und die anderen Personen auf diesem Laptop
@@ -50,7 +50,7 @@ function Ich() {
         </form>
       </Karte>
       <Karte>
-        <KartenTitel icon={Users} unter="Jede Person hat ihr eigenes Aussehen, Menü und ihre eigene Startseite. Aufgaben, Mails und Preislisten sind für alle gleich.">Personen auf diesem Laptop</KartenTitel>
+        <KartenTitel icon={Users} unter="Jede Person hat ihr eigenes Aussehen, ihr Kästchen und ihre Startseite. Aufgaben, Mails und Preislisten sind für alle gleich.">Personen auf diesem Laptop</KartenTitel>
         <ul className="ordnen">
           {p.profile.map((x) => (
             <li key={x.id}><Person p={x} /><span className="name">{x.name === 'Mein Profil' ? 'Du' : x.name}<small>{p.rollen?.[x.rolle]}{x.id === p.id ? ', gerade aktiv' : ''}</small></span>
@@ -59,57 +59,52 @@ function Ich() {
             </li>
           ))}
         </ul>
-        <p className="hilfe" style={{ margin: '.9rem 0 0' }}>Eine weitere Person legst du unten links im Menü an, mit Klick auf deinen Namen.</p>
+        <p className="hilfe" style={{ margin: '.9rem 0 0' }}>Eine weitere Person legst du oben rechts an, mit Klick auf dein Zeichen.</p>
       </Karte>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-//  Menü und Startseite: Reihenfolge und was angezeigt wird
+//  Kästchen und Startseite: Reihenfolge und was angezeigt wird
 // ---------------------------------------------------------------------------
-function MenueUndStart() {
+function KaestchenUndStart() {
   const { farbe } = useThema()
   const [menue, setMenue] = useEinstellung('menue')
   const [start, setStart] = useEinstellung('start')
   const [arbeit, setArbeit] = useEinstellung('arbeit')
   const [frage, setFrage] = useState({ name: '', frage: '' })
-  const gruppe = (g) => {
-    const platz = (s) => { const i = menue.folge.indexOf(s.pfad); return i < 0 ? 100 + SEITEN.indexOf(s) : i }
-    return SEITEN.filter((s) => s.gruppeVon === g).sort((a, b) => platz(a) - platz(b))
-  }
-  const alle = [...gruppe('tag'), ...gruppe('werk')]
-  const ordnen = (g) => (von, nach) => { const l = verschoben(gruppe(g), von, nach); setMenue({ folge: (g === 'tag' ? [...l, ...gruppe('werk')] : [...gruppe('tag'), ...l]).map((s) => s.pfad) }) }
-  const liste = (g) => gruppe(g).map((s) => ({ key: s.pfad, name: s.name, icon: s.icon, farbe: farbe(s.farbe), an: !menue.aus.includes(s.pfad) }))
-  const an = (g) => (i, x) => { const s = gruppe(g)[i].pfad; setMenue({ aus: x ? menue.aus.filter((q) => q !== s) : [...menue.aus, s] }) }
-  const da = start.folge.filter((k) => BLOECKE[k]), weg = Object.keys(BLOECKE).filter((k) => !da.includes(k)), bloecke = [...da, ...weg]
+  const { einstellungen: { aussehen: { stil } } } = useProfil()
+  const eigen = { einfach: 'Dein Design «Einfach» zeigt auf der Startseite nur die nächste Aufgabe. Karten und Beispielsätze siehst du in den anderen Designs.', produktiv: 'Dein Design «Produktiv» zeigt «Was steht an» und «Die nächsten Tage» zusammen als Woche pro PM.' }[stil]
+  const { alle } = toolsFuer(menue)
+  const da = start.karten.filter((k) => KARTEN[k]), karten = [...da, ...Object.keys(KARTEN).filter((k) => !da.includes(k))]
   return (
     <div className="stapel">
       <Karte>
-        <KartenTitel icon={LayoutList} unter="Zieh die Werkzeuge in deine Reihenfolge. Ausgeblendete findest du im Menü unter «Weitere».">Menü</KartenTitel>
+        <KartenTitel icon={LayoutGrid} unter="Die Tools hinter den neun Punkten oben links. Zieh sie in deine Reihenfolge. Ausgeblendete findest du dort unter «Weitere», und im Chat gehen immer alle.">Kästchen</KartenTitel>
         <div className="raster raster-2">
-          {[['tag', 'Tagesgeschäft'], ['werk', 'Werkzeuge']].map(([g, name]) => (
-            <div key={g}><h3 className="unter-titel">{name}</h3><Ordnen name={name} eintraege={liste(g)} onOrdnen={ordnen(g)} onAn={an(g)} />
-              {g === 'tag' && <><h3 className="unter-titel" style={{ marginTop: '1.6rem' }}>Breite des Menüs</h3><Segmente name="Menübreite" wert={menue.art} onChange={(art) => setMenue({ art })} optionen={[['breit', 'Mit Namen'], ['schmal', 'Nur Symbole']]} />
-                <div style={{ marginTop: '1.6rem' }}><Feld titel="Aus Preislisten machst du meistens" hilfe="Das steht nach dem Einlesen zuvorderst."><Auswahl wert={arbeit.liste || 'importtool'} onChange={(liste) => setArbeit({ liste })}
-                  optionen={[['importtool', 'CSV für das ImportTool'], ['navision', 'Neue Artikel für Navision'], ['excel', 'Excel oder PDF']]} /></Feld></div></>}</div>
-          ))}
+          <Ordnen name="Tools im Kästchen" eintraege={alle.map((s) => ({ key: s.pfad, name: s.name, icon: s.icon, farbe: farbe(s.farbe), an: s.fest || !menue.aus.includes(s.pfad), fest: s.fest }))}
+            onOrdnen={(von, nach) => setMenue({ folge: verschoben(alle, von, nach).map((s) => s.pfad) })}
+            onAn={(i, x) => { const p = alle[i].pfad; setMenue({ aus: x ? menue.aus.filter((q) => q !== p) : [...menue.aus, p] }) }} />
+          <Feld titel="Aus Preislisten machst du meistens" hilfe="Das steht nach dem Einlesen zuvorderst."><Auswahl wert={arbeit.liste || 'importtool'} onChange={(liste) => setArbeit({ liste })}
+            optionen={[['importtool', 'CSV für das ImportTool'], ['navision', 'Neue Artikel für Navision'], ['excel', 'Excel oder PDF']]} /></Feld>
         </div>
       </Karte>
       <Karte>
-        <KartenTitel icon={Home} unter="Was du nach dem Öffnen siehst, von oben nach unten.">Startseite</KartenTitel>
+        <KartenTitel icon={Home} unter="Was unter dem Eingabefeld steht, solange kein Gespräch läuft.">Startseite</KartenTitel>
+        {eigen && <div style={{ marginBottom: '1.1rem' }}><Hinweis>{eigen}</Hinweis></div>}
         <div className="raster raster-2">
-          <div><h3 className="unter-titel">Bereiche</h3>
-            <Ordnen name="Bereiche der Startseite" eintraege={bloecke.map((k) => ({ key: k, name: BLOECKE[k][0], unter: BLOECKE[k][1], an: da.includes(k) }))}
-              onOrdnen={(von, nach) => setStart({ folge: verschoben(bloecke, von, nach).filter((k) => da.includes(k)) })} onAn={(i, x) => setStart({ folge: x ? [...da, bloecke[i]] : da.filter((k) => k !== bloecke[i]) })} /></div>
+          <div><h3 className="unter-titel">Karten</h3>
+            <Ordnen name="Karten der Startseite" eintraege={karten.map((k) => ({ key: k, name: KARTEN[k][0], unter: KARTEN[k][1], an: da.includes(k) }))}
+              onOrdnen={(von, nach) => setStart({ karten: verschoben(karten, von, nach).filter((k) => da.includes(k)) })} onAn={(i, x) => setStart({ karten: x ? [...da, karten[i]] : da.filter((k) => k !== karten[i]) })} /></div>
           <div className="spalte" style={{ gap: '1.3rem' }}>
-            <Feld titel="Beim Öffnen zuerst zeigen"><Auswahl wert={start.seite} optionen={[['/', 'Startseite'], ...alle.map((s) => [s.pfad, s.name])]} onChange={(seite) => setStart({ seite })} /></Feld>
-            <div><h3 className="unter-titel">Eigene Schnellfragen</h3>
-              <p className="hilfe" style={{ margin: '0 0 .7rem' }}>Erscheinen unter «Frag mich etwas» als Knopf.</p>
+            <Feld titel="Beim Öffnen zuerst zeigen"><Auswahl wert={start.seite} optionen={ALLE_SEITEN.filter((s) => s.pfad !== '/einstellungen').map((s) => [s.pfad, s.name])} onChange={(seite) => setStart({ seite })} /></Feld>
+            <div><h3 className="unter-titel">Eigene Beispielsätze</h3>
+              <p className="hilfe" style={{ margin: '0 0 .7rem' }}>Stehen unter dem Eingabefeld zuvorderst. Ein Klick schickt sie ab.</p>
               {start.chips.length > 0 && <ul className="ordnen" style={{ marginBottom: '.7rem' }}>{start.chips.map((c, i) => <li key={`${c.name}${i}`}><span className="name">{c.name}<small>{c.frage}</small></span><Knopf className="klein" art="leise" icon={Trash2} title={`${c.name} entfernen`} onClick={() => setStart({ chips: start.chips.filter((_, k) => k !== i) })} /></li>)}</ul>}
-              <form className="spalte" style={{ gap: '.6rem' }} onSubmit={(e) => { e.preventDefault(); if (frage.frage.trim()) { setStart({ chips: [...start.chips, { name: frage.name.trim() || frage.frage.trim().slice(0, 28), frage: frage.frage.trim() }] }); setFrage({ name: '', frage: '' }) } }}>
-                <input className="feld" value={frage.frage} onChange={(e) => setFrage({ ...frage, frage: e.target.value })} placeholder="Was steht diese Woche für Anna an?" aria-label="Frage" />
-                <div className="zeile" style={{ flexWrap: 'nowrap' }}><input className="feld" value={frage.name} onChange={(e) => setFrage({ ...frage, name: e.target.value })} placeholder="Kurzer Name für den Knopf" aria-label="Name" /><Knopf type="submit" icon={Plus} disabled={!frage.frage.trim() || start.chips.length > 7}>Hinzufügen</Knopf></div>
+              <form className="spalte" style={{ gap: '.6rem' }} onSubmit={(e) => { e.preventDefault(); if (frage.frage.trim()) { setStart({ chips: [...start.chips, { name: frage.name.trim() || kuerzen(frage.frage, 32), frage: frage.frage.trim() }] }); setFrage({ name: '', frage: '' }) } }}>
+                <input className="feld" value={frage.frage} onChange={(e) => setFrage({ ...frage, frage: e.target.value })} placeholder="Was steht diese Woche für Anna an?" aria-label="Satz" />
+                <div className="zeile" style={{ flexWrap: 'nowrap' }}><input className="feld" value={frage.name} onChange={(e) => setFrage({ ...frage, name: e.target.value })} placeholder="Kurzer Name (freiwillig)" aria-label="Kurzer Name" /><Knopf type="submit" icon={Plus} disabled={!frage.frage.trim() || start.chips.length > 7}>Hinzufügen</Knopf></div>
               </form></div>
           </div>
         </div>
@@ -184,7 +179,7 @@ function MeinePms({ pms, farben }) {
   if (pms.length < 2) return null
   return (
     <Karte>
-      <KartenTitel icon={UserCheck} unter="Gilt nur für dich: Startseite und Zahlen im Menü zeigen dann nur diese PMs und was noch niemandem gehört. Nichts gewählt heisst: alle.">Welche davon sind deine?</KartenTitel>
+      <KartenTitel icon={UserCheck} unter="Gilt nur für dich: Startseite und Zahlen in der Kopfzeile zeigen dann nur diese PMs und was noch niemandem gehört. Nichts gewählt heisst: alle.">Welche davon sind deine?</KartenTitel>
       <Pillen name="Deine PMs" gewaehlt={a.pms} onChange={(x) => { setzen({ pms: x }); setTimeout(() => window.dispatchEvent(new Event('aufgaben-geaendert')), 700) }} optionen={pms.map((n) => [n, <span key={n} className="zeile" style={{ gap: '.45rem' }}><PmZeichen name={n} farbe={farben[n]} />{n}</span>])} />
     </Karte>
   )
@@ -203,7 +198,7 @@ function Zustaendigkeiten({ pms, farben }) {
   const unbekannt = Object.keys(z.unbekannt || {}), neuUnbekannt = Object.keys(geprueft?.unbekannt || {})      // {Kürzel: Anzahl Artikel}
   return (
     <div className="stapel">
-      <p className="leise" style={{ margin: 0 }}>Deine Liste «Herstellercode» als Excel, CSV oder PDF, mit PM (Kürzel), Hersteller, Shop Bezeichnung, Kategorie und Anzahl Artikel. Damit kommen Mails eines Herstellers und Neuheiten im Trend-Radar zum richtigen PM.</p>
+      <p className="leise" style={{ margin: 0 }}>Deine Liste «Herstellercode» als Excel, CSV oder PDF, mit PM (Kürzel), Hersteller, Shop Bezeichnung, Kategorie und Anzahl Artikel. Damit kommen Mails eines Herstellers und Neuheiten bei den Trends zum richtigen PM.</p>
       {unbekannt.length > 0 && (
         <Hinweis art="warnung" titel={unbekannt.length === 1 ? `Zu wem gehört ${unbekannt[0]}?` : `Zu wem gehören ${unbekannt.slice(0, -1).join(', ')} und ${unbekannt.at(-1)}?`}>
           {unbekannt.length === 1 ? 'Dieses Kürzel kenne ich noch nicht. Wähle den PM in der obersten Zeile der Tabelle.' : 'Diese Kürzel kenne ich noch nicht. Wähle den PM in den obersten Zeilen der Tabelle.'}
@@ -255,55 +250,68 @@ function Pms() {
 }
 
 // ---------------------------------------------------------------------------
+const gb = (x) => `${zahlText(Math.round(x * 10) / 10)} GB`
 function Ki() {
   const [ki, neu, fehler] = useDaten(() => get('/ki'))
+  const [lage, setLage] = useKi()
   const [e, setE] = useState(null)
-  const [laeuft, los] = useAktion()
-  useEffect(() => { const t = setInterval(neu, 10000); return () => clearInterval(t) }, [neu])
+  const [, los] = useAktion()
+  useEffect(() => { neu() }, [lage?.stand, neu])
   useEffect(() => { if (ki && !e) setE(ki.einstellungen) }, [ki, e])
-  if (!ki || !e) return <Zustand fehler={fehler} neu={neu} />
-  const z = kiZustand(ki), s = ki.status || {}, modelle = ki.modelle || {}
-  const NAME = { klein: 'Schnell', gross: 'Gründlich' }
-  const speichern = async (x) => { setE(x); if (await los(() => post('/ki/einstellungen', x))) neu() }
+  if (!ki || !e || !lage) return <Zustand fehler={fehler} neu={neu} />
+  const s = ki.status || {}, alle = ki.alle.map((m) => [m.name, `${m.name} (${gb(m.gb)})`]), NAME = { klein: 'Schnelles Modell', gross: 'Gründliches Modell' }
+  const speichern = async (x) => { setE(x); if (await los(() => post('/ki/einstellungen', x))) { neu(); window.dispatchEvent(new Event('ki-neu')) } }
   return (
     <div className="stapel">
       <AssistentKarte />
       <Karte>
-        <KartenTitel icon={Cpu} unter={z.text}>{z.kurz}</KartenTitel>
-        <div className="raster raster-3">
-          {Object.entries(modelle).map(([g, m]) => (
-            <div key={m} className="kasten-karte"><b>{NAME[g]}</b><div className="leise">{m}</div>
-              <div style={{ marginTop: '.5rem' }}>{!s.laeuft ? <Badge farbe="gelb">nicht erreichbar</Badge> : s.geladen?.[m] !== undefined ? <Badge farbe="gruen" icon={Check}>gerade im Speicher</Badge> : s.installiert?.[m] !== undefined ? <Badge icon={Check}>installiert</Badge> : <Badge farbe="gelb">fehlt</Badge>}</div></div>
-          ))}
-          {ki.frei_gb != null && <div className="kasten-karte"><b>Freier Arbeitsspeicher</b><div style={{ fontSize: '1.5rem', fontWeight: 800 }}>{ki.frei_gb.toFixed(1)} GB</div><div className="leise">{ki.frei_gb < 1.5 ? 'knapp – Programme schliessen hilft' : 'genug'}</div></div>}
+        <KartenTitel icon={Cpu} unter={lage.text} rechts={<KiKnopf lage={lage} setLage={setLage} art={lage.kann === 'wecken' ? 'haupt' : undefined} />}><KiLicht stand={lage.stand} /> {lage.kurz}</KartenTitel>
+        <div className="stapel">
+          <div><Schalter an={e.wach} onChange={(wach) => speichern({ ...e, wach })}>Wach halten, solange das Tool offen ist</Schalter>
+            <p className="hilfe" style={{ margin: '.1rem 0 0' }}>{e.wach ? 'Die KI antwortet sofort. Wird der Arbeitsspeicher knapp, legt sie sich von selbst schlafen, damit Outlook und Excel flüssig bleiben.' : `Die erste Antwort dauert länger, weil die KI zuerst aufwachen muss. ${e.entladen_minuten} Minuten nach der letzten Frage gibt sie den Speicher wieder frei.`}</p></div>
+          <div className="raster raster-2">
+            {['klein', 'gross'].map((g) => (
+              <Feld key={g} titel={NAME[g]} hilfe={g === 'klein' ? 'Für Kurzes: Mails einordnen, Anhänge zusammenfassen.' : 'Für Antworten, Texte und Fragen zu Dokumenten. Ist zu wenig Speicher frei, springt das schnelle ein.'}>
+                <Auswahl wert={e.modelle?.[g] || ''} optionen={[['', ki.modelle[g] ? `Von selbst: ${ki.modelle[g]}` : 'Von selbst'], ...alle]} onChange={(m) => speichern({ ...e, modelle: { ...e.modelle, [g]: m } })} />
+              </Feld>
+            ))}
+          </div>
+          {!s.laeuft ? null : !alle.length ? <Hinweis art="warnung" titel="Es ist kein Modell installiert.">Einmal in der Eingabeaufforderung: <code>ollama pull {ki.empfohlen.klein}</code></Hinweis>
+            : !s.installiert[ki.empfohlen.gross] && <Hinweis titel="Tipp:">Mit dem Modell {ki.empfohlen.gross} werden Texte besser. Einmal in der Eingabeaufforderung: <code>ollama pull {ki.empfohlen.gross}</code>. Es braucht etwa 6 GB freien Arbeitsspeicher.</Hinweis>}
+          <p className="sehr-leise" style={{ margin: 0 }}>{ki.frei_gb != null && `Freier Arbeitsspeicher: ${gb(ki.frei_gb)}. `}{lage.modell && `Wach ist ${lage.modell}. `}{ki.letzter_text && `Zuletzt gebraucht um ${ki.letzter?.zeit}: ${ki.letzter_text}.`}</p>
         </div>
-        {ki.letzter_text && <p className="sehr-leise" style={{ margin: '.9rem 0 0' }}>Zuletzt gebraucht ({ki.letzter?.zeit}): {ki.letzter_text}</p>}
       </Karte>
       <Karte>
-        <div className="stapel">
-          <Feld titel="Welches Modell?" hilfe="Automatisch heisst: Einfaches macht das schnelle, Anspruchsvolles das gründliche Modell. Bei wenig Speicher wird auf das schnelle ausgewichen.">
-            <Auswahl wert={e.modellwahl} onChange={(v) => speichern({ ...e, modellwahl: v })} optionen={[['auto', 'Automatisch (empfohlen)'], ...Object.entries(modelle).map(([g, m]) => [m, `Immer «${NAME[g]}» (${m})`])]} />
-          </Feld>
-          <div className="raster raster-2">
-            <Feld titel="Speicher freigeben nach (Minuten)" hilfe="0 = sofort nach jeder Anfrage. Mehr = die nächste Antwort kommt schneller.">
-              <input className="feld" type="number" min={0} max={60} value={e.entladen_minuten} onChange={(x) => setE({ ...e, entladen_minuten: Number(x.target.value) })} onBlur={() => speichern(e)} />
-            </Feld>
-            <Feld titel={`Rechenkerne für die KI: ${e.cpu_kerne} von ${ki.cpu_kerne}`} hilfe="Weniger Kerne: Outlook und Excel bleiben flüssig, die KI braucht etwas länger.">
-              <Regler min={1} max={ki.cpu_kerne} wert={Math.min(e.cpu_kerne, ki.cpu_kerne)} onChange={(v) => setE({ ...e, cpu_kerne: v })} onPointerUp={() => speichern(e)} onKeyUp={() => speichern(e)} />
-            </Feld>
+        <Klapp titel="Feineinstellungen" unter="Rechenkerne, Speicher und welches Modell welche Arbeit macht" icon={SlidersHorizontal}>
+          <div className="stapel">
+            <div className="raster raster-2">
+              <Feld titel={`Rechenkerne für die KI: ${e.cpu_kerne} von ${ki.cpu_kerne}`} hilfe="Weniger Kerne: Outlook und Excel bleiben flüssig, die KI braucht etwas länger.">
+                <Regler min={1} max={ki.cpu_kerne} wert={Math.min(e.cpu_kerne, ki.cpu_kerne)} onChange={(v) => setE({ ...e, cpu_kerne: v })} onPointerUp={() => speichern(e)} onKeyUp={() => speichern(e)} />
+              </Feld>
+              {!e.wach && <Feld titel="Speicher freigeben nach (Minuten)" hilfe="0 heisst sofort nach jeder Anfrage."><input className="feld" type="number" min={0} max={60} value={e.entladen_minuten} onChange={(x) => setE({ ...e, entladen_minuten: Number(x.target.value) })} onBlur={() => speichern(e)} /></Feld>}
+            </div>
+            <div>{Object.entries(ki.aufgaben || {}).map(([k, name]) => (
+              <div key={k} className="zeile-zwischen" style={{ padding: '.35rem 0' }}><span>{name}</span>
+                <Segmente name={name} optionen={[['klein', 'Schnell'], ['gross', 'Gründlich']]} wert={e.aufgaben?.[k]} onChange={(g) => speichern({ ...e, aufgaben: { ...e.aufgaben, [k]: g } })} /></div>
+            ))}</div>
           </div>
-          {e.modellwahl === 'auto' && (
-            <Klapp titel="Pro Aufgabe festlegen" unter="Für Fortgeschrittene">
-              {Object.entries(ki.aufgaben || {}).map(([k, name]) => (
-                <div key={k} className="zeile-zwischen" style={{ padding: '.35rem 0' }}><span>{name}</span>
-                  <Segmente name={name} optionen={Object.keys(modelle).map((g) => [g, NAME[g]])} wert={e.aufgaben?.[k]} onChange={(g) => speichern({ ...e, aufgaben: { ...e.aufgaben, [k]: g } })} /></div>
-              ))}
-            </Klapp>
-          )}
-          <div><Knopf icon={PowerOff} laeuft={laeuft} disabled={!Object.keys(s.geladen || {}).length} onClick={async () => { if (await los(() => post('/ki/entladen'), 'Speicher freigegeben')) neu() }}>Speicher jetzt freigeben</Knopf></div>
-        </div>
+        </Klapp>
       </Karte>
+      <Postfaecher />
     </div>
+  )
+}
+
+// In welchen Postfächern der Chat nach Mails sucht
+function Postfaecher() {
+  const [p, neu, , setP] = useDaten(() => get('/chat/postfaecher'))
+  const [, los] = useAktion()
+  if (!p?.outlook || !p.alle.length) return null
+  return (
+    <Karte>
+      <KartenTitel icon={Mail} unter="Für Fragen wie «Welche Mails warten auf mich?». Nichts gewählt heisst: in allen.">Wo der Chat nach Mails sucht</KartenTitel>
+      <Pillen name="Postfächer" optionen={p.alle} gewaehlt={p.gewaehlt} onChange={async (gewaehlt) => { setP({ ...p, gewaehlt }); if (!await los(() => post('/chat/postfaecher', gewaehlt))) neu() }} />
+    </Karte>
   )
 }
 
@@ -435,7 +443,7 @@ function Gelerntes() {
   )
 }
 
-const BEREICHE = [['aussehen', 'Aussehen', Palette], ['menue', 'Menü, Start', LayoutList], ['ausgabe', 'PowerPoint, PDF', Presentation], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'Assistent', Bot], ['gelerntes', 'Gedächtnis', Brain]]
+const BEREICHE = [['aussehen', 'Aussehen', Palette], ['menue', 'Kästchen, Start', LayoutGrid], ['ausgabe', 'PowerPoint, PDF', Presentation], ['ich', 'Über mich', User], ['pms', 'PMs', Users], ['ki', 'Assistent', Bot], ['gelerntes', 'Gedächtnis', Brain]]
 const PERSOENLICH = ['aussehen', 'menue', 'ausgabe', 'ich']
 export default function Einstellungen() {
   const { farbe } = useThema()
@@ -448,7 +456,7 @@ export default function Einstellungen() {
       <Kopf titel="Einstellungen" icon={Settings} farbe={farbe('einstellungen')} text={PERSOENLICH.includes(bereich) ? `Gilt nur für ${p.name && p.name !== 'Mein Profil' ? p.name : 'dich'}. Jede Änderung wird sofort gespeichert.` : 'Gilt für alle Personen auf diesem Laptop.'} />
       <Reiter name="Bereiche" aktiv={bereich} onChange={(k) => setParams({ bereich: k }, { replace: true })} reiter={BEREICHE} />
       {bereich === 'aussehen' && <Karte className="aussehen-karte"><AnzeigeWahl /></Karte>}
-      {bereich === 'menue' && <MenueUndStart />}
+      {bereich === 'menue' && <KaestchenUndStart />}
       {bereich === 'ausgabe' && <Ausgabe />}
       {bereich === 'ich' && <Ich />}
       {bereich === 'pms' && <Pms />}

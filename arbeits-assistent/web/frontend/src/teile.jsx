@@ -34,10 +34,10 @@ export function MailTitel({ a, icon = true }) {
   )
 }
 // MPT-Eintrag: «Name – Budget»
-export function MptTitel({ m }) {
+export function MptTitel({ m, icon = true }) {
   return (
     <>
-      <Megaphone size={16} className="titel-icon" aria-label="MPT" />
+      {icon && <Megaphone size={16} className="titel-icon" aria-label="MPT" />}
       {m.name || m.gefaess || 'MPT-Eintrag'}
       {m.budget && <span className="stichworte"> – {m.budget}</span>}
       {m.anzahl > 1 && <span className="stichworte"> ({m.anzahl} Einträge)</span>}
@@ -46,9 +46,9 @@ export function MptTitel({ m }) {
 }
 export const istMail = (a) => !!(a.mail_id && a.betreff)
 export const mptVon = (a) => (a.quelle === 'mpt' && a.details ? a.details : null)
-export function AufgabeTitel({ a }) {
+export function AufgabeTitel({ a, icon }) {
   const m = mptVon(a)
-  return istMail(a) ? <MailTitel a={a} /> : m ? <MptTitel m={m} /> : a.text
+  return istMail(a) ? <MailTitel a={a} icon={icon} /> : m ? <MptTitel m={m} icon={icon} /> : a.text
 }
 
 export function MptAngaben({ m }) {

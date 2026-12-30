@@ -2,26 +2,39 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BookOpen, CheckCircle2, ExternalLink, FileText, FolderOpen, HelpCircle, RefreshCw, Search, Settings, Sparkles, StopCircle, Trash2 } from 'lucide-react'
-import { del, get, hochladen, post } from '../api'
+import { aufWarten, del, get, hochladen, post } from '../api'
+import { Stellen, Tab } from '../Ergebnis'
 import { Ablage, Badge, Balken, Feld, Hinweis, Karte, KartenTitel, Klapp, Knopf, Kopf, Laedt, Leer, Md, Suchfeld, Zustand, useAktion, useBleibt, useDaten, useFrage, useMeldung } from '../ui'
 import { n, zeitText } from '../texte'
 import { useThema } from '../anzeige'
 import { PdfKnopf } from '../pdf'
 
-const BEISPIELE = ['Welche Zahlungsbedingungen hat Lumina?', 'Wie läuft eine Artikeleröffnung ab?', 'Was kostet PL-6060-40 netto?']
-
-function Quellen({ liste, titel }) {
-  const [laeuft, los] = useAktion()
+// Antwort: sofort aus einer Tabelle, sonst Wort für Wort von der KI. Darunter die Stellen, aus denen sie kommt.
+function Antwort({ erg, laeuft }) {
+  if (erg.nur_suchen) return erg.treffer.length ? <><h3 className="unter-titel">{n(erg.treffer.length, 'passende Stelle', 'passende Stellen')}</h3><Stellen stellen={erg.treffer} /></> : <Hinweis>Nichts gefunden. Versuch es mit anderen Wörtern, zum Beispiel dem Lieferanten oder einer Artikelnummer.</Hinweis>
+  const quellen = erg.quellen || erg.stellen || [], t = erg.tabelle
   return (
-    <section className="stapel" style={{ gap: '.6rem', marginTop: '1.1rem' }}>
-      <h3 className="unter-titel" style={{ margin: 0 }}>{titel}</h3>
-      {liste.map((t, i) => (
-        <Klapp key={`${t.id}-${i}`} titel={`[${i + 1}] ${t.quelle}`} icon={FileText} offen={i === 0}>
-          <Md text={t.ausschnitt} />
-          <div style={{ marginTop: '.75rem' }}><Knopf className="klein" icon={ExternalLink} laeuft={laeuft} onClick={() => los(() => post('/wissen/datei_oeffnen', { pfad: t.pfad }))}>Dokument öffnen</Knopf></div>
-        </Klapp>
-      ))}
-    </section>
+    <div className="stapel" aria-live="polite">
+      {!laeuft && (
+        <div className="badges">
+          {erg.art === 'tabelle' ? <Badge farbe="gruen" icon={CheckCircle2}>Direkt aus der Tabelle, ohne KI</Badge>
+            : !erg.gefunden ? <Badge farbe="gelb" icon={HelpCircle}>Steht nicht in deinen Dokumenten</Badge>
+              : erg.ki ? <Badge farbe="gruen" icon={CheckCircle2}>In deinen Dokumenten gefunden</Badge> : <Badge farbe="gelb">Ohne KI: die beste Stelle</Badge>}
+          {erg.zweifel?.length > 0 && <Badge farbe="gelb" icon={HelpCircle}>Bitte prüfen: {erg.zweifel.slice(0, 3).join(', ')} {erg.zweifel.length === 1 ? 'steht' : 'stehen'} so nicht in der Quelle</Badge>}
+        </div>
+      )}
+      <div className="antwort-text">{erg.antwort ? <Md text={erg.antwort} /> : <Laedt text="Ich suche in deinen Dokumenten …" />}</div>
+      {erg.hinweis && <p className="leise" style={{ margin: 0 }}>{erg.hinweis}</p>}
+      {t && <div className="tab-rahmen"><Tab e={{ titel: quellen[0]?.quelle || 'Tabelle', spalten: t.spalten.map((name) => ({ name, art: 'text' })), zeilen: t.zeilen, gesamt: t.gesamt, treffer: t.treffer }} /></div>}
+      {!t && quellen.length > 0 && <section><h3 className="unter-titel">Daher weiss ich das</h3><Stellen stellen={quellen} /></section>}
+      {!laeuft && erg.weitere?.length > 0 && !t && <Klapp titel={`${n(erg.weitere.length, 'weitere Stelle', 'weitere Stellen')}, die passen könnten`} icon={Search}><Stellen stellen={erg.weitere} gemeint={0} /></Klapp>}
+      {!laeuft && erg.gefunden && (
+        <div className="zeile-zwischen">
+          <span className="sehr-leise">{erg.ki ? `Von der KI geschrieben (${erg.ki.modell}, ${Math.max(1, Math.round(erg.ki.sekunden))} s). Bei Wichtigem kurz im Dokument nachschauen.` : `Quelle: ${quellen.map((q) => q.quelle).join(', ')}`}</span>
+          <PdfKnopf className="klein" holen={() => post('/pdf/text', { titel: erg.frage || 'Antwort aus deinen Dokumenten', text: `${erg.antwort}\n\n## Quellen\n${quellen.map((q, i) => `${i + 1}. ${q.quelle}`).join('\n')}` })} />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -30,6 +43,8 @@ export default function Wissen() {
   const [w, neu, fehler] = useDaten(() => get('/wissen'))
   const [frage, setFrage] = useBleibt('wissen-frage', '')
   const [erg, setErg] = useBleibt('wissen-erg', null)
+  const [zwischen, setZwischen] = useState(null)         // solange die KI schreibt: Text und Stellen bisher
+  const lauf = useRef(null)
   const [dateien, setDateien] = useState([])
   const [suche, setSuche] = useState('')
   const [ordner, setOrdner] = useState(null)
@@ -55,8 +70,10 @@ export default function Wissen() {
   const fragen = async (nurSuchen, text = frage) => {
     if (!text.trim()) return
     setFrage(text)
-    const r = await losSuchen(() => post('/wissen/fragen', { frage: text, nur_suchen: nurSuchen }))
-    if (r) setErg({ ...r, frage: text.trim() })
+    setErg(null); setZwischen({})
+    const r = await losSuchen(async () => aufWarten(await post('/wissen/fragen', { frage: text, nur_suchen: nurSuchen }), (a) => { lauf.current = a.id; setZwischen({ antwort: a.zwischen?.text, stellen: a.zwischen?.stellen }) }))
+    setZwischen(null); lauf.current = null
+    if (r) setErg(r)
   }
   const aufnehmen = async (liste) => {
     setDateien(liste)
@@ -65,9 +82,9 @@ export default function Wissen() {
   const entfernen = async (d) => {
     if (!await fragenOb({ titel: `«${d.name}» entfernen?`, text: 'Der Assistent beantwortet danach keine Fragen mehr zu diesem Dokument.', ja: 'Entfernen', gefahr: true })) return
     const r = await los(() => del(`/wissen/dokument/${d.id}`))
-    if (r) { melden(r.geloescht ? 'Dokument entfernt' : 'Aus der Suche entfernt. Die Datei liegt noch in deinem eigenen Ordner – nimm sie dort heraus, sonst kommt sie beim nächsten Einlesen zurück.', r.geloescht ? 'ok' : 'info'); neu() }
+    if (r) { melden(r.geloescht ? 'Dokument entfernt' : 'Aus der Suche entfernt. Die Datei liegt noch in deinem eigenen Ordner. Nimm sie dort heraus, sonst kommt sie beim nächsten Einlesen zurück.', r.geloescht ? 'ok' : 'info'); neu() }
   }
-  const kopf = <Kopf titel="Dokumente fragen" icon={BookOpen} farbe={farbe('wissen')} hilfe="wissen" text="Stell eine Frage – die Antwort kommt aus deinen eigenen Dokumenten, mit Quelle." />
+  const kopf = <Kopf titel="Dokumente fragen" icon={BookOpen} farbe={farbe('wissen')} hilfe="wissen" text="Stell eine Frage. Die Antwort kommt aus deinen eigenen Dokumenten, mit Quelle." />
   if (!w) return <>{kopf}<Zustand fehler={fehler} neu={neu} /></>
   const e = auftrag?.ergebnis
   const q = suche.trim().toLowerCase()
@@ -81,27 +98,10 @@ export default function Wissen() {
             <form className="frage-leiste" style={{ marginTop: 0 }} onSubmit={(x) => { x.preventDefault(); fragen(false) }}>
               <input ref={eingabe} value={frage} onChange={(x) => setFrage(x.target.value)} placeholder="Was möchtest du wissen?" aria-label="Deine Frage" />
               <Knopf icon={Search} disabled={sucht || !frage.trim()} onClick={() => fragen(true)} title="Zeigt sofort die passenden Stellen, ohne KI">Nur suchen</Knopf>
-              <Knopf art="haupt" type="submit" icon={Sparkles} disabled={sucht || !frage.trim()}>Fragen</Knopf>
+              {sucht ? <Knopf icon={StopCircle} onClick={() => lauf.current && post(`/auftrag/${lauf.current}/abbrechen`)}>Stopp</Knopf> : <Knopf art="haupt" type="submit" icon={Sparkles} disabled={!frage.trim()}>Fragen</Knopf>}
             </form>
-            {!erg && !sucht && <div className="chips"><span className="leise" style={{ alignSelf: 'center' }}>Zum Beispiel:</span>{BEISPIELE.map((b) => <button key={b} type="button" className="pille" onClick={() => fragen(false, b)}>{b}</button>)}</div>}
-            {sucht && <Laedt text="Ich suche in deinen Dokumenten und lasse die KI antworten. Das dauert 10 bis 40 Sekunden …" />}
-            {erg && !sucht && (
-              <div style={{ marginTop: '.5rem' }} aria-live="polite">
-                {erg.nur_suchen ? (erg.treffer.length ? <Quellen liste={erg.treffer} titel={n(erg.treffer.length, 'passende Stelle', 'passende Stellen')} />
-                  : <Hinweis>Nichts gefunden. Versuch es mit anderen Wörtern, z.B. dem Lieferanten oder einer Artikelnummer.</Hinweis>) : (
-                  <>
-                    <div className="badges" style={{ marginBottom: '.7rem' }}>
-                      {erg.ki ? (erg.gefunden ? <Badge farbe="gruen" icon={CheckCircle2}>In deinen Dokumenten gefunden</Badge> : <Badge farbe="gelb" icon={HelpCircle}>Steht nicht in deinen Dokumenten</Badge>) : <Badge farbe="gelb">Ohne KI beantwortet</Badge>}
-                    </div>
-                    <div style={{ fontSize: '1.0938rem' }}><Md text={erg.antwort} /></div>
-                    {erg.quellen.length > 0 && <Quellen liste={erg.quellen} titel="Daher weiss ich das" />}
-                    {erg.ki && erg.weitere.length > 0 && <div style={{ marginTop: '.6rem' }}><Klapp titel={`${n(erg.weitere.length, 'weitere Stelle', 'weitere Stellen')}, die passen könnten`} icon={Search}>{erg.weitere.map((t, i) => <div key={i} className="verlauf-eintrag"><b>{t.quelle}</b><Md text={t.ausschnitt} className="leise" /></div>)}</Klapp></div>}
-                    {erg.gefunden && <PdfKnopf className="klein" style={{ marginTop: '.8rem' }} holen={() => post('/pdf/text', { titel: erg.frage || 'Antwort aus deinen Dokumenten', text: `${erg.antwort}\n\n## Quellen\n${erg.quellen.map((q, i) => `${i + 1}. ${q.quelle}`).join('\n')}` })} />}
-                    <p className="sehr-leise" style={{ margin: '.85rem 0 0' }}>Bei Wichtigem kurz im Dokument nachschauen.{erg.ki ? ` Beantwortet mit ${erg.ki.modell} in ${erg.ki.sekunden} s.` : ''}</p>
-                  </>
-                )}
-              </div>
-            )}
+            {!erg && !sucht && w.beispiele.length > 0 && <div className="chips"><span className="leise" style={{ alignSelf: 'center' }}>Zum Beispiel:</span>{w.beispiele.map((b) => <button key={b} type="button" className="pille" onClick={() => fragen(false, b)}>{b}</button>)}</div>}
+            {(zwischen || erg) && <div style={{ marginTop: '1.1rem' }}><Antwort erg={zwischen || erg} laeuft={!!zwischen} /></div>}
           </Karte>
         )}
 

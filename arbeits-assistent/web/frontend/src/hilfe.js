@@ -6,15 +6,15 @@ export default {
       ['Sehen, wo du dran bist', 'Unter «Du bist dran» stehen nur die Mails, bei denen du etwas tun musst.'],
       ['Antwort vorschlagen lassen', 'Der Assistent schreibt einen Vorschlag. Du prüfst ihn und sendest ihn selbst in Outlook.'],
     ],
-    tipp: 'Gesendet wird nie etwas automatisch. Mit «Automatisch prüfen» schaut der Assistent alle paar Stunden selbst nach.',
+    tipp: 'Anhänge liest der Assistent von selbst und zeigt, was er damit machen kann. Gesendet wird nie etwas automatisch.',
   },
   aufgaben: {
     schritte: [
       ['Von oben nach unten arbeiten', 'Zuoberst steht, was überfällig oder heute fällig ist.'],
       ['Abhaken', 'Klick auf den Kreis links, wenn etwas erledigt ist. Vertippt? «Rückgängig» holt es zurück.'],
-      ['Öffnen und ändern', 'Klick auf eine Zeile: Text, Frist und PM ändern oder einen Screenshot anhängen.'],
+      ['Rechts ansehen', 'Klick auf eine Zeile: Rechts stehen Anhänge und was dir der Chat abnehmen kann. «Ändern» passt Text, Frist und PM an.'],
     ],
-    tipp: 'Aufgaben kommen aus deinen Mails, aus dem MPT und von dir selbst. Links kannst du nach PM oder Bereich filtern.',
+    tipp: 'Aufgaben kommen aus deinen Mails, aus dem MPT und von dir selbst. Einen Screenshot hängst du mit Strg + V an.',
   },
   preisliste: {
     schritte: [
@@ -60,7 +60,7 @@ export default {
       ['Reihenfolge ziehen', 'Von PDFs kannst du einzelne Seiten nehmen, zu Tabellen ein Diagramm dazugeben.'],
       ['PDF herunterladen', 'Rechts siehst du jede Seite genau so, wie sie im PDF steht.'],
     ],
-    tipp: 'Farbe, Logo und Fusszeile stellst du einmal unter Einstellungen › PowerPoint und PDF ein.',
+    tipp: 'Farbe, Logo und Fusszeile stellst du einmal unter Einstellungen › PowerPoint, PDF ein.',
   },
   wissen: {
     schritte: [
@@ -73,9 +73,9 @@ export default {
   trends: {
     schritte: [
       ['Aktualisieren', 'Der Assistent liest Fachseiten und die Liste neuer Smart-Home-Geräte.'],
-      ['Durchsehen', 'Unter «Für deine PMs» stehen nur Neuheiten zu Themen, die ein PM betreut. Auf jeder Karte steht, warum.'],
+      ['Durchsehen', 'Links stehen nur Neuheiten zu Themen, die ein PM betreut. Rechts steht, warum sie zu ihm passen.'],
       ['Vormerken', 'Ein Klick legt beim PM die Aufgabe «Trend prüfen» an.'],
     ],
-    tipp: 'Falscher PM? Ändere ihn auf der Karte – mit einem Klick gleich für das ganze Thema. Es werden nur öffentliche Seiten gelesen, aus der Firma wird nichts gesendet.',
+    tipp: 'Falscher PM? Ändere ihn rechts, mit einem Klick gleich für das ganze Thema. Es werden nur öffentliche Seiten gelesen, aus der Firma wird nichts gesendet.',
   },
 }

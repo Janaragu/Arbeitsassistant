@@ -4,29 +4,16 @@ import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowRight, Bot, Check, CircleCheckBig, Download, FileText, FileUp, Package, Table2 } from 'lucide-react'
 import { aufWarten, beispielDatei, herunterladen, listeLesen, post } from '../api'
 import {
-  Ablage, Badge, Balken, DateiZeile, Fortschritt, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Reiter, Schritte, Segmente, Tabelle, bleibtSetzen,
-  useAktion, useBleibt,
+  Ablage, Badge, Balken, DateiZeile, Fortschritt, Hinweis, Karte, Klapp, Knopf, Kopf, Laedt, Reiter, Schritte, Segmente, Tabelle, useAktion, useBleibt,
 } from '../ui'
 import Zuordnung from '../Zuordnung'
 import { n } from '../texte'
+import { artikelEroeffnen } from '../uebergabe'
 import { useThema } from '../anzeige'
 import { PdfKnopf } from '../pdf'
 import { useEinstellung } from '../profil'
 
 export const LISTEN_TYPEN = ['pdf', 'xlsx', 'xlsm', 'csv']
-
-// Liste an «Artikel eröffnen» weitergeben (ganz oder nur bestimmte Zeilen, z.B. die neuen aus dem Vergleich), dazu bei Bedarf Datenblätter
-export function artikelEroeffnen(navigate, info, auswahl = null, nur = null, blaetter = []) {
-  for (const [k, w] of Object.entries({ blaetter, preisdatei: info && { name: info.name }, preisinfo: info, preisauswahl: auswahl, ohne: null, korrekturen: {}, texte: {}, erg: null,
-    geladen: false, alle: {}, aenderungen: {}, abgewaehlt: [], nur, zeilen: null, sicht: 'navision' })) bleibtSetzen(`artikel-${k}`, w)
-  navigate('/artikel')
-}
-
-// Schon gelesene Liste (aus einer Mail oder vom Assistenten) auf der Seite «Preisliste umwandeln» zeigen
-export function preislisteOeffnen(navigate, info) {
-  for (const [k, w] of Object.entries({ datei: { name: info.name }, info, auswahl: null, erg: null, geladen: '', nummer: null })) bleibtSetzen(`preisliste-${k}`, w)
-  navigate('/preisliste')
-}
 
 function useErgebnis(dateiId, auswahl) {
   const [erg, setErg] = useBleibt('preisliste-erg', null)

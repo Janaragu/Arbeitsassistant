@@ -1,14 +1,17 @@
 """
-wissen.py – eigene Dokumente lokal durchsuchen und Fragen dazu beantworten (RAG, ohne Oberfläche testbar)
+wissen.py – eigene Dokumente lokal durchsuchen und Fragen dazu beantworten (ohne Oberfläche testbar)
 
 Ablauf:
   1. Einlesen: Dateien aus dem Wissens-Ordner (daten/wissen/ oder ein eigener Ordner) werden gelesen
-     (PDF, Word, Excel/CSV, PowerPoint, Text, HTML-Exporte z.B. aus Confluence), in Abschnitte von etwa
-     1000 Zeichen geteilt und gespeichert. Geänderte Dateien werden neu gelesen, gelöschte entfernt.
-  2. Suchen: Schlagwortsuche (SQLite FTS5) und – wenn das Einbettungsmodell da ist – Bedeutungssuche
+     (PDF, auch eingescannt, Word, Excel/CSV, PowerPoint, Text, HTML-Exporte z.B. aus Confluence). Tabellen bleiben Tabellen
+     (Zeile für Zeile mit Spaltennamen), der übrige Text wird in Abschnitte von etwa 1000 Zeichen geteilt.
+     Geänderte Dateien werden neu gelesen, gelöschte entfernt.
+  2. Nachschlagen: Steht die Antwort als Zeile in einer Tabelle («Bachmann gehört zu welchem PM?»), kommt sie sofort und
+     ohne KI (nachschlagen.py).
+  3. Suchen: Schlagwortsuche (SQLite FTS5, mit verwandten Wörtern) und – wenn das Einbettungsmodell da ist – Bedeutungssuche
      (Vektoren über Ollama, z.B. bge-m3). Beide Trefferlisten werden zusammengeführt.
-  3. Antworten: Die besten Abschnitte gehen mit der Frage an die lokale KI. Sie antwortet nur aus diesen
-     Abschnitten und nennt die Quellen [1], [2] … Steht es nicht drin, sagt sie das.
+  4. Antworten: Die passenden Stellen gehen mit der Frage an die lokale KI. Sie antwortet nur aus diesen Stellen, Wort für Wort,
+     und nennt die Quellen [1], [2] … Zahlen, die in keiner Stelle stehen, werden markiert. Ohne KI kommt die beste Stelle.
 
 Alles bleibt auf diesem Laptop: Dateien, Abschnitte und Vektoren liegen in daten/ (nicht im Git),
 Anfragen gehen nur an Ollama auf localhost.
@@ -16,7 +19,7 @@ Anfragen gehen nur an Ollama auf localhost.
 
 import datetime as dt
 import hashlib
-import io
+import json
 import os
 import re
 import sqlite3
@@ -28,6 +31,7 @@ from pathlib import Path
 import datenbank
 import ki
 import lernen
+import nachschlagen
 import profil
 
 DATEN = lernen.DATEN
@@ -38,7 +42,9 @@ MAX_DATEI_MB = 60
 
 ABSCHNITT_ZEICHEN = 1000      # Länge eines Abschnitts
 UEBERLAPPUNG = 150            # so viel vom vorherigen Abschnitt wird wiederholt (Zusammenhang bleibt)
-TREFFER = 6                   # so viele Abschnitte bekommt die KI
+TREFFER = 6                   # so viele Stellen werden gezeigt
+STELLEN_KI, STELLE_ZEICHEN = 4, 700     # so viele davon bekommt die KI, auf das Wichtige gekürzt (weniger lesen = schneller antworten)
+LESER = 2                     # Stand des Lesers: Dokumente, die ein älterer gelesen hat, werden einmal neu eingelesen
 KANDIDATEN = 40               # so viele Treffer je Suchart vor dem Zusammenführen
 
 SCHEMA = """
@@ -49,6 +55,7 @@ CREATE TABLE IF NOT EXISTS abschnitte (
     id INTEGER PRIMARY KEY, dok_id INTEGER NOT NULL, seite INTEGER, nr INTEGER, text TEXT NOT NULL,
     vektor BLOB, modell TEXT);
 CREATE INDEX IF NOT EXISTS abschnitte_dok ON abschnitte (dok_id);
+CREATE TABLE IF NOT EXISTS tabellen (id INTEGER PRIMARY KEY, dok_id INTEGER NOT NULL, titel TEXT, spalten TEXT, zeilen TEXT, seiten TEXT);
 """
 
 STOPPWOERTER = set("""
@@ -60,6 +67,14 @@ bitte sag sage zeig zeige find finde dokument dokumenten the and for with of to 
 """.split())
 
 
+# Wer so fragt, findet auch Stellen mit diesen Wörtern (ohne Zusatzmodell für die Bedeutungssuche)
+VERWANDT = ("zahlungsfrist zahlungsziel zahlungsbedingungen zahlungskonditionen zahlbar skonto", "mindestbestellwert mindestbestellmenge mindermengenzuschlag mindestmenge moq",
+            "lieferzeit lieferfrist liefertermin wiederbeschaffungszeit", "versandkosten lieferkosten porto fracht frachtkosten franko frei", "garantie gewährleistung garantiezeit",
+            "kündigung kündigungsfrist kündbar vertragsdauer laufzeit", "rabatt rabatte bonus rückvergütung konditionen nachlass", "gültig gültigkeit gilt befristet ablauf",
+            "retoure retouren rücksendung rückgabe rma", "reklamation beanstandung mangel mängel defekt", "ansprechperson ansprechpartner kontakt telefon",
+            "preis preise kosten kostet betrag", "ablauf prozess vorgehen schritte anleitung", "eröffnen eröffnung artikeleröffnung neuanlage erfassen", "wareneingang wep wareneingangsproblem")
+
+
 class WissenFehler(Exception):
     pass
 
@@ -68,8 +83,15 @@ class WissenFehler(Exception):
 #  Datenbank und Einstellungen
 # -----------------------------------------------------------------------------
 
+def _anlegen(con):
+    con.executescript(SCHEMA)
+    if "leser" not in {z["name"] for z in con.execute("PRAGMA table_info(dokumente)")}:
+        con.execute("ALTER TABLE dokumente ADD COLUMN leser INTEGER DEFAULT 1")
+        con.commit()
+
+
 def _verbindung():
-    return datenbank.verbinden(DB, "wissen", lambda con: con.executescript(SCHEMA))
+    return datenbank.verbinden(DB, "wissen", _anlegen)
 
 
 def _fts_bereit(con):
@@ -107,6 +129,14 @@ def kennzahlen():
     return {"dokumente": d["n"], "abschnitte": d["a"], "mit_vektor": v, "fehler": f}
 
 
+def veraltet():
+    """Gibt es Dokumente, die noch mit dem früheren Leser eingelesen sind?"""
+    if not DB.exists():
+        return False
+    with closing(_verbindung()) as con:
+        return con.execute("SELECT COUNT(*) FROM dokumente WHERE COALESCE(leser, 1) < ?", (LESER,)).fetchone()[0] > 0
+
+
 def dokumente():
     with closing(_verbindung()) as con:
         return [dict(z) for z in con.execute("SELECT * FROM dokumente ORDER BY name COLLATE NOCASE")]
@@ -136,6 +166,7 @@ def _abschnitte_loeschen(con, dok_id):
     if _fts_bereit(con):
         con.execute("DELETE FROM abschnitte_fts WHERE rowid IN (SELECT id FROM abschnitte WHERE dok_id=?)", (dok_id,))
     con.execute("DELETE FROM abschnitte WHERE dok_id=?", (dok_id,))
+    con.execute("DELETE FROM tabellen WHERE dok_id=?", (dok_id,))
 
 
 # -----------------------------------------------------------------------------
@@ -149,23 +180,15 @@ def _sauber(text):
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _pdf(pfad):
-    import pdfplumber
-    seiten = []
-    with pdfplumber.open(pfad) as pdf:
-        for nr, seite in enumerate(pdf.pages, 1):
-            text = seite.extract_text() or ""
-            try:                                             # Tabellen zusätzlich zeilenweise («a | b | c»)
-                for tabelle in seite.extract_tables()[:5]:
-                    zeilen = [" | ".join((z or "").replace("\n", " ") for z in reihe) for reihe in tabelle if reihe]
-                    if zeilen:
-                        text += "\n\nTabelle:\n" + "\n".join(zeilen)
-            except Exception:  # noqa: BLE001 – Tabellen sind ein Zusatz
-                pass
-            seiten.append((nr, text))
-    if not any(t.strip() for _, t in seiten):
-        raise WissenFehler("kein Text gefunden (gescanntes PDF? Dann zuerst mit Texterkennung speichern)")
-    return seiten
+def _pdf(pfad, fortschritt=None):
+    """(Seiten, Tabellen). Eingescannte Seiten liest die Texterkennung von Windows."""
+    import kern
+    texte, tabellen, _, ocr_fehler = nachschlagen.aus_pdf(Path(pfad).read_bytes(), kern._texterkennung, fortschritt)
+    if not any(t.strip() for t in texte):
+        raise WissenFehler("Das PDF ist eingescannt und die Texterkennung von Windows konnte es nicht lesen" + (f" ({ocr_fehler})" if ocr_fehler else ""))
+    if not tabellen:
+        tabellen = [t for t in [nachschlagen.merkmale(texte)] if t]
+    return [(nr, t) for nr, t in enumerate(texte, 1)], tabellen
 
 
 def _docx(pfad):
@@ -173,52 +196,40 @@ def _docx(pfad):
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     with zipfile.ZipFile(pfad) as z:
         wurzel = etree.fromstring(z.read("word/document.xml"))
-    teile = []
+    teile, tabellen = [], []
     for block in wurzel.iter(f"{w}p", f"{w}tbl"):
         if block.tag == f"{w}tbl":
-            for reihe in block.iter(f"{w}tr"):
-                zellen = ["".join(t.text or "" for t in zelle.iter(f"{w}t")) for zelle in reihe.iter(f"{w}tc")]
-                teile.append(" | ".join(zellen))
+            reihen = [["".join(t.text or "" for t in zelle.iter(f"{w}t")) for zelle in reihe.iter(f"{w}tc")] for reihe in block.iter(f"{w}tr")]
+            tab = nachschlagen._tabelle("", reihen[0], reihen[1:], None) if len(reihen) > 2 and len({len(r) for r in reihen}) == 1 else None
+            if tab:
+                tabellen.append(tab)
+            teile += [" | ".join(r) for r in reihen]
         elif block.getparent() is not None and block.getparent().tag != f"{w}tc":
             teile.append("".join(t.text or "" for t in block.iter(f"{w}t")))
-    return [(1, "\n".join(teile))]
+    return [(1, "\n".join(teile))], tabellen
+
+
+def _altes_excel(pfad):
+    """.xls: ohne Formate, dafür ohne Umweg."""
+    import pandas as pd
+    tabellen = []
+    for name, df in pd.read_excel(pfad, sheet_name=None, dtype=str, header=None).items():
+        df = df.dropna(how="all").dropna(axis=1, how="all").fillna("")
+        if not len(df):
+            continue
+        voll = [sum(1 for v in reihe if str(v).strip()) for reihe in df.head(15).itertuples(index=False)]
+        kopf = next((i for i, n in enumerate(voll) if n >= max(voll) * 0.8), 0)
+        tab = nachschlagen._tabelle(str(name), list(df.iloc[kopf]), df.iloc[kopf + 1:].values.tolist(), None)
+        if tab:
+            tabellen.append(tab)
+    return tabellen, []
 
 
 def _tabelle(pfad):
-    import pandas as pd
-    if pfad.suffix.lower() == ".csv":
-        roh = pfad.read_bytes()
-        for kodierung in ("utf-8-sig", "cp1252"):
-            try:
-                blaetter = {"CSV": pd.read_csv(io.BytesIO(roh), sep=None, engine="python", encoding=kodierung,
-                                               dtype=str)}
-                break
-            except (UnicodeDecodeError, ValueError):
-                continue
-        else:
-            raise WissenFehler("CSV nicht lesbar")
-    else:
-        blaetter = pd.read_excel(pfad, sheet_name=None, dtype=str, header=None)
-    seiten = []
-    for nr, (name, df) in enumerate(blaetter.items(), 1):
-        df = df.dropna(how="all").dropna(axis=1, how="all").fillna("")
-        if pfad.suffix.lower() == ".csv":
-            spalten = [str(s) for s in df.columns]
-            titel = ""
-        else:
-            # Kopfzeile suchen: Titelzeilen oben überspringen, die erste Zeile mit (fast) allen Spalten nehmen
-            voll = [sum(1 for v in reihe if str(v).strip()) for reihe in df.head(15).itertuples(index=False)]
-            kopf = next((i for i, n in enumerate(voll) if n >= max(voll or [0]) * 0.8), 0)
-            titel = " ".join(str(v).strip() for v in df.iloc[:kopf].to_numpy().ravel() if str(v).strip())
-            spalten = [str(v).strip() or f"Spalte {j + 1}" for j, v in enumerate(df.iloc[kopf])] if len(df) else []
-            df = df.iloc[kopf + 1:]
-        zeilen = []
-        for _, reihe in df.iterrows():                       # jede Zeile mit Spaltennamen (findet «Preis: 12.50»)
-            werte = [f"{s}: {str(v).strip()}" for s, v in zip(spalten, reihe) if str(v).strip()]
-            if werte:
-                zeilen.append("; ".join(werte))
-        seiten.append((nr, f"Blatt {name}" + (f" – {titel}" if titel else "") + "\n" + "\n".join(zeilen)))
-    return seiten
+    tabellen, texte = _altes_excel(pfad) if pfad.suffix.lower() == ".xls" else nachschlagen.aus_blaettern(pfad.name, pfad.read_bytes())
+    for nr, t in enumerate(tabellen, 1):                         # Blatt als Seitennummer
+        t["seiten"] = [nr] * len(t["zeilen"])
+    return [(len(tabellen) + 1 + i, f"{b}\n{t}") for i, (b, t) in enumerate(texte)], tabellen
 
 
 def _pptx(pfad):
@@ -243,20 +254,29 @@ def _html(pfad):
 
 
 def datei_lesen(pfad):
-    """[(seite, text)] – wirft WissenFehler bei nicht lesbaren Dateien."""
+    """[(seite, text)] mit Tabellen als Zeilen «Spalte: Wert; …» – wirft WissenFehler bei nicht lesbaren Dateien."""
+    seiten, tabellen = datei_inhalt(pfad)
+    if Path(pfad).suffix.lower() in (".xlsx", ".xlsm", ".xls", ".csv"):
+        seiten = [(t["seiten"][0], "\n".join([t["titel"], *(nachschlagen.zeile_text(t["spalten"], z) for z in t["zeilen"])]).strip()) for t in tabellen] + seiten
+    return seiten
+
+
+def datei_inhalt(pfad, fortschritt=None):
+    """([(seite, text)], [Tabellen aus nachschlagen.py])"""
     pfad = Path(pfad)
     endung = pfad.suffix.lower()
     if endung not in ENDUNGEN:
         raise WissenFehler(f"Dateityp {endung} wird nicht unterstützt")
     if pfad.stat().st_size > MAX_DATEI_MB * 1e6:
         raise WissenFehler(f"grösser als {MAX_DATEI_MB} MB")
+    tabellen = []
     try:
         if endung == ".pdf":
-            seiten = _pdf(pfad)
+            seiten, tabellen = _pdf(pfad, fortschritt)
         elif endung == ".docx":
-            seiten = _docx(pfad)
+            seiten, tabellen = _docx(pfad)
         elif endung in (".xlsx", ".xlsm", ".xls", ".csv"):
-            seiten = _tabelle(pfad)
+            seiten, tabellen = _tabelle(pfad)
         elif endung == ".pptx":
             seiten = _pptx(pfad)
         elif endung in (".html", ".htm"):
@@ -270,11 +290,35 @@ def datei_lesen(pfad):
     except WissenFehler:
         raise
     except Exception as fehler:  # noqa: BLE001 – beschädigte oder gesperrte Dateien
-        raise WissenFehler(f"nicht lesbar ({type(fehler).__name__}: {fehler})") from fehler
+        import kern
+        raise WissenFehler(str(kern.lesefehler(pfad.name, pfad.read_bytes(), fehler))) from fehler
     seiten = [(nr, _sauber(t)) for nr, t in seiten]
-    if not any(t for _, t in seiten):
+    if not tabellen and not any(t for _, t in seiten):
         raise WissenFehler("kein Text gefunden")
-    return seiten
+    return seiten, tabellen
+
+
+def abschnitte_bilden(seiten, tabellen, laenge=ABSCHNITT_ZEICHEN):
+    """Text in Abschnitten, Tabellen Zeile für Zeile mit Spaltennamen. Was schon in einer Tabelle steht, kommt nicht doppelt."""
+    woerter = {w for t in tabellen for z in [t["spalten"], *t["zeilen"]] for zelle in z for w in zelle.split()} if sum(len(t["zeilen"]) for t in tabellen) > 1 else set()
+
+    def in_tabelle(zeile):
+        w = zeile.replace("|", " ").split()
+        return len(w) >= 2 and sum(1 for x in w if x in woerter) >= 0.85 * len(w)
+    if woerter:
+        seiten = [(nr, "\n".join(z for z in text.split("\n") if not in_tabelle(z)).strip()) for nr, text in seiten]
+    erg = teilen(seiten)
+    for t in tabellen:
+        kopf, stueck, seite = (t["titel"] + "\n") if t["titel"] else "", "", None
+        for z, nr in zip(t["zeilen"], t["seiten"]):
+            zeile = nachschlagen.zeile_text(t["spalten"], z)
+            if stueck and (len(stueck) + len(zeile) > laenge or nr != seite):
+                erg.append((seite, kopf + stueck.strip()))
+                stueck = ""
+            stueck, seite = stueck + zeile + "\n", nr
+        if stueck.strip():
+            erg.append((seite, kopf + stueck.strip()))
+    return erg
 
 
 def teilen(seiten, laenge=ABSCHNITT_ZEICHEN, ueberlappung=UEBERLAPPUNG):
@@ -325,12 +369,12 @@ def plan(pfad=None):
     """Was beim Abgleich zu tun ist: (neu_oder_geaendert [Path], entfernt [dok_id])."""
     dateien = dateien_im_ordner(pfad)
     with closing(_verbindung()) as con:
-        bekannt = {z["pfad"]: dict(z) for z in con.execute("SELECT id, pfad, groesse, geaendert FROM dokumente")}
+        bekannt = {z["pfad"]: dict(z) for z in con.execute("SELECT id, pfad, groesse, geaendert, leser FROM dokumente")}
     zu_lesen = []
     for p in dateien:
         alt = bekannt.get(str(p))
         st_ = p.stat()
-        if not alt or alt["groesse"] != st_.st_size or abs((alt["geaendert"] or 0) - st_.st_mtime) > 1:
+        if not alt or alt["groesse"] != st_.st_size or abs((alt["geaendert"] or 0) - st_.st_mtime) > 1 or (alt["leser"] or 1) < LESER:
             zu_lesen.append(p)
     vorhanden = {str(p) for p in dateien}
     basis = str(Path(pfad) if pfad else ordner())
@@ -356,18 +400,19 @@ def datei_einlesen(pfad, mit_vektoren=True, fortschritt=None):
     st_ = pfad.stat()
     jetzt = dt.datetime.now().isoformat(timespec="seconds")
     with closing(_verbindung()) as con:
-        alt = con.execute("SELECT id, pruefsumme FROM dokumente WHERE pfad=?", (str(pfad),)).fetchone()
+        alt = con.execute("SELECT id, pruefsumme, leser FROM dokumente WHERE pfad=?", (str(pfad),)).fetchone()
     summe = _pruefsumme(pfad)
-    if alt and alt["pruefsumme"] == summe:                   # nur Zeitstempel geändert
+    if alt and alt["pruefsumme"] == summe and (alt["leser"] or 1) >= LESER:                   # nur Zeitstempel geändert
         with closing(_verbindung()) as con, con:
             con.execute("UPDATE dokumente SET geaendert=?, groesse=? WHERE id=?", (st_.st_mtime, st_.st_size, alt["id"]))
         return None
     try:
-        seiten = datei_lesen(pfad)
-        abschnitte = teilen(seiten)
+        seiten, tabellen = datei_inhalt(pfad)
+        abschnitte = abschnitte_bilden(seiten, tabellen)
         fehler = None
     except WissenFehler as e:
-        seiten, abschnitte, fehler = [], [], str(e)
+        seiten, tabellen, abschnitte, fehler = [], [], [], str(e)
+    seitenzahl = max([nr for nr, _ in seiten] + [nr for t in tabellen for nr in t["seiten"]], default=0)
 
     matrix, modell = None, None
     if abschnitte and mit_vektoren:
@@ -391,14 +436,16 @@ def datei_einlesen(pfad, mit_vektoren=True, fortschritt=None):
             _abschnitte_loeschen(con, alt["id"])
             dok_id = alt["id"]
             con.execute("UPDATE dokumente SET name=?, groesse=?, geaendert=?, pruefsumme=?, seiten=?, abschnitte=?, "
-                        "eingelesen=?, fehler=? WHERE id=?",
-                        (pfad.name, st_.st_size, st_.st_mtime, summe, len(seiten), len(abschnitte), jetzt, fehler,
+                        "eingelesen=?, fehler=?, leser=? WHERE id=?",
+                        (pfad.name, st_.st_size, st_.st_mtime, summe, seitenzahl, len(abschnitte), jetzt, fehler, LESER,
                          dok_id))
         else:
             dok_id = con.execute("INSERT INTO dokumente (pfad, name, groesse, geaendert, pruefsumme, seiten, "
-                                 "abschnitte, eingelesen, fehler) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                 (str(pfad), pfad.name, st_.st_size, st_.st_mtime, summe, len(seiten),
-                                  len(abschnitte), jetzt, fehler)).lastrowid
+                                 "abschnitte, eingelesen, fehler, leser) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                 (str(pfad), pfad.name, st_.st_size, st_.st_mtime, summe, seitenzahl,
+                                  len(abschnitte), jetzt, fehler, LESER)).lastrowid
+        con.executemany("INSERT INTO tabellen (dok_id, titel, spalten, zeilen, seiten) VALUES (?, ?, ?, ?, ?)",
+                        [(dok_id, t["titel"], *(json.dumps(t[k], ensure_ascii=False) for k in ("spalten", "zeilen", "seiten"))) for t in tabellen])
         for i, (seite, text) in enumerate(abschnitte):
             blob = matrix[i].tobytes() if matrix is not None else None
             aid = con.execute("INSERT INTO abschnitte (dok_id, seite, nr, text, vektor, modell) VALUES (?, ?, ?, ?, ?, ?)",
@@ -499,17 +546,37 @@ def _woerter(frage):
     return [w.strip(".-/") for w in woerter if len(w.strip(".-/")) >= 2 and w not in STOPPWOERTER]
 
 
+def _verwandte(woerter):
+    """Weitere Wörter und Wortstämme zur Frage: «Zahlungsfrist» findet auch «Zahlungsbedingungen» und «Skonto»."""
+    erg = []
+    for w in woerter:
+        for gruppe in VERWANDT:
+            if w in gruppe.split() or len(w) >= 7 and any(g.startswith(w[:7]) for g in gruppe.split()):
+                erg += gruppe.split()
+        if len(w) >= 8 and w.isalpha():
+            erg.append(w[:max(6, int(len(w) * 0.6))])
+    return [x for x in dict.fromkeys(erg) if x not in woerter]
+
+
 def _schlagwort_suche(con, frage, anzahl):
     woerter = _woerter(frage)
     if not woerter:
         return []
     if _fts_bereit(con):
         # Jedes Wort auch als Wortanfang (Preis -> Preisliste); Zahlen/Artikelnummern exakt
-        teile = [f'"{w}"*' if not re.fullmatch(r"[\d.\-/]+", w) else f'"{w}"' for w in woerter]
-        try:
+        def suche(liste):
+            teile = [f'"{w}"*' if not re.fullmatch(r"[\d.\-/]+", w) else f'"{w}"' for w in liste]
             return [z[0] for z in con.execute(
                 "SELECT rowid FROM abschnitte_fts WHERE abschnitte_fts MATCH ? ORDER BY bm25(abschnitte_fts) LIMIT ?",
                 (" OR ".join(teile), anzahl))]
+        try:
+            direkt, verwandte = suche(woerter), _verwandte(woerter)
+            if not verwandte:
+                return direkt
+            # Stellen, in denen sowohl der Name als auch ein verwandtes Wort steht, zuerst
+            weitere = suche(verwandte)
+            beide = [i for i in direkt if i in set(weitere)]
+            return list(dict.fromkeys(beide + direkt[:anzahl // 2] + weitere))[:anzahl]
         except sqlite3.OperationalError:
             pass
     # Ohne FTS5: zählen, wie viele Wörter vorkommen
@@ -577,48 +644,233 @@ def quelle_text(t):
 
 
 # -----------------------------------------------------------------------------
-#  4. Antworten
+#  4. Antworten: nachschlagen, sonst die KI mit den passenden Stellen, sonst die beste Stelle
 # -----------------------------------------------------------------------------
 
-SYSTEM = ("Du beantwortest Fragen eines Product Manager Assistant (Licht & Haustechnik) nur mit den gegebenen "
-          "Auszügen aus seinen Dokumenten. Erfinde nichts. Wenn die Antwort nicht in den Auszügen steht, setze "
-          "gefunden=false und sage das kurz. Antworte auf Deutsch (Schweiz, ohne ß), knapp und konkret; Zahlen, "
-          "Preise, Artikelnummern und Fristen genau übernehmen. Gib in der Antwort die Quellen als [1], [2] an. "
-          "Nur JSON.")
-SCHEMA_ANTWORT = {"type": "object", "properties": {
-    "antwort": {"type": "string"}, "quellen": {"type": "array", "items": {"type": "integer"}},
-    "gefunden": {"type": "boolean"}}, "required": ["antwort", "quellen", "gefunden"]}
+SYSTEM = ("Du beantwortest Fragen eines Product Manager Assistant (Licht und Haustechnik) mit Auszügen aus seinen Dokumenten.\n"
+          "- Schreibe nur, was in den Auszügen steht. Zahlen, Preise, Fristen, Namen und Artikelnummern genau so übernehmen.\n"
+          "- Beginne mit der Antwort in einem Satz, danach höchstens drei kurze Sätze.\n"
+          "- Setze hinter jede Aussage die Nummer des Auszugs, zum Beispiel [1].\n"
+          "- Steht die Antwort nicht in den Auszügen, schreibe nur: NICHT GEFUNDEN\n"
+          "- Deutsch, mit ss statt ß.")
+_TABELLEN = {"schluessel": None, "liste": []}
 
 
-def antworten(frage, treffer=None):
-    """Rückgabe: dict(antwort, gefunden, quellen [Treffer], treffer [Treffer], ki info oder None, hinweis)."""
-    treffer = suchen(frage) if treffer is None else treffer
-    ergebnis = {"antwort": "", "gefunden": False, "quellen": [], "treffer": treffer, "ki": None, "hinweis": ""}
+def verzeichnisse():
+    """Alle Tabellen aus den Dokumenten und die Zuständigkeitsliste, bereit zum Nachschlagen."""
+    import pendenzen
+    import zustaendigkeit
+    with closing(_verbindung()) as con:
+        stand = tuple(con.execute("SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(dok_id), 0) FROM tabellen").fetchone())
+        liste = zustaendigkeit.alle()
+        schluessel = (stand, len(liste), sum(z["id"] or 0 for z in liste), json.dumps(pendenzen.pms(), ensure_ascii=False))
+        if _TABELLEN["schluessel"] == schluessel:
+            return _TABELLEN["liste"]
+        namen, erg = nachschlagen._pm_namen(), []
+        eigene = nachschlagen.zustaendigkeits_tabelle()
+        if eigene:
+            erg.append(nachschlagen.Verzeichnis(eigene, namen))
+        for z in con.execute("SELECT t.*, d.name, d.pfad, d.seiten AS anzahl FROM tabellen t JOIN dokumente d ON d.id = t.dok_id ORDER BY d.name"):
+            t = {"titel": z["titel"], "quelle": z["name"], "pfad": z["pfad"], "seiten_anzahl": z["anzahl"] or 1, **{k: json.loads(z[k]) for k in ("spalten", "zeilen", "seiten")}}
+            erg.append(nachschlagen.Verzeichnis(t, namen))
+    _TABELLEN.update(schluessel=schluessel, liste=erg)
+    return erg
+
+
+def beispiele():
+    """Bis zu drei Fragen, auf die in den eigenen Dokumenten wirklich eine Antwort steht."""
+    import zustaendigkeit
+    erg = [f"Wer ist für {h} zuständig?"] if (h := zustaendigkeit.beispiel_hersteller()) else []
+    for v in verzeichnisse():
+        nr, preis = v.spalte("artikelnummer"), v.spalte("ek", "uvp")
+        z = next((z for z in v.t["zeilen"] if nr is not None and preis is not None and z[nr] and z[preis]), None)
+        if z:
+            erg.append(f"Was kostet {z[nr]}?")
+            break
+    with closing(_verbindung()) as con:
+        for muster, frage in (("%zahlungsfrist%", "Welche Zahlungsfrist steht"), ("%zahlungsbeding%", "Welche Zahlungsbedingungen stehen"), ("%lieferzeit%", "Welche Lieferzeit steht"), ("%garantie%", "Wie lange ist die Garantie")):
+            z = con.execute("SELECT d.name FROM abschnitte a JOIN dokumente d ON d.id = a.dok_id WHERE a.text LIKE ? AND LENGTH(d.name) < 44 LIMIT 1", (muster,)).fetchone()
+            if z:
+                erg.append(f"{frage} in «{re.sub(r'[_]+', ' ', Path(z['name']).stem)}»?")
+                break
+    return erg[:3]
+
+
+class Unterlage:
+    """Eine einzelne Datei (Anhang, im Chat hineingezogen): dieselben Fragen, ohne sie zu speichern."""
+
+    def __init__(self, name, inhalt, fortschritt=None):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            pfad = Path(tmp) / (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(name).name) or "datei")
+            pfad.write_bytes(inhalt)
+            self.seiten, tabellen = datei_inhalt(pfad, fortschritt)
+        self.name = name
+        self.anzahl = max([nr for nr, _ in self.seiten] + [nr for t in tabellen for nr in t["seiten"]], default=1)
+        self.abschnitte = abschnitte_bilden(self.seiten, tabellen)
+        self.verzeichnisse = [nachschlagen.Verzeichnis({**t, "quelle": name, "pfad": None, "seiten_anzahl": self.anzahl}, nachschlagen._pm_namen()) for t in tabellen]
+
+    def text(self, zeichen=6000):
+        return "\n".join(t for _, t in self.abschnitte)[:zeichen]
+
+    def suchen(self, frage, anzahl=TREFFER):
+        import math
+        woerter = _woerter(frage)
+        gewicht = [(w, 1.0) for w in woerter] + [(w, 0.45) for w in _verwandte(woerter)]
+        klein = [t.lower() for _, t in self.abschnitte]
+        punkte = [0.0] * len(klein)
+        for w, g in gewicht:
+            muster = re.compile(rf"(?<!\w){re.escape(w)}")
+            zahl = [len(muster.findall(t)) for t in klein]
+            n = sum(1 for z in zahl if z)
+            for i, z in enumerate(zahl):
+                if z:
+                    punkte[i] += g * math.log(1 + len(klein) / n) * z / (z + 1)
+        beste = sorted((i for i, p in enumerate(punkte) if p > 0), key=lambda i: -punkte[i])[:anzahl] or list(range(min(3, len(klein))))
+        return [{"id": f"a{i}", "text": self.abschnitte[i][1], "seite": self.abschnitte[i][0], "seiten": self.anzahl, "name": self.name, "pfad": None, "dok_id": None, "art": "wort"} for i in beste]
+
+
+SATZENDE = re.compile(r"(?<=[^\d\s][.!?])\s+(?=[A-ZÄÖÜ«\"(])")          # nicht nach «31.» oder «1.»
+
+
+def _kernstelle(text, frage, laenge=STELLE_ZEICHEN):
+    """Die Zeilen eines Abschnitts, die am besten zur Frage passen, mit ihren Nachbarn (kürzer = die KI antwortet schneller)."""
+    if len(text) <= laenge:
+        return text
+    woerter = _woerter(frage)
+    zeilen = [z for x in text.split("\n") for z in (SATZENDE.split(x) if len(x) > 260 else [x]) if z.strip()]
+    wert = [sum((2 if w in z.lower() else 0) for w in woerter) + sum(1 for w in _verwandte(woerter) if w in z.lower()) for z in zeilen]
+    drin, rest = set(), laenge
+    for i in sorted(range(len(zeilen)), key=lambda i: -wert[i]):
+        for j in (i, i - 1, i + 1):
+            if 0 <= j < len(zeilen) and j not in drin and len(zeilen[j]) <= rest:
+                drin.add(j)
+                rest -= len(zeilen[j]) + 1
+        if rest < 60:
+            break
+    erg, vorher = [], None
+    for j in sorted(drin):
+        erg.append(("… " if vorher is not None and j != vorher + 1 else "") + zeilen[j])
+        vorher = j
+    return "\n".join(erg)
+
+
+def _zahlen(text):
+    return {re.sub(r"['’\s]", "", z).replace(",", ".").rstrip(".") for z in re.findall(r"\d[\d'’.,]*", text)}
+
+
+def zahlen_pruefen(antwort, stellen):
+    """Zahlen in der Antwort, die in keiner Stelle vorkommen (kleine Modelle verschreiben sich gern)."""
+    da = _zahlen(" ".join(stellen))
+    ohne = re.sub(r"\[\d{1,2}\]", " ", antwort)
+    return sorted(z for z in _zahlen(ohne) if z not in da and z.lstrip("0") not in {d.lstrip("0") for d in da} and len(z) > 1)
+
+
+def bester_satz(treffer, frage):
+    """Ohne KI: die Zeile, die am besten passt, als Zitat. Steht sie als Titel über einer Liste, kommt die Liste mit."""
+    woerter, verwandte, bestes = _woerter(frage), _verwandte(_woerter(frage)), (0, "")
+    zahl = re.search(r"wie ?(viel|hoch|lange|gross|schwer)|wann|frist|datum|kostet|preis|mindest", frage.lower())
+    for t in treffer[:4]:
+        alles = f"{t['name']} {t['text']}".lower()
+        deckung = sum(1 for w in woerter if w in alles) / max(1, len(woerter))          # Dokumente, in denen auch der Name vorkommt, zuerst
+        zeilen = [z.strip() for x in t["text"].split("\n") for z in SATZENDE.split(x) if z.strip()]
+        for i, z in enumerate(zeilen):
+            k = z.lower()
+            direkt = [w for w in woerter if w in k]
+            punkte = sum(1 if w in t["name"].lower() else 2 for w in direkt) + sum(1.2 for w in verwandte if w in k and not any(d.startswith(w) for d in direkt)) - (0.8 if len(z) < 25 else 0)
+            punkte += (0.9 if zahl else 0.4) if punkte > 0 and re.search(r"\d", z) else 0
+            punkte *= 0.3 + deckung
+            if len(z) >= 12 and punkte > bestes[0]:
+                if len(z) < 70 and not re.search(r"[.:;%]|\d", z.rstrip(" .")):
+                    for weiter in zeilen[i + 1:i + 7]:
+                        z = f"{z}\n{weiter}" if len(z) + len(weiter) < 330 else z
+                bestes = (punkte, z)
+    return bestes[1][:360].strip(" -•#")
+
+
+_NUMMER = re.compile(r"(?<![\w.])[A-Za-z0-9][\w./-]{3,}[A-Za-z0-9]")
+_MASS = re.compile(r"\d+([.,]\d+)?(k|v|w|a|mm|cm|m|kg|g|lm|chf|eur|ah|mah|kwh|kw|wh|hz|°)?|\d+x\d+\w*|\d{1,2}[./-]\d{1,2}([./-]\d{2,4})?|\d+-\w*[a-zäöü]{3,}|(kw|q|ip|jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez)\W?\d+", re.I)
+
+
+def _eng(text):
+    return re.sub(r"[\s.\-/_]+", "", text.lower())
+
+
+def fremde_nummern(frage, unterlage=None):
+    """Artikelnummern oder EAN in der Frage, die nirgends vorkommen: Dazu gibt es keine Antwort, auch nicht von der KI. -> [(Nummer, ähnliche)]"""
+    nummern = [n for n in _NUMMER.findall(frage) if len(re.findall(r"\d", n)) >= (6 if n.isdigit() else 3) and (n.isdigit() or not _MASS.fullmatch(n))]
+    if not nummern:
+        return []
+    import difflib
+    fehlt = []
+    for n in nummern:
+        if unterlage:
+            alles = "\n".join(t for _, t in unterlage.abschnitte)
+            if _eng(n) in _eng(alles):
+                return []
+            da = {x for x in _NUMMER.findall(alles) if re.search(r"\d", x)}
+        else:
+            with closing(_verbindung()) as con:
+                if con.execute("SELECT 1 FROM abschnitte WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(text), '-', ''), ' ', ''), '.', ''), '/', ''), '_', '') LIKE ? LIMIT 1", (f"%{_eng(n)}%",)).fetchone():
+                    return []
+            da = set()
+        fehlt.append((n, difflib.get_close_matches(n, da, 3, 0.78)))
+    return fehlt
+
+
+def antworten(frage, treffer=None, beim_text=None, griff=None, unterlage=None):
+    """Rückgabe: dict(art: tabelle | ki | stelle | nichts, antwort, gefunden, quellen [Treffer], treffer [Treffer], ki info oder None,
+    hinweis, tabelle, zweifel [Zahlen, die in keiner Stelle stehen]). beim_text(bisher) kommt bei jedem neuen Wort."""
+    ergebnis = {"art": "nichts", "antwort": "", "gefunden": False, "quellen": [], "treffer": [], "ki": None, "hinweis": "", "tabelle": None, "zweifel": []}
+    direkt = nachschlagen.antwort(frage, unterlage.verzeichnisse if unterlage else verzeichnisse(), bool(unterlage)) if treffer is None else None
+    if direkt:
+        quellen = [{"id": f"t{i}", "text": "\n".join(nachschlagen.zeile_text(direkt["tabelle"]["spalten"], z) for z in direkt["tabelle"]["zeilen"][:6]) if not i else "", "seite": q["seite"],
+                    "seiten": 2 if q["seite"] else 1, "name": q["quelle"], "pfad": q["pfad"], "dok_id": None, "art": "tabelle"} for i, q in enumerate(direkt["quellen"])]
+        ergebnis.update(art="tabelle", antwort=direkt["text"], gefunden=True, quellen=quellen, treffer=quellen, tabelle={**direkt["tabelle"], "treffer": direkt["treffer"]})
+        return ergebnis
+    fremd = fremde_nummern(frage, unterlage) if treffer is None else []
+    if fremd:
+        nummer, aehnlich = fremd[0]
+        ergebnis["antwort"] = (f"«{nummer}» kommt in {'«' + unterlage.name + '»' if unterlage else 'deinen Dokumenten'} nicht vor."
+                               + (f" Meinst du {' oder '.join(f'«{x}»' for x in aehnlich)}?" if aehnlich else ""))
+        return ergebnis
+    treffer = (unterlage.suchen(frage) if unterlage else suchen(frage)) if treffer is None else treffer
+    ergebnis["treffer"] = treffer
     if not treffer:
-        n = kennzahlen()["dokumente"]
-        ergebnis["antwort"] = ("In deinen Dokumenten habe ich dazu nichts gefunden." if n else
-                               "Es sind noch keine Dokumente eingelesen. Füge sie auf der Seite "
-                               "«Dokumente fragen» hinzu.")
+        ergebnis["antwort"] = (f"In «{unterlage.name}» steht dazu nichts." if unterlage else "In deinen Dokumenten steht dazu nichts." if kennzahlen()["dokumente"] else
+                               "Es sind noch keine Dokumente da. Zieh sie in den Chat oder auf die Seite «Dokumente fragen».")
         return ergebnis
-    auszuege = "\n\n".join(f"[{i}] Quelle: {quelle_text(t)}\n{t['text']}" for i, t in enumerate(treffer, 1))
-    prompt = f"Auszüge:\n\n{auszuege}\n\nFrage: {frage}"
+    if beim_text:
+        beim_text("", treffer)                                  # die Stellen sind sofort da, die Antwort folgt
+    stellen = [_kernstelle(t["text"], frage) for t in treffer[:STELLEN_KI]]
+    prompt = "\n\n".join(f"[{i}] {quelle_text(t)}\n{x}" for i, (t, x) in enumerate(zip(treffer, stellen), 1)) + f"\n\nFrage: {frage}"
     try:
-        k, info = ki.json_anfrage("wissen_antwort", SYSTEM + profil.ki_laenge(), prompt, SCHEMA_ANTWORT)
+        text, info = ki.text_anfrage("wissen_antwort", SYSTEM + profil.ki_laenge(), "Auszüge:\n\n" + prompt,
+                                     (lambda bisher: beim_text(bisher, treffer)) if beim_text else None, griff)
     except ki.KiNichtVerfuegbar as fehler:
-        ergebnis.update(antwort="Die KI ist gerade nicht verfügbar – hier die passendsten Stellen aus deinen "
-                                "Dokumenten:", quellen=treffer[:3], gefunden=True, hinweis=str(fehler))
+        if fehler.art == "abbruch":
+            raise
+        satz = bester_satz(treffer, frage)
+        ergebnis.update(art="stelle", antwort="Am besten passt diese Stelle:\n\n> " + satz.replace("\n", "\n> ") if satz else "Das sind die passendsten Stellen aus deinen Dokumenten.",
+                        quellen=treffer[:3], gefunden=True, hinweis=str(fehler))
         return ergebnis
-    nummern = [n for n in (k.get("quellen") or []) if isinstance(n, int) and 1 <= n <= len(treffer)]
-    nummern += [int(n) for n in re.findall(r"\[(\d{1,2})\]", k.get("antwort", "")) if 1 <= int(n) <= len(treffer)]
-    nummern = list(dict.fromkeys(nummern))
-    ergebnis.update(antwort=(k.get("antwort") or "").strip(), gefunden=bool(k.get("gefunden")), ki=info,
-                    quellen=[treffer[n - 1] for n in nummern] or (treffer[:3] if k.get("gefunden") else []))
+    text = text.replace("ß", "ss").strip()
+    if re.search(r"nicht gefunden", text[:60], re.I) or not text:
+        ergebnis.update(art="ki", antwort=f"Das steht so nicht in {'«' + unterlage.name + '»' if unterlage else 'deinen Dokumenten'}. Am nächsten kommen diese Stellen.", ki=info, quellen=treffer[:3])
+        return ergebnis
+    nummern = list(dict.fromkeys(int(n) for n in re.findall(r"\[(\d{1,2})\]", text) if 1 <= int(n) <= len(stellen)))
+    ergebnis.update(art="ki", antwort=text, gefunden=True, ki=info, quellen=[treffer[n - 1] for n in nummern] or treffer[:2],
+                    zweifel=zahlen_pruefen(text, stellen + [quelle_text(t) for t in treffer[:STELLEN_KI]] + [frage]))
+    if nummern:                                                 # Nummern im Text so, wie die Quellen darunter gezählt sind
+        neu = {n: i for i, n in enumerate(nummern, 1)}
+        ergebnis["antwort"] = re.sub(r"\[(\d{1,2})\]", lambda m: f"[{neu[int(m.group(1))]}]" if int(m.group(1)) in neu else "", text)
     return ergebnis
 
 
 def ausschnitt(text, frage, laenge=320):
     """Kurzer Ausschnitt um das erste Suchwort, Suchwörter fett (für die Anzeige, Markdown)."""
     woerter = _woerter(frage)
+    text = _kernstelle(text, frage, max(laenge, 300)) if len(text) > laenge * 1.4 else text
     text = re.sub(r"(?m)^\s{0,3}#{1,6}\s+", "", text)           # Überschriften-Zeichen aus Markdown-Dateien
     klein = text.lower()
     pos = min((klein.find(w) for w in woerter if w in klein), default=0)

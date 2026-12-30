@@ -30,6 +30,10 @@ SYSTEM = ("Du bist Assistent eines Product Manager Assistants (Licht & Haustechn
           "Schweizer Rechtschreibung (ss statt ß). Antworte ausschliesslich mit gültigem JSON. Erfinde nichts: "
           "nur Aufgaben und Fristen, die im Verlauf stehen.")
 
+SYSTEM_ANTWORT = ("Du bist Assistent eines Product Manager Assistants (Licht & Haustechnik) bei einem Schweizer Elektronik-Händler (Online-Shop, "
+                  "Deal-Seite DayDeal). Du entwirfst Antworten auf Geschäftsmails. Schweizer Rechtschreibung (ss statt ß). Antworte ausschliesslich "
+                  "mit gültigem JSON. Erfinde nichts: nur, was im Verlauf, in den Anhängen oder im Hinweis steht.")
+
 KATEGORIE_HILFE = {
     "WEP/Wareneingangsproblem": "Problem beim Wareneingang (WEP): Mengendifferenz, Lieferung fehlt, Ware beschädigt, "
                                 "falscher Artikel, Lieferschein stimmt nicht",
@@ -455,8 +459,7 @@ def antwort_entwurf(mail, kategorie, hinweis=""):
         + _gemerktes(mail)
         + f"\nMail:\nVon: {mail.absender}\nBetreff: {mail.betreff}\n\n{text_fuer_ki(mail.text, 2500) or mail.text[:2500]}"
     )
-    erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",
-                                                                  "Du entwirfst Antworten auf Geschäftsmails."),
+    erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM_ANTWORT,
                                 prompt, schema)
     return ohne_kopien((erg.get("antwort") or "").replace("ß", "ss").strip(), mail.text), info
 
@@ -518,8 +521,7 @@ def antwort_vorschlaege(mail, kategorie, verlauf="", hinweis="", stil_texte=None
            f"\nSo schreibe ich normalerweise (Stil übernehmen, Inhalt nicht kopieren):\n{stil}\n" if stil else "")
         + f"\nBetreff: {mail.betreff}\n\n{verlauf}"
     )
-    erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM.replace("Du ordnest Geschäftsmails ein.",
-                                                                  "Du entwirfst Antworten auf Geschäftsmails."),
+    erg, info = ki.json_anfrage("antwort_entwurf", SYSTEM_ANTWORT,
                                 prompt, schema)
     vorschlaege = []
     for v in (erg.get("vorschlaege") or [])[:3]:

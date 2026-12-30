@@ -289,7 +289,8 @@ KI_SCHEMA = {"type": "object", "properties": {"satz": {"type": "string"}, "inter
 def _ki_satz(titel, text):
     import ki
     try:
-        erg, _ = ki.json_anfrage("trend_einordnen", KI_SYSTEM, f"Titel: {titel}\nText: {text[:900]}", KI_SCHEMA)
+        with ki.im_hintergrund():
+            erg, _ = ki.json_anfrage("trend_einordnen", KI_SYSTEM, f"Titel: {titel}\nText: {text[:900]}", KI_SCHEMA)
         return _sauber(erg.get("satz") or "", 260), bool(erg.get("interessant", True))
     except Exception:  # noqa: BLE001 – ohne KI: Anfang des Textes
         return None, True
@@ -451,22 +452,41 @@ def vormerken(eintrag_id, pm=None):
         return None
     pm = pm or r["pm"]
     pendenzen.aufgabe_neu(f"Trend prüfen: {r['titel'][:120]}", None, pm, prio="niedrig", quelle="manuell",
-                          auftraggeber=r["feed"] or "Trend-Radar")
+                          auftraggeber=r["feed"] or "Trends")
     status_setzen(eintrag_id, "vorgemerkt")
     return pm
+
+
+def zuletzt_gesehen(profil_id):
+    """Wann diese Person die Trends zuletzt offen hatte; beim ersten Mal gelten zwei Tage."""
+    return lernen.wert(f"trends_gesehen:{profil_id}") or (dt.datetime.now() - dt.timedelta(days=2)).isoformat()
+
+
+def fuer_start(profil_id, pms=(), anzahl=3):
+    """Für Startseite und Kopfzeile: {an, neu (seit dem letzten Besuch dieser Person), eintraege}. pms leer = alle."""
+    if not einstellungen()["an"]:
+        return {"an": False, "neu": 0, "eintraege": []}
+    bereit()
+    liste = [x for x in eintraege(30) if x["status"] == "neu" and x["pm"] and (not pms or x["pm"] in pms)]
+    gesehen = zuletzt_gesehen(profil_id)
+    return {"an": True, "neu": sum(1 for x in liste if (x["gefunden"] or "") > gesehen), "eintraege": liste[:anzahl]}
+
+
+def gesehen_merken(profil_id):
+    lernen.wert_setzen(f"trends_gesehen:{profil_id}", dt.datetime.now().isoformat())
 
 
 def kurzfassung(pms=None):
     """Kurzer Text für den Assistenten auf der Startseite."""
     e = einstellungen()
     if not e["an"]:
-        return ("Der Trend-Radar ist noch ausgeschaltet. Auf der Seite «Trend-Radar» kannst du ihn einschalten – er liest "
-                "dann täglich Fach-News und neue Matter-Geräte und ordnet sie deinen PMs zu.")
+        return ("Die Trends sind noch ausgeschaltet. Auf der Seite «Trends» kannst du sie einschalten. Dann lese ich täglich "
+                "Fach-News und neue Matter-Geräte und ordne sie deinen PMs zu.")
     bereit()
     liste = [x for x in eintraege(7) if x["pm"]]
     if not liste:
-        return "Im Trend-Radar ist diese Woche noch nichts Neues für deine PMs. Auf der Seite «Trend-Radar» kannst du jetzt aktualisieren."
-    zeilen = [f"Diese Woche **{len(liste)} neue {'Meldung' if len(liste) == 1 else 'Meldungen'}** für deine PMs im Trend-Radar."]
+        return "Diese Woche ist noch nichts Neues für deine PMs dabei. Auf der Seite «Trends» kannst du jetzt aktualisieren."
+    zeilen = [f"Diese Woche **{len(liste)} neue {'Meldung' if len(liste) == 1 else 'Meldungen'}** für deine PMs."]
     auf = [t for t in themen_im_aufwind() if t[3] is None or t[3] > 0][:3]
     if auf:
         zeilen.append("Im Aufwind: " + ", ".join(f"**{t}**" for t, *_ in auf) + ".")
@@ -475,8 +495,7 @@ def kurzfassung(pms=None):
         if x["pm"]:
             pro_pm.setdefault(x["pm"], []).append(x)
     for pm, l in list(pro_pm.items())[:4]:
-        zeilen.append(f"- {pm}: {len(l)} – z.B. «{l[0]['titel'][:70]}»")
-    zeilen.append("\nAlles mit Links auf der Seite «Trend-Radar».")
+        zeilen.append(f"- {pm}: {len(l)}, zum Beispiel «{l[0]['titel'][:70]}»")
     return "\n".join(zeilen)
 
 

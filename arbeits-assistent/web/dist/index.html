@@ -19,13 +19,12 @@
           var s = document.createElement('style'); s.id = 'aussehen'; s.textContent = v[t]; document.head.appendChild(s)
         }
         e.dataset.thema = t
-        // Wie viel Platz das Fenster hat, gemessen in der Schriftgrösse dieser Person: grosse Schrift braucht früher das kompakte Menü
+        // Wie viel Platz das Fenster hat, gemessen in der Schriftgrösse dieser Person: grosse Schrift braucht früher die schmale Anordnung
         e.style.fontSize = '100%'; var px = parseFloat(getComputedStyle(e).fontSize) || 16; e.style.fontSize = ''
         window.platzSetzen = function () {
           var d = e.dataset, b = window.innerWidth / px / ({ gross: 1.125, 'sehr-gross': 1.27 }[d.schrift] || 1)
-          var platz = b <= 61 ? 'eng' : b < 78 ? 'normal' : b < 90 ? 'weit' : 'sehr-weit', leiste = d.menue === 'schmal' || b <= 61 ? 'ja' : 'nein'
+          var platz = b <= 61 ? 'eng' : b < 78 ? 'normal' : b < 90 ? 'weit' : 'sehr-weit'
           if (d.platz !== platz) d.platz = platz
-          if (d.leiste !== leiste) d.leiste = leiste
         }
         window.platzSetzen(); window.addEventListener('resize', window.platzSetzen)
       })()
@@ -34,9 +33,9 @@
       html { background: var(--bg, #E3F3FA) } html[data-thema="dunkel"] { background: var(--bg, #000F15) }
       noscript, .start-fehler { display: block; font: 18px/1.6 'Segoe UI', sans-serif; max-width: 34rem; margin: 15vh auto; padding: 0 1rem; text-align: center }
     </style>
-    <script type="module" crossorigin src="/assets/index-CMAj8k70.js"></script>
+    <script type="module" crossorigin src="/assets/index-BdcjsHXs.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/react-BvkPyCBy.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-CM_iz9Bo.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-thZQ2zBf.css">
   </head>
   <body>
     <div id="root"></div>

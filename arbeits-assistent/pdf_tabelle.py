@@ -14,11 +14,14 @@ Was eine Überschrift bedeutet, weiss dieses Modul nicht: dafür gibt der Aufruf
 (Überschrift -> Zielspalte oder None).
 """
 
+import hashlib
 import io
 import logging
+import pickle
 import re
 import statistics
-from collections import Counter
+import threading
+from collections import Counter, OrderedDict
 
 import pdfium
 from faul import Faul
@@ -161,8 +164,27 @@ def _seite_erkennen(pdf_bytes, nr, ocr):
     return {"woerter": woerter, "kanten": [], "breite": breite, "hoehe": hoehe, "zeichen": 0, "bilder": 1, "ocr": True}
 
 
+_GELESEN = OrderedDict()                                         # Prüfsumme -> gelesene Seiten (gepackt): dieselbe Datei nicht zweimal zerlegen
+_GELESEN_SCHLOSS = threading.Lock()
+
+
 def seiten_lesen(pdf_bytes, fortschritt=None, ocr=None):
-    """Alle Seiten: [{woerter, kanten, breite, hoehe, text, ocr}]. `ocr(png) -> [(text, x0, y0, x1, y1)]`."""
+    """Alle Seiten: [{woerter, kanten, breite, hoehe, text, ocr}]. `ocr(png) -> [(text, x0, y0, x1, y1)]`. Zuletzt gelesene PDFs sind sofort da."""
+    schluessel = (hashlib.md5(pdf_bytes).hexdigest(), ocr is not None)
+    with _GELESEN_SCHLOSS:
+        gepackt = _GELESEN.get(schluessel)
+    if gepackt is not None:
+        return pickle.loads(gepackt), None
+    seiten, fehler = _seiten_lesen(pdf_bytes, fortschritt, ocr)
+    if not fehler:
+        with _GELESEN_SCHLOSS:
+            _GELESEN[schluessel] = pickle.dumps(seiten, pickle.HIGHEST_PROTOCOL)
+            while len(_GELESEN) > 6 or len(_GELESEN) > 1 and sum(map(len, _GELESEN.values())) > 80e6:
+                _GELESEN.popitem(last=False)
+    return seiten, fehler
+
+
+def _seiten_lesen(pdf_bytes, fortschritt, ocr):
     seiten, fehler = [], None
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         n = len(pdf.pages)

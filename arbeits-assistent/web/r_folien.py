@@ -171,7 +171,7 @@ def bauen(d: dict = Body(...)):
 
 
 def _dateiname(titel):
-    return " ".join(re.sub(r'[\\/:*?"<>|]+', " ", titel).split())[:90] or "Präsentation"
+    return " ".join(re.sub(r'[\\/:*?"<>|]+', " ", titel).split())[:90].strip(" .") or "Präsentation"
 
 
 @router.post("/bild")

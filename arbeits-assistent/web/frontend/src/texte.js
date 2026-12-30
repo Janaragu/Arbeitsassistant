@@ -90,3 +90,33 @@ export function istTabelle(html, text) {
   const zeilen = (text || '').split(/\r?\n/).filter((z) => z.trim())
   return zeilen.length >= 2 && zeilen.filter((z) => z.includes('\t')).length >= 2
 }
+
+// Zahlen bis zwölf als Wort: «drei Dinge», am Satzanfang gross
+const ZAHLWORT = ['null', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf']
+export const zahlWort = (x) => ZAHLWORT[x] || zahlText(x)
+export const gross = (t) => t.charAt(0).toUpperCase() + t.slice(1)
+
+// Wie dein Tag aussieht: «Fünf Dinge sind heute dringend, drei davon überfällig.»
+export function tagesSatz({ dringend, ueberfaellig, erledigt }) {
+  if (!dringend) return erledigt ? 'Alles Dringende ist erledigt. Gut gemacht!' : 'Heute ist nichts dringend.'
+  if (dringend === 1) return ueberfaellig ? 'Eine Sache ist überfällig.' : 'Eine Sache ist heute dringend.'
+  if (ueberfaellig === dringend) return `${gross(zahlWort(dringend))} Dinge sind überfällig.`
+  return `${gross(zahlWort(dringend))} Dinge sind heute dringend${ueberfaellig ? `, ${ueberfaellig === 1 ? 'eins davon' : `${zahlWort(ueberfaellig)} davon`} überfällig` : ''}.`
+}
+
+// Frist als kurzer Satz: «Überfällig seit Sonntag», «Heute fällig», «Bis Dienstag, 5.1.»
+export function fristWort(frist) {
+  if (!frist) return 'Ohne Frist'
+  const t = tageBis(frist), d = tagAus(frist), tag = WT_LANG[d.getDay()], datum = `${d.getDate()}.${d.getMonth() + 1}.`
+  if (t < 0) return `Überfällig seit ${t === -1 ? 'gestern' : t >= -6 ? tag : datum}`
+  if (t <= 1) return t ? 'Morgen fällig' : 'Heute fällig'
+  return t <= 6 ? `Bis ${tag}` : `Bis ${tag}, ${datum}${t > 300 ? d.getFullYear() : ''}`
+}
+
+// Frist in einer Liste, die schon nach «Überfällig», «Heute», «Morgen» … gruppiert ist: nur was dort noch fehlt
+export function fristKurz(frist) {
+  if (!frist) return ''
+  const t = tageBis(frist)
+  if (t < 0) return t === -1 ? 'seit gestern' : t >= -6 ? `seit ${WT_LANG[tagAus(frist).getDay()]}` : `seit ${kurzDatum(frist, { tag: false })}`
+  return t <= 1 ? '' : t <= 6 ? WT_LANG[tagAus(frist).getDay()] : kurzDatum(frist)
+}

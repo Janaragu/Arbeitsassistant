@@ -4,8 +4,10 @@ Der Arbeits-Assistent ist eine Website, die nur auf deinem Laptop läuft (http:/
 Mails, sammelt deine Aufgaben und nimmt dir Arbeit mit Preislisten, Artikeln und Präsentationen ab. Alle Daten
 bleiben auf dem Laptop, und gesendet wird nie etwas von selbst.
 
-Auf jeder Seite erklärt oben rechts **«So geht's»** in drei Schritten, was zu tun ist. Bei Preislisten, Tabellen und
-Artikeln gibt es dazu **«Mit Beispiel ausprobieren»** mit erfundenen Daten.
+Fast alles geht über den **Chat** auf der Startseite: Du schreibst, was du brauchst, oder ziehst eine Datei hinein, und das
+Ergebnis steht rechts daneben. Wer lieber klickt, findet alle Tools hinter den neun Punkten oben links. Dort erklärt
+**«So geht's»** jede Seite in drei Schritten, und bei Preislisten, Tabellen und Artikeln gibt es **«Mit Beispiel
+ausprobieren»** mit erfundenen Daten.
 
 ## Einrichten (einmalig)
 
@@ -39,55 +41,94 @@ Das alte Tool (Streamlit) startet weiterhin mit **start-alt.bat** (http://localh
 
 ## Die Oberfläche
 
-Links ist das Menü. Die Namen im Menü sind überall dieselben wie die Titel der Seiten. Die rote Zahl bei «Was steht an»
-zeigt, wie viele Aufgaben heute dringend sind. Der farbige Tropfen zeigt, wo du gerade bist.
+**Oben in der Mitte** sind drei Wege: Chat, Was steht an und Trends. Die rote Zahl zeigt, was heute dringend ist, die andere,
+wie viele Neuheiten du noch nicht gesehen hast.
 
-**Suchen** (oben im Menü oder Strg + K) findet Seiten, Aufgaben und Dokumente. Getippten Text kannst du dort auch gleich
-als Aufgabe notieren oder dem Assistenten geben.
+**Die neun Punkte oben links** öffnen das Kästchen mit den Tools: Mails, Preisliste umwandeln, Preislisten vergleichen, Tabelle
+in Excel, Artikel eröffnen, Präsentation, PDF erstellen, Dokumente fragen und Einstellungen. Solange es offen ist, genügt auch
+ein Buchstabe, zum Beispiel P für Preisliste oder M für Mails.
 
-**Assistent** (daneben) öffnet rechts ein Gespräch. Es bleibt offen, wenn du die Seite wechselst, und verdeckt auf
-grossen Bildschirmen nichts. Auf der Startseite springt der Knopf ins grosse Eingabefeld.
+**Rechts oben** siehst du, wie es der KI geht. Ein Klick zeigt den Grund und den passenden Knopf. Daneben ist dein Zeichen mit
+allem Persönlichen: Aussehen, hell oder dunkel, Kästchen und Startseite einrichten, weitere Person.
 
-**Dein Profil** (dein Name unten links) öffnet alles Persönliche. «Aussehen anpassen» zeigt jede Änderung sofort: deine
-Farbe, hell, dunkel oder wie Windows, Schriftgrösse und Schriftart, Hintergrund (fliessendes Wasser, ruhig, einfarbig oder ein
-eigenes Foto), Durchsichtigkeit, Ecken, Abstände, Bewegung und starker Kontrast. Text bleibt bei jeder Farbe gut lesbar. Der
-Schalter neben deinem Namen wechselt direkt zwischen hell und dunkel.
-
-**Mehrere Personen am selben Laptop:** Unter deinem Namen «Weitere Person» wählen. Jede Person hat ihr eigenes Aussehen, Menü,
-ihre eigene Startseite und eigene Vorgaben für PowerPoint und PDF. Ein Profil ist aber keine Anmeldung: Aufgaben, Mails und
-Preislisten sehen alle, die den Laptop benutzen.
-
-**Wasser und Leistung:** Das Wasser im Hintergrund zeichnet die Grafikkarte. Nach einer Minute Pause steht es still, ohne
-Grafikkarte bewegt es sich gar nicht. Wer es ruhiger mag, stellt unter Aussehen die Bewegung auf «Wenig» oder «Keine».
+**Suchen** (Strg + K) findet Seiten, Aufgaben, Dokumente und Designs. Getippten Text kannst du dort auch gleich als Aufgabe
+notieren oder dem Chat geben.
 
 **Rückgängig:** Wenn du etwas abhakst, löschst oder ausblendest, erscheint unten kurz eine Meldung mit «Rückgängig».
 Gelöschte Aufgaben werden erst nach einer Stunde endgültig entfernt.
 
-**Im schmalen Fenster** (z.B. neben Outlook) zeigt das Menü nur Symbole, mit grosser Schrift schon etwas früher. Der Knopf mit
-den drei Strichen klappt es auf. Auf grossen Bildschirmen verkleinerst du das Menü mit dem Knopf oben rechts im Menü.
+**Im schmalen Fenster** (z.B. neben Outlook) rückt alles untereinander. Einzelheiten öffnen sich dann in einem Fenster statt
+rechts daneben.
 
-## Start
+**Mehrere Personen am selben Laptop:** Klick auf dein Zeichen und «Weitere Person». Jede Person hat ihr eigenes Aussehen, ihr
+Kästchen, ihre Startseite und eigene Vorgaben für PowerPoint und PDF. Ein Profil ist aber keine Anmeldung: Aufgaben, Mails und
+Preislisten sehen alle, die den Laptop benutzen.
 
-Die Kugel zeigt deinen Tag: Mit jeder erledigten Aufgabe steigt das Wasser, und ist alles erledigt, leuchtet sie. Der Ring hat
-für jede heute fällige Aufgabe ein Stück. Daneben schreibst du dem Assistenten, was du willst:
+## Chat
 
-- «Was ist heute dringend?» oder «Was ist für Ben offen?»
-- «Notiere: Muster an Meier senden bis Freitag für Ben» – Frist und PM werden aus dem Satz erkannt.
-- «Merk dir, Lumina gibt 2 % Skonto» – siehe Gedächtnis.
-- «Erstelle eine PowerPoint», «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen» – der Assistent
-  fragt nach den Dateien und gibt dir das Ergebnis zum Herunterladen. Bei PowerPoint öffnet «Folien ansehen» die Folien zum
-  Ändern.
-- «Termine heute», «Meetings diese Woche», «Was hat Ben morgen im Kalender?» (wenn Ben seinen Kalender in Outlook für dich
+Ein Feld für alles. Dateien ziehst du irgendwo ins Fenster, Tabellen und Screenshots fügst du mit Strg + V ein. Der Chat sagt
+dir, was er erkannt hat («Das ist eine Preisliste mit 60 Artikeln»), und schlägt vor, was er damit machen kann. Du klickst oder
+schreibst einfach:
+
+- **Mit Dateien:** «Mach daraus ein Excel», «CSV fürs ImportTool», «Was ist teurer geworden?» (mit zwei Listen), «Eröffne die
+  neuen Artikel», «Mach Folien daraus», «Füg alles zu einem PDF zusammen», «Fass das zusammen», «Welche Zahlungsfrist steht
+  darin?»
+- **Aus Mails:** «Mach aus der Preisliste von Anna ein Excel», «Antworte Lumina, dass die Teillieferung passt», «Welche Mails
+  warten auf mich?», «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina».
+- **Aufgaben und Termine:** «Was ist heute dringend?», «Notiere: Muster an Meier senden bis Freitag für Ben», «Erinnere mich am
+  Montag an die Preisliste», «Termine morgen», «Was hat Ben morgen im Kalender?» (wenn Ben seinen Kalender in Outlook für dich
   freigegeben hat).
-- Fragen zu Mails und zu deinen Dokumenten.
+- **Nachschlagen:** «Wer ist für Lumina zuständig?», «Was kostet LU-6060-40?», «Welche Zahlungsbedingungen hat Lumina?»
+- **Schreiben:** «Schreib einen kurzen Text zur LED-Lichterkette», «Übersetze das auf Französisch».
+- **Merken:** «Merk dir, Lumina gibt 2 % Skonto», «Was weisst du über Lumina?», «Vergiss das mit Lumina».
+- **Aussehen:** «Mach es dunkel», «Schrift grösser», «Design Papier».
 
-Darunter steht, was heute dran ist, bei welchen weiteren Mails du etwas tun musst, was in den nächsten fünf Arbeitstagen
-fällig wird und wer dir seit mehr als zwei Tagen eine Antwort schuldet. Ein Klick auf eine Zeile öffnet ein Fenster mit
-allem dazu, ein Klick auf den Kreis hakt sie ab. Ist auf dem Laptop eine deutsche Windows-Stimme installiert, liest dir
-**Vorlesen** den Überblick vor. Dafür wird nie eine Online-Stimme benutzt.
+Rechts steht das Ergebnis: Tabelle, Folien, PDF-Seiten, Antwort-Entwurf oder die Stellen im Dokument. Darunter sind die Knöpfe
+zum Herunterladen, und «Genauer ansehen» öffnet dasselbe im Tool, wenn du etwas ändern willst. Du kannst im selben Gespräch
+weiterfragen, frühere Ergebnisse wieder anklicken und eine Arbeit mit dem Quadrat im Feld abbrechen. Fehlt eine Angabe, fragt
+der Chat danach.
 
-Welche Bereiche hier stehen, in welcher Reihenfolge und welche eigenen Schnellfragen als Knopf erscheinen, stellst du unter
-Einstellungen › Menü, Start ein. Dort wählst du auch, ob nach dem Öffnen eine andere Seite zuerst kommt.
+**Ohne KI geht das meiste auch.** Preislisten, Vergleiche, Folien, PDFs, Aufgaben und Zuständigkeiten rechnet das Tool mit
+festen Regeln, und Fragen zu Tabellen beantwortet es direkt aus der Tabelle. Dann steht «ohne KI, direkt aus der Tabelle»
+darunter. Die KI braucht es für Texte, Zusammenfassungen und Fragen zu längeren Dokumenten.
+
+Solange kein Gespräch läuft, zeigt die Startseite deinen Tag und darunter die Karten «Was steht an» und «Trends». Ein Klick auf
+eine Zeile öffnet sie, ein Klick auf den Kreis hakt sie ab. Welche Karten hier stehen (auch die nächsten Tage, weitere Mails und
+«Wartet auf Antwort»), eigene Beispielsätze und die erste Seite nach dem Öffnen stellst du unter Einstellungen › Kästchen, Start
+ein. Ist auf dem Laptop eine deutsche Windows-Stimme installiert, liest dir **Vorlesen** den Überblick vor. Dafür wird nie eine
+Online-Stimme benutzt.
+
+## Aussehen
+
+Klick auf dein Zeichen oben rechts und «Aussehen». Jede Änderung siehst du sofort, und sie gilt nur für dich.
+
+**Elf Designs** stehen zur Wahl:
+
+| Design | So sieht es aus |
+| --- | --- |
+| Flüssiges Glas | Glas, das auf Wasser schwimmt. Mit jeder erledigten Aufgabe steigt das Wasser in der Kugel. |
+| Lichtraum | Eine Wand im Licht einer Lampe. Abgehakt wird mit Lichtschaltern, der Dimmer dreht mit. |
+| Abfahrtstafel | Kacheln, Emailschilder, eine Klappanzeige für die Aufgaben und eine Uhr, die stimmt. |
+| Schaltplan | Feine Linien auf Rasterpapier, dunkel als Blaupause. Jede Aufgabe ist ein Schalter, die Lampe wird heller. |
+| Papier und Stempel | Ein Blatt mit Register, farbige Zettel, ein Notizblock zum Schreiben und ein Datumsstempel. |
+| Plakat | Eine grosse Zahl zählt, was heute noch offen ist. Sonst nur klare Linien. |
+| Futuristisch | Schwarz mit schillernden Kanten, hell wie Perlmutt. |
+| Ästhetisch | Zarte Farben, viel Luft und eine Blüte, die mit jeder erledigten Aufgabe weiter aufgeht. |
+| Effizient | Knöpfe wie Tasten, und alles geht mit der Tastatur (siehe unten). |
+| Einfach | Eine Aufgabe nach der anderen, gross geschrieben, mit einem grossen Knopf «Fertig». |
+| Produktiv | Oben, woran du gerade bist, mit Stoppuhr, darunter die Woche pro PM. |
+
+Jedes Design passt sich an: **deine Farbe**, hell, dunkel oder wie Windows, Schriftgrösse und Schriftart, Hintergrund (vom
+Design, einfarbig oder ein eigenes Foto), Ecken, Abstände, Bewegung und starker Kontrast. Farbe, Helligkeit und Ecken merkt sich
+das Tool für jedes Design einzeln. Text bleibt bei jeder Farbe gut lesbar. Auch PowerPoint und PDF nehmen deine Farbe an. Willst
+du dort immer dieselbe, stellst du sie unter Einstellungen › PowerPoint, PDF fest ein.
+
+**Tasten im Design «Effizient»:** 1 bis 9 hakt die Aufgabe mit dieser Nummer ab, S, W und R öffnen Chat, Was steht an und Trends,
+die Buchstaben auf den Tools das passende Tool. Die Leertaste geht ins Eingabefeld, Esc wieder heraus. Beim Schreiben sind die
+Tasten ganz normale Tasten.
+
+**Leistung:** Das Wasser im flüssigen Glas zeichnet die Grafikkarte. Nach einer Minute Pause steht es still. Die anderen Designs
+kommen ohne aus und sind auf älteren Laptops leichter. Wer es ruhiger mag, stellt die Bewegung auf «Wenig» oder «Keine».
 
 ## Mails
 
@@ -104,11 +145,15 @@ wessen Stil («Wie ich» nimmt deine gesendeten Mails als Vorbild, «Wie Ben …
 «In Outlook öffnen» legt den Text ins passende Fenster. **Gesendet wird erst, wenn du in Outlook selbst auf «Senden»
 drückst.** Bei Mails, die auf andere warten, heisst der Knopf «Nachfassen».
 
-**Mehr** zeigt pro Mail den Verlauf, die Anhänge und die Einordnung. Anhänge werden zusammengefasst, du kannst Fragen dazu
-stellen und sie in «Dokumente fragen» aufnehmen. Eine Preisliste öffnest du direkt für das ImportTool oder die
-Artikeleröffnung, auf Wunsch zusammen mit den Datenblättern aus derselben Mail. Änderst du Thema oder Wichtigkeit, merkt sich
-das Tool das für ähnliche Mails. Der Papierkorb bei einer Aufgabe heisst «das ist keine Aufgabe»
-und wird ebenfalls gelernt.
+**Anhänge** liest das Tool nach dem Holen von selbst. Bei jeder Mail steht, was darin steckt («Preisliste, 60 Artikel, CHF» oder
+ein Satz zum Inhalt), und daneben, was dir der Chat abnehmen kann: Preisliste umwandeln, mit der alten vergleichen, Artikel
+eröffnen, Positionen als Excel, zusammenfassen. Ein Klick genügt, die Datei holt sich der Chat selbst. Du kannst den Anhang auch
+ansehen, etwas dazu fragen, ihn speichern oder in «Dokumente fragen» aufnehmen. Dasselbe steht bei den Aufgaben unter «Was steht
+an». Gelesen werden PDF, Word, Excel, CSV, PowerPoint, Bilder, Mails und ZIP. Wer das nicht will, schaltet es unten bei
+«Automatisch prüfen» aus und liest Anhänge einzeln.
+
+**Mehr** zeigt pro Mail den Verlauf und die Einordnung. Änderst du Thema oder Wichtigkeit, merkt sich das Tool das für ähnliche
+Mails. Der Papierkorb bei einer Aufgabe heisst «das ist keine Aufgabe» und wird ebenfalls gelernt.
 
 **Postfach und Zeitraum** (unten): Zeitraum, Anzahl, Unterordner und das Team-Postfach. Fehlt eures in der Liste,
 «Anderes Postfach» wählen und die Adresse eingeben (braucht Leserechte). Mails gehen auch als Datei (.eml, .msg, .txt).
@@ -121,27 +166,29 @@ Geholte Mails bleiben da, wenn du das Tool schliesst und wieder öffnest («Stan
 
 ## Was steht an
 
-Alle offenen Aufgaben aus Mails, MPT und eigenen Notizen in einer Liste, das Dringendste zuoberst. Aufgaben aus Mails
-heissen «Mail von … – Stichwörter», MPT-Einträge «Name – Budget» mit Status, Start, Ende und Fälligkeit.
+Links alle offenen Aufgaben aus Mails, MPT und eigenen Notizen, das Dringendste zuoberst. Rechts die gewählte Aufgabe mit allem,
+was dazugehört: Worum es geht, Anhänge, Screenshots und unter **«Das kann ich dir abnehmen»** die passenden Knöpfe, zum Beispiel
+Antwort vorschlagen, Preisliste umwandeln oder eine Erinnerung schreiben. Ein Klick darauf öffnet den Chat, und er legt los.
 
-- **Abhaken:** Klick auf den Kreis. Unter «Erledigt» findest du alles wieder und kannst es wieder öffnen.
-- **Ändern:** Klick auf die Zeile oder den Stift. Text, Frist, PM und Bereich lassen sich ändern. Deine Fassung bleibt,
-  auch wenn die KI die Mail später nochmals einordnet.
-- **Filtern:** oben nach Zeit (überfällig, heute, nächste 7 Tage), links nach PM, Bereich und Quelle, dazu die Suche.
-  Was gerade gefiltert ist, steht über der Liste und lässt sich einzeln entfernen.
-- **Neue Aufgabe:** einfach losschreiben, z.B. «Muster an Meier senden bis Freitag für Ben».
-- **PM zuordnen:** Aufgaben ohne PM haben ein Auswahlfeld. Einmal zuordnen, danach kommen Mails desselben Absenders
+- **Abhaken:** Klick auf den Kreis oder rechts auf «Erledigt». Alles Erledigte findest du über die drei Punkte und kannst es wieder
+  öffnen.
+- **Ändern:** rechts auf «Ändern»: Text, Frist, PM und Bereich. Deine Fassung bleibt, auch wenn die KI die Mail später nochmals
+  einordnet.
+- **Filtern:** oben nach PM, unter «Filter» nach Zeit, Bereich und Herkunft, mit Suche.
+- **Neue Aufgabe:** «+ Aufgabe» und losschreiben, z.B. «Muster an Meier senden bis Freitag für Ben». Frist und PM erkennt das Tool aus
+  dem Satz.
+- **PM zuordnen:** Aufgaben ohne PM haben rechts ein Auswahlfeld. Einmal zuordnen, danach kommen Mails desselben Absenders
   automatisch zum richtigen PM.
-- **Screenshots:** Bild-Symbol anklicken und mit Strg + V einfügen (Win + Shift + S macht einen Ausschnitt). Die Bilder
-  liegen nur auf dem Laptop und werden mit der Aufgabe gelöscht.
-- **Drucken, exportieren** (ganz unten): als PDF (auch nur für einen PM), Liste drucken, als Excel oder für die
+- **Screenshots:** Aufgabe wählen und Strg + V drücken (Win + Shift + S macht einen Ausschnitt). Die Bilder liegen nur auf dem Laptop
+  und werden mit der Aufgabe gelöscht.
+- **Drucken, exportieren:** über die drei Punkte als Briefing-PDF (auch nur für einen PM), Liste drucken, als Excel oder für die
   Pendenzen-App.
 
 ### MPT einlesen
 
-Oben rechts auf **MPT einlesen**. Am genauesten ist es, im MPT die Zeilen zu markieren und mit Strg + C und Strg + V zu
-kopieren. Ein Screenshot geht auch, am besten mit der Kopfzeile. In der Vorschau kannst du Fälligkeit und PM korrigieren
-und Einträge abwählen.
+Oben auf **MPT** klicken oder die kopierten Zeilen direkt in den Chat einfügen. Am genauesten ist es, im MPT die Zeilen zu
+markieren und mit Strg + C und Strg + V zu kopieren. Ein Screenshot geht auch, am besten mit der Kopfzeile. In der Vorschau
+kannst du Fälligkeit und PM korrigieren und Einträge abwählen.
 
 Aus jedem Eintrag wird eine Aufgabe mit einer **Erinnerung 3 Arbeitstage vor der Frist** (ohne Wochenenden und Feiertage im
 Aargau). Liest du dieselbe Liste später nochmals ein, werden die Aufgaben aktualisiert statt verdoppelt. «Frei» und
@@ -162,7 +209,7 @@ Danach wählst du, was du brauchst:
 - **Neue Artikel eröffnen:** weiter zur Excel für das Artikelerfassungsjournal in Navision (nächstes Kapitel).
 - **Liste weiterverwenden:** eine saubere Liste mit allen Angaben, als Excel zum Rechnen oder als PDF zum Weiterleiten.
 
-Was du am häufigsten brauchst, steht zuvorderst. Das stellst du unter Einstellungen › Menü, Start ein.
+Was du am häufigsten brauchst, steht zuvorderst. Das stellst du unter Einstellungen › Kästchen, Start ein.
 
 Darunter stehen die erkannten Spalten («Ändern», falls etwas nicht stimmt) und die Artikel. Den Reiter «Zu prüfen» kurz
 anschauen: Dort fehlt etwas, eine EAN ist ungültig oder eine Artikelnummer kommt doppelt vor. Trägst du den Lieferanten ein,
@@ -190,12 +237,12 @@ Herstellernummer, EAN oder E-Nr. Die Reiter zeigen geänderte Preise, neue und w
 ändern»: genau das, was im System angepasst werden muss. Alles steht auch in der Excel, und «Als PDF» macht daraus einen
 Bericht zum Weiterleiten. Die neuen Artikel kannst du von dort mit einem Klick eröffnen.
 
-## Tabelle → Excel
+## Tabelle in Excel
 
 Steht in einer Mail eine Tabelle: ganze Tabelle mit Überschriften markieren, Strg + C, und auf dieser Seite Strg + V. Das
-geht auch im Assistenten und im Eingabefeld auf der Startseite, und genauso mit Zellen aus Excel oder einer Webseite. Das
-Tool weist auf leere Zellen, doppelte Zeilen und Ausreisser hin. Preise und Mengen werden zu Zahlen, Artikelnummern und EAN
-bleiben genau so stehen. Herunterladen kannst du die Tabelle als Excel oder als PDF.
+geht auch im Chat, und genauso mit Zellen aus Excel oder einer Webseite. Das Tool weist auf leere Zellen, doppelte Zeilen und
+Ausreisser hin. Preise und Mengen werden zu Zahlen, Artikelnummern und EAN bleiben genau so stehen. Herunterladen kannst du die
+Tabelle als Excel oder als PDF.
 
 ## Artikel eröffnen
 
@@ -235,7 +282,7 @@ Skizze.
 - **Jahresgespräch:** Zahlen direkt im Formular eintragen (Zeilen aus Excel kannst du einfügen) oder die ausgefüllte
   Eingabe-Excel hineinziehen. Daneben entstehen die 17 Folien im Firmen-Design. Beim ersten Mal hinterlegst du dafür einmal eine
   fertige Jahresgespräch-Präsentation als Muster. Was angefangen ist, wird laufend gespeichert. Hast du zu einem Thema keine
-  Zahlen, fällt die Folie weg und du bekommst einen Hinweis.
+  Zahlen, fällt die Folie weg und du bekommst einen Hinweis. Im Chat genügt «Mach das Jahresgespräch mit Lumina».
 
 **Folie ändern:** Klick auf die Folie. Titel, Satz, Diagrammart, Spalten, Reihenfolge der Balken und Anzahl Einträge lassen sich
 umstellen. Folien ordnest du durch Ziehen, das Auge lässt eine weg, und «Folie hinzufügen» bringt Text, Bild, Zwischentitel oder
@@ -270,33 +317,49 @@ unter Einstellungen › PowerPoint, PDF ein.
 
 ## Dokumente fragen
 
-Datenblätter, Konditionen oder Abläufe hinzufügen (PDF, Word, Excel, CSV, PowerPoint, Text, HTML) und dann ganz normal
-fragen, z.B. «Welche Zahlungsbedingungen hat Lumina?». Die Antwort kommt nur aus deinen Dokumenten und nennt die Quelle.
-Steht es nicht drin, sagt der Assistent das. «Nur suchen» zeigt sofort die Fundstellen, ohne KI.
+Datenblätter, Konditionen oder Abläufe hinzufügen (PDF, Word, Excel, CSV, PowerPoint, Text, HTML) und dann ganz normal fragen,
+z.B. «Welche Zahlungsbedingungen hat Lumina?». Die Antwort kommt nur aus deinen Dokumenten und nennt die Stelle. Steht es nicht
+drin, sagt der Assistent das. Dieselben Fragen gehen auch im Chat, dort auch zu einer Datei, die du nur hineinziehst.
 
-Unter «Ordner und bessere Suche» kannst du einen eigenen Ordner angeben (z.B. auf OneDrive) und nach neuen Dateien suchen
-lassen. In einem eigenen Ordner löscht das Tool nie etwas. Mit `ollama pull bge-m3` versteht die Suche auch andere
-Formulierungen. Kläre vorher, ob du interne Seiten lokal ablegen darfst, und prüfe Wichtiges kurz an der Quelle.
+Steht die Antwort in einer Tabelle, kommt sie sofort und ohne KI. Sonst zeigt das Tool zuerst die passenden Stellen, und die KI
+schreibt die Antwort darunter. Schläft sie gerade, wartet die Frage, bis sie wach ist. Geht es gar nicht, steht der Grund da, und
+die gefundenen Stellen bleiben.
 
-## Trend-Radar
+Unter «Ordner und bessere Suche» kannst du einen eigenen Ordner angeben (z.B. auf OneDrive) und nach neuen Dateien suchen lassen.
+In einem eigenen Ordner löscht das Tool nie etwas. Mit `ollama pull bge-m3` versteht die Suche auch andere Formulierungen. Kläre
+vorher, ob du interne Seiten lokal ablegen darfst, und prüfe Wichtiges kurz an der Quelle.
+
+## Trends
 
 Beim ersten Mal einschalten. Danach liest das Tool einmal am Tag öffentliche Fachseiten und die Liste neu zertifizierter
-Smart-Home-Geräte (Matter). Unter «Für deine PMs» stehen nur Neuheiten zu Themen, die ein PM laut deiner Zuständigkeitsliste
-betreut. Auf jeder Karte steht, warum sie dort ist. Meldungen zu Themen, die niemand betreut, liegen unter «Andere Themen».
+Smart-Home-Geräte (Matter). Links stehen nur Neuheiten zu Themen, die ein PM laut deiner Zuständigkeitsliste betreut, das Neue
+zuoberst. Rechts steht, worum es geht und warum es zu diesem PM passt. Meldungen zu Themen, die niemand betreut, findest du unter
+«Filter» bei «Andere Themen».
 
-Stimmt ein PM nicht, änderst du ihn auf der Karte und kannst das gleich für das ganze Thema übernehmen. Rechts siehst du, wer
-welches Thema bekommt. «Vormerken» legt beim PM die Aufgabe «Trend prüfen» an, «Ausblenden» nimmt eine Meldung weg.
+«… davon schreiben» lässt den Chat eine kurze Nachricht an den PM vorschlagen. «Vormerken» legt beim PM die Aufgabe «Trend prüfen»
+an, «Nicht interessant» nimmt die Meldung weg. Stimmt ein PM nicht, änderst du ihn rechts und kannst das gleich für das ganze Thema
+übernehmen.
 
-Weitere Seiten mit RSS-Feed und Wörter, die du nie sehen willst, ergänzt du unter «Quellen und Einstellungen». Es wird nur
-gelesen, nichts gesendet. Meldet eine Quelle «Keine Internetverbindung», blockiert vermutlich das Firmen-Netz den Zugriff,
-dann die IT fragen.
+Über die drei Punkte siehst du, wer welches Thema bekommt, und ergänzt weitere Seiten mit RSS-Feed oder Wörter, die du nie sehen
+willst. Es wird nur gelesen, nichts gesendet. Meldet eine Quelle «Keine Internetverbindung», blockiert vermutlich das Firmen-Netz
+den Zugriff, dann die IT fragen.
 
-## Assistent im Gespräch
+## Die KI
 
-Beispiele: «Welche Aufgaben habe ich heute?», «Muss ich bei Marco noch antworten?», «Welche Mails habe ich übersehen?»
-(seit mindestens 3 Tagen ungelesen oder unbeantwortet), «Suche Mails zu Lumina», «Fasse Nr. 2 zusammen», «Antwort auf Nr. 1
-entwerfen», «Was kostet PL-6060-40?». Durchsucht werden alle in Outlook eingebundenen Postfächer, welche genau, stellst du
-mit dem Posteingang-Symbol oben im Gespräch ein. Eine kopierte Tabelle fügst du mit Strg + V ein.
+Sie läuft über Ollama auf diesem Laptop. Solange das Tool offen ist, bleibt sie wach und antwortet sofort. Oben rechts steht, was
+sie gerade macht:
+
+- **KI ist wach** oder **KI denkt nach:** alles in Ordnung.
+- **KI wacht auf:** Sie wird gerade geladen, das dauert je nach Laptop einige Sekunden bis eine Minute. Du kannst schon fragen, die
+  Antwort kommt von selbst.
+- **KI schläft:** Du hast sie schlafen gelegt, oder der Arbeitsspeicher wurde knapp. Bei der nächsten Frage wacht sie wieder auf.
+- **KI ist aus:** Ollama läuft nicht. Ein Klick auf «KI wecken» startet es. Fehlt Ollama ganz oder ein Modell, steht dort, was zu
+  tun ist.
+
+Für Kurzes nimmt das Tool das schnelle Modell (qwen2.5:3b), für Texte und Dokumente das gründliche (qwen2.5:7b). Ist zu wenig Speicher
+frei, springt von selbst das schnelle ein. Hast du andere Modelle installiert, kannst du sie unter Einstellungen › Assistent wählen.
+Dort stellst du auch ein, ob die KI wach bleiben soll und wie viele Rechenkerne sie nehmen darf. Schliesst du das Tool, gibt es den
+Speicher wieder frei, spätestens nach einer Viertelstunde.
 
 ## Gedächtnis
 
@@ -318,30 +381,29 @@ Gedächtnis. Es bleibt auf diesem Laptop. Passwörter gehören nicht hinein.
 
 Diese vier gelten nur für dich und werden sofort gespeichert:
 
-- **Aussehen:** alles, was auch unter deinem Namen im Menü steht.
-- **Menü, Start:** Werkzeuge in deine Reihenfolge ziehen oder ausblenden (sie stehen dann unter «Weitere»), Menü mit Namen oder nur
-  mit Symbolen, Bereiche der Startseite, erste Seite nach dem Öffnen und eigene Schnellfragen.
+- **Aussehen:** dasselbe wie hinter deinem Zeichen oben rechts.
+- **Kästchen, Start:** Tools in deine Reihenfolge ziehen oder ausblenden (sie stehen dann unter «Weitere»), Karten der Startseite,
+  erste Seite nach dem Öffnen und eigene Beispielsätze.
 - **PowerPoint, PDF:** Vorlage, Schrift, Farbe, Logo, Fusszeile, Seitenzahlen und Schriftgrösse für alles, was das Tool erstellt.
 - **Über mich:** dein Name, deine Aufgabe und eure Firma (wird nie als Lieferant vorgeschlagen). Hier entfernst du auch andere
   Personen.
 
 Diese gelten für alle auf dem Laptop, ausser wo «nur für dich» steht:
 
-- **PMs:** für wen ihr arbeitet, mit Kürzeln und Mailnamen. «Welche davon sind deine?» gilt nur für dich: Startseite und Zahlen im
-  Menü zeigen dann nur diese PMs. Dazu die Zuständigkeitsliste (Excel, CSV oder PDF mit Code, PM-Kürzel, HerstellerID, Artikel,
-  Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers und Neuheiten im Trend-Radar zum richtigen PM kommen.
-  Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender haben immer Vorrang.
-- **Assistent:** wie ausführlich er antwortet und mit welcher Grussformel seine Antwort-Vorschläge enden (nur für dich). Dazu die KI:
-  Für Einfaches nimmt das Tool das schnelle Modell (qwen2.5:3b), für Anspruchsvolles das gründliche (qwen2.5:7b). Bei wenig
-  Arbeitsspeicher weicht es auf das schnelle aus, und ohne Ollama geht alles mit festen Regeln weiter. Hier stellst du Modell,
-  Rechenkerne und das Freigeben des Speichers ein.
+- **PMs:** für wen ihr arbeitet, mit Kürzeln und Mailnamen. «Welche davon sind deine?» gilt nur für dich: Startseite und Zahlen in
+  der Kopfzeile zeigen dann nur diese PMs. Dazu die Zuständigkeitsliste (Excel, CSV oder PDF mit Code, PM-Kürzel, HerstellerID,
+  Artikel, Hersteller, Shop Bezeichnung, Kategorie), damit Mails eines Herstellers und Neuheiten bei den Trends zum richtigen PM
+  kommen. Unbekannte Kürzel ordnest du einmal zu. Von Hand zugeordnete Absender haben immer Vorrang.
+- **Assistent:** wie ausführlich er antwortet und mit welcher Grussformel seine Antwort-Vorschläge enden (nur für dich). Dazu die KI
+  und die Postfächer, in denen der Chat nach Mails sucht.
 - **Gedächtnis:** deine Notizen, die Angaben zu Lieferanten und was sich das Tool aus deinen Korrekturen gemerkt hat.
 
 ## Was wird gespeichert?
 
 Alles liegt im Ordner `daten/` auf diesem Laptop und nie im Git. Pro Mail nur Mail-ID, Betreff, Absender, Datum, Einordnung,
-Stichwörter und Aufgaben, **nie der Mailtext**. Anhänge und Zusammenfassungen bleiben im Arbeitsspeicher, ausser du nimmst sie
-in «Dokumente fragen» auf. Das Gedächtnis und die leere Navision-Vorlage liegen ebenfalls in `daten/`, Dokumente in
+Stichwörter und Aufgaben, **nie der Mailtext**. Von Anhängen merkt sich das Tool nur Name, Art und Umfang. Inhalt und
+Zusammenfassung bleiben im Arbeitsspeicher, ausser du nimmst den Anhang in «Dokumente fragen» auf. Auch Gespräche und Dateien im
+Chat sind nach dem Schliessen des Tools weg. Das Gedächtnis und die leere Navision-Vorlage liegen ebenfalls in `daten/`, Dokumente in
 `daten/wissen/` oder in deinem eigenen Ordner, Screenshots in `daten/bilder/`, Vorlagen in `vorlagen/`. Profile mit Logo und
 Hintergrundbild sowie angefangene Jahresgespräche liegen auch in `daten/`. Dateien, aus denen du PowerPoint oder PDF machst,
 bleiben nur im Arbeitsspeicher und sind nach dem Schliessen des Tools weg.
@@ -349,9 +411,9 @@ bleiben nur im Arbeitsspeicher und sind nach dem Schliessen des Tools weg.
 ## Wenn etwas nicht geht
 
 - **«Das Tool läuft gerade nicht»** oben auf der Seite: start.bat nochmals starten. Die Seite verbindet sich von selbst.
-- **«KI ist aus»** unten im Menü: Ollama starten. Alles andere geht trotzdem.
-- **«Wenig Speicher frei»:** grosse Programme schliessen oder unter Einstellungen › Assistent den Speicher freigeben.
-- **Die Oberfläche ruckelt:** unter deinem Namen «Aussehen anpassen», Bewegung auf «Wenig» oder den Hintergrund auf «Ruhig».
+- **«KI ist aus»** oben rechts: darauf klicken und «KI wecken». Alles andere geht trotzdem.
+- **«Zu wenig Speicher»:** grosse Programme schliessen. Das Tool nimmt solange das schnelle Modell oder antwortet ohne KI.
+- **Die Oberfläche ruckelt:** ein anderes Design wählen (nur «Flüssiges Glas» braucht die Grafikkarte) oder die Bewegung auf «Wenig».
 - **Datei geht nicht:** Die Meldung nennt den Grund, zum Beispiel ein Passwort, und welche Dateitypen möglich sind.
 - **Ein PDF wird falsch gelesen:** Im Reiter «Original» siehst du, was das Tool gelesen hat, und unter «Ändern» wählst du die
   Spalten selbst. Hilft das nicht, frag den Lieferanten nach der Excel-Liste.
@@ -367,10 +429,18 @@ mail_quelle, ki, kern, …). Auf dem Arbeitslaptop braucht es **kein Node.js**, 
 python-pptx und prüft jede Zahl. `folien_bild.py` zeichnet die Vorschau und das PDF, `dokument.py` und `berichte.py` setzen
 Dokumente, `pdf_bauen.py` fügt Bausteine zusammen, `office.py` nutzt installiertes PowerPoint, Excel oder Word. Schriften misst
 `schrift.py`, darum passt der Text ins Feld, bevor PowerPoint ihn sieht. PDFs öffnet nur `pdfium.py`, weil PDFium keine
-gleichzeitigen Zugriffe verträgt. Profile stehen in `profil.py`, die Farben der Oberfläche rechnet
-`web/frontend/src/farben.js` aus der gewählten Farbe aus.
+gleichzeitigen Zugriffe verträgt.
+
+**Chat:** `verstehen.py` erkennt aus Worten und Dateien, was gemeint ist (ohne KI), `web/r_chat.py` führt es mit denselben Modulen aus
+wie die Seiten. `anhang.py` erkennt die Art einer Datei, `mail_anhaenge.py` liest Mail-Anhänge im Hintergrund, `nachschlagen.py` und
+`auswerten.py` beantworten Fragen direkt aus Tabellen, `wissen.py` sucht in Dokumenten. `ki.py` hält das Modell wach, weicht bei wenig
+Speicher aus und sagt, warum etwas nicht geht.
+
+**Designs:** `web/frontend/src/stile.js` nennt die elf Designs, `stile/<name>.css` bringt Formen und Schrift, `figuren.jsx` und
+`helden.jsx` zeichnen das Bild des Tages. Die Farben rechnet `farben.js` aus der gewählten Farbe so aus, dass Text immer lesbar bleibt.
+Geladen wird nur das Design, das jemand benutzt. Profile stehen in `profil.py`.
 
 Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`. Die Zielspalten der
 Preislisten stehen in `kern.py` bei `ZIELSPALTEN`, die Spalten für das ImportTool in `importtool.py`, die für Navision in
-`navision.py` bei `FELDER`. Themen und Suchwörter des Trend-Radars stehen in `trend_regeln.py`, das Gedächtnis in
+`navision.py` bei `FELDER`. Themen und Suchwörter der Trends stehen in `trend_regeln.py`, das Gedächtnis in
 `gedaechtnis.py`. `jahresgespraech_generator.py` läuft auch allein im Terminal. In `beispiele/` liegen erfundene Beispieldateien.

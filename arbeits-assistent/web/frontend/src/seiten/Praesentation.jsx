@@ -2,6 +2,7 @@
 // Man sieht die echten Folien, ändert sie direkt und lädt PowerPoint, PDF oder einen Bericht herunter.
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlignLeft, BarChart3, Copy, Download, Eye, EyeOff, FileText, Heading, Image as BildIcon, NotebookPen, Pencil, Plus, Presentation, Trash2, Upload, Users } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { beispielDatei, del, get, herunterladen, hochladen, post } from '../api'
 import { useThema } from '../anzeige'
 import FolieFenster, { ART_ICON, ART_NAME } from '../FolieFenster'
@@ -42,7 +43,7 @@ function Anfang({ lesen, weg, laeuft, beispiel }) {
     <div className="stapel">
       <Ablage typen={TYPEN} gross laeuft={laeuft} onDateien={([datei]) => lesen({ datei })} text="Excel oder CSV hierher ziehen" beispiel={beispiel}
         unter={<>Daraus werden Diagramme und Tabellen, die du in PowerPoint weiter bearbeiten kannst. Eine kopierte Tabelle geht auch: <span className="tasten"><kbd>Strg</kbd> + <kbd>V</kbd></span></>} />
-      <div className="wege">
+      <div className="andere-wege">
         <button type="button" className="art-karte glanz" onClick={() => weg('jg')}><span className="ic" aria-hidden="true"><Users size={24} /></span><span><b>Jahresgespräch</b><small>Zahlen direkt hier eintragen, die 17 Folien im Firmen-Design entstehen daneben.</small></span></button>
         <button type="button" className="art-karte glanz" onClick={() => weg('text')}><span className="ic" aria-hidden="true"><NotebookPen size={24} /></span><span><b>Aus Stichworten</b><small>Du schreibst Notizen, daraus werden saubere Textfolien.</small></span></button>
       </div>
@@ -198,7 +199,14 @@ export default function Praesentation() {
   const [weg, setWeg] = useBleibt('folien-weg', null)          // null, 'plan', 'text' oder 'jg'
   const [stand, setStand] = useBleibt('folien-stand', null)
   const [text, setText] = useBleibt('folien-text', '')
-  const [, setJg] = useBleibt('jg-daten', null)
+  const [jg, setJg] = useBleibt('jg-daten', null)
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {                                            // aus dem Chat: «Mach ein Jahresgespräch mit Lumina»
+    if (params.get('art') !== 'jahresgespraech') return
+    const lieferant = params.get('lieferant')
+    if (lieferant && lieferant !== jg?.daten?.Lieferant) setJg({ daten: { Lieferant: lieferant }, dateien: {} })          // das bisherige bleibt als Entwurf gespeichert
+    setWeg('jg'); setParams({}, { replace: true })
+  }, [params]) // eslint-disable-line react-hooks/exhaustive-deps
   const [laeuft, los] = useAktion()
 
   const lesen = async (felder) => {

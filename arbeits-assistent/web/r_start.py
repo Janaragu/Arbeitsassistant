@@ -1,32 +1,28 @@
 """
-web/r_start.py – Start, Aufgaben («Was steht an»), PMs, Zuständigkeiten, KI, Gelerntes, Hintergrund,
-Assistent («Frag mich etwas») und Chat.
+web/r_start.py – Start, Aufgaben («Was steht an»), PMs, Zuständigkeiten, KI, Gelerntes und Hintergrund.
+Der Chat steht in r_chat.py.
 """
 
 import datetime as dt
-import json
 import os
-import re
 import threading
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, Form, UploadFile
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, Body, File, UploadFile
 from fastapi.responses import FileResponse
 
 import aufgaben_bilder
-import assistent
-import chat
 import gedaechtnis
 import hintergrund
 import ki
 import lernen
+import mail_anhaenge
 import mail_quelle
 import pendenzen
 import profil
+import trends
 import zustaendigkeit
-from web.gemeinsam import (AUFTRAEGE, DATEIEN, DOWNLOADS, PPTX, XLSX, auftrag_starten, datei_antwort, download_merken, fehler,
-                           im_outlook_thread, outlook, sauber)
+from web.gemeinsam import AUFTRAEGE, DATEIEN, DOWNLOADS, XLSX, auftrag_starten, datei_antwort, fehler, outlook, sauber
 
 router = APIRouter(prefix="/api")
 ORDNER = Path(__file__).resolve().parent.parent
@@ -43,10 +39,53 @@ def ki_info_text(info):
     return f"{info.get('modell', '')} · {info.get('sekunden', 0):.0f} s · {info.get('hinweis', '')}"
 
 
+def ki_info_kurz(info):
+    """Eine Zeile unter der Antwort im Chat, ohne Fachwörter."""
+    if not info or "modell" not in info:
+        return ""
+    return f"Von der KI geschrieben, {max(1, round(info.get('sekunden', 0)))} s." + (" Fürs gründliche Modell war zu wenig Speicher frei." if "passt nicht" in info.get("hinweis", "") else "")
+
+
 def _fuer_mich(aufgaben):
     """Nur Aufgaben meiner PMs (Profil) und solche ohne PM. Ohne Auswahl im Profil: alle."""
     pms = profil.meine_pms()
     return [a for a in aufgaben if not pms or not a.get("pm") or a["pm"] in pms]
+
+
+# Bereiche, bei denen zuerst eine Antwort gefragt ist – sonst kommt zuerst, was mit den Anhängen zu tun ist
+ANTWORT_ZUERST = ("Mails beantworten", "WEP", "Reklamation", "Bestellung")
+BEREICH_TOOL = {"Artikel eröffnen": ("artikel", "Artikel eröffnen"), "Preise einlesen / ändern": ("preisliste", "Preisliste umwandeln"), "Präsentation": ("praesentation", "Präsentation erstellen")}
+
+
+def _abnehmen(a, aus_anhaengen):
+    """«Das kann ich dir abnehmen»: Knöpfe zu einer Aufgabe, das Naheliegendste zuerst. Der Chat führt sie aus: [{name, werkzeug, nrs | werte}]"""
+    erg, kachel = list(aus_anhaengen), a.get("kachel")
+    if not erg and kachel in BEREICH_TOOL:
+        key, name = BEREICH_TOOL[kachel]
+        erg.append({"werkzeug": key, "name": name, "werte": {}})
+    if a.get("mail_id"):
+        antwort = {"werkzeug": "antwort", "name": "Antwort vorschlagen", "werte": {"mail": a["mail_id"]}}
+        erg = [antwort, *erg[:2]] if kachel in ANTWORT_ZUERST else [*erg[:3], antwort]
+    if a.get("quelle") == "mpt" and a.get("pm"):
+        d, vorname = a.get("details") or {}, a["pm"].split()[0]
+        frist = f", fällig am {dt.date.fromisoformat(a['frist']):%d.%m.%Y}" if a.get("frist") else ""
+        was = " ".join(x for x in (f"«{d['name']}»" if d.get("name") else a["text"], f"({d['budget']})" if d.get("budget") else "") if x)
+        erg.append({"werkzeug": "frei", "name": f"Erinnerung an {vorname} schreiben",
+                    "werte": {"text": f"Schreib {vorname} (Product Manager in meinem Team, per Du) eine kurze, freundliche Nachricht: Im MPT muss {was} noch ausgefüllt werden{frist}."}})
+    return erg
+
+
+def _mit_anhaengen(aufgaben):
+    """Zu jeder Aufgabe: Anhänge der Mail (frisch gelesen mit Zusammenfassung, sonst was gespeichert ist), worum es in der Mail geht, und was der Chat abnehmen kann."""
+    from web import r_mail                       # erst hier: r_mail braucht selbst Teile aus diesem Modul
+    for a in aufgaben:
+        aus_anhaengen = []
+        if a.get("mail_id"):
+            a["anhaenge"] = mail_anhaenge.fuer_anzeige(a["mail_id"], a.get("anhaenge"))
+            a["inhalt"] = (r_mail.Z["einordnung"].get(a["mail_id"]) or {}).get("zusammenfassung") or ""
+            aus_anhaengen = mail_anhaenge.aktionen(a["anhaenge"])
+        a["aktionen"] = _abnehmen(a, aus_anhaengen)
+    return aufgaben
 
 
 def pm_farben():
@@ -69,7 +108,7 @@ def auftrag_stand(auftrag_id: str):
 
 @router.post("/auftrag/{auftrag_id}/abbrechen")
 def auftrag_abbrechen(auftrag_id: str):
-    AUFTRAEGE.get(auftrag_id).abbruch = True
+    AUFTRAEGE.get(auftrag_id).abbrechen()
     return {"ok": True}
 
 
@@ -86,9 +125,10 @@ def mail_in_outlook(d: dict = Body(...)):
 
 @router.get("/app")
 def app_info():
-    """Was die Oberfläche beim Start braucht (auch für die Zahlen im Menü)."""
-    offen = _fuer_mich(pendenzen.offene_aufgaben())
-    return {"name": profil.name(), "outlook": mail_quelle.outlook_vorhanden(),
+    """Was die Oberfläche beim Start braucht (auch für die Zahlen in der Kopfzeile)."""
+    offen, p = _fuer_mich(pendenzen.offene_aufgaben()), profil.aktuell()
+    neues = trends.fuer_start(p["id"], profil.meine_pms(p), 0)
+    return {"trends": {"an": neues["an"], "neu": neues["neu"]}, "name": profil.name(p), "outlook": mail_quelle.outlook_vorhanden(),
             "pms": pendenzen.pms(), "pm_farben": pm_farben(), "meine_pms": profil.meine_pms(),
             "dringend": sum(1 for a in offen if a["gruppe"] in ("Überfällig", "Heute")),
             "offen": len(offen), "erledigt_heute": pendenzen.heute_erledigt()}
@@ -113,7 +153,7 @@ def beispiel(key: str):
 # -----------------------------------------------------------------------------
 @router.get("/start")
 def start():
-    offen = _fuer_mich(pendenzen.offene_aufgaben())
+    offen = _mit_anhaengen(_fuer_mich(pendenzen.offene_aufgaben()))
     heute = dt.date.today()
     heute_faellig = [a for a in offen if a["gruppe"] in ("Überfällig", "Heute")]
     pro_mail = {}
@@ -136,14 +176,15 @@ def start():
         woche.append({"datum": tag.isoformat(), "heute": tag == heute,
                       "eintraege": [{**liste[0], "anzahl": len(liste)} for liste in gruppen.values()]})
         tag += dt.timedelta(days=1)
-    from web import r_mail                       # erst hier: r_mail braucht selbst Teile aus diesem Modul
-    return sauber({"name": profil.name(), "heute_faellig": heute_faellig,
+    from web import r_mail
+    p = profil.aktuell()
+    return sauber({"trends": trends.fuer_start(p["id"], profil.meine_pms(p)), "name": profil.name(p), "heute_faellig": heute_faellig,
                    "ueberfaellig": sum(1 for a in offen if a["gruppe"] == "Überfällig"),
                    "erledigt_heute": pendenzen.heute_erledigt(),
                    "mails_dran": mails_dran, "warten": pendenzen.warten_auf_antwort(anzahl=60), "woche": woche,
                    "pm_farben": pm_farben(), "hintergrund": hintergrund.status_text(), "offen": len(offen),
                    "pms": [p["name"] for p in pendenzen.pms()], "kacheln": pendenzen.KACHELN,
-                   "outlook": mail_quelle.outlook_vorhanden(),
+                   "outlook": mail_quelle.outlook_vorhanden(), "beispiel_hersteller": zustaendigkeit.beispiel_hersteller(),
                    "einrichten": {"name": bool(profil.name()), "pms": bool(pendenzen.pms()),
                                   "outlook": mail_quelle.outlook_vorhanden(), "mails": r_mail.schon_geladen()}})
 
@@ -156,8 +197,8 @@ def aufgaben():
     for alt in pendenzen.aufraeumen():           # vor über einer Stunde gelöscht: jetzt endgültig weg, samt Bildern
         aufgaben_bilder.loeschen(alt)
     bilder = aufgaben_bilder.alle()
-    liste = [dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()]
-    return sauber({"aufgaben": liste, "erledigt_heute": pendenzen.heute_erledigt(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
+    liste = _mit_anhaengen([dict(a, bilder=bilder.get(a["id"], [])) for a in pendenzen.offene_aufgaben()])
+    return sauber({"aufgaben": liste, "anhaenge_stand": mail_anhaenge.stand(), "erledigt_heute": pendenzen.heute_erledigt(), "pms": pendenzen.pms(), "pm_farben": pm_farben(),
                    "kacheln": pendenzen.KACHELN, "gruppen": pendenzen.GRUPPEN, "quellen": pendenzen.QUELLEN,
                    "pm_kategorien": {pm: [k for k, _ in kats] for pm, kats in zustaendigkeit.kategorien_pro_pm().items()},
                    "outlook": mail_quelle.outlook_vorhanden(), "meine_pms": profil.meine_pms()})
@@ -316,7 +357,6 @@ def aufgaben_export(format: str = "json", quellen: str = ""):
 
 def _trends_neu():
     """Andere Zuständigkeiten: gespeicherte Trend-Meldungen im Hintergrund neu zuteilen."""
-    import trends
     if trends.DB.exists():
         threading.Thread(target=trends.neu_einordnen, name="trends-einordnen", daemon=True).start()
 
@@ -391,10 +431,31 @@ def zustaendigkeiten_loeschen():
 @router.get("/ki")
 def ki_zustand():
     status = ki.status()
-    return sauber({"status": status, "frei_gb": ki.freier_ram_gb(), "letzter": ki.letzter_aufruf(),
+    return sauber({"status": status, "frei_gb": ki.freier_ram_gb(), "letzter": ki.letzter_aufruf(), "lage": ki.lage(),
                    "letzter_text": ki_info_text(ki.letzter_aufruf()), "einstellungen": ki.einstellungen(),
-                   "modelle": ki.MODELLE, "aufgaben": {k: v[0] for k, v in ki.AUFGABEN.items()},
-                   "cpu_kerne": os.cpu_count() or 4})
+                   "modelle": ki.modelle(status), "empfohlen": ki.MODELLE, "alle": [{"name": m, "gb": gb} for m, gb in ki.chat_modelle(status)],
+                   "aufgaben": {k: v[0] for k, v in ki.AUFGABEN.items()}, "cpu_kerne": os.cpu_count() or 4})
+
+
+@router.get("/ki/stand")
+def ki_stand():
+    """Für die Anzeige oben rechts. Sagt der KI zugleich, dass das Tool offen ist: Sie bleibt dann wach."""
+    ki.herzschlag()
+    return sauber(ki.lage())
+
+
+@router.post("/ki/wecken")
+def ki_wecken():
+    ki.herzschlag()
+    ki.wecken()
+    return sauber(ki.lage())
+
+
+@router.post("/ki/schlafen")
+def ki_schlafen():
+    ki.schlafen()
+    ki.status(frisch=True)
+    return sauber(ki.lage())
 
 
 @router.post("/ki/einstellungen")
@@ -402,12 +463,17 @@ def ki_einstellungen(d: dict = Body(...)):
     alt = ki.einstellungen()
     neu = dict(alt, **{k: v for k, v in d.items() if k in alt})
     ki.einstellungen_speichern(neu)
+    if neu["wach"] and not alt["wach"]:
+        ki.herzschlag()
+        ki.wecken()
+    elif alt["wach"] and not neu["wach"]:
+        ki.schlafen()
     return ki.einstellungen()
 
 
 @router.post("/ki/entladen")
 def ki_entladen():
-    return {"entladen": ki.alle_entladen()}
+    return {"entladen": ki.schlafen()}
 
 
 # -----------------------------------------------------------------------------
@@ -519,150 +585,8 @@ def hintergrund_jetzt():
 
 
 # -----------------------------------------------------------------------------
-#  Assistent «Frag mich etwas»
+#  Mails für den Chat (web/r_chat.py)
 # -----------------------------------------------------------------------------
-ASSISTENT = {"letzte": None}
-
-
-# In der neuen Oberfläche nimmt «Artikel eröffnen» auch Preislisten, und die Vorlage für PowerPoint steht im Profil
-SCHRITTE = {**assistent.SCHRITTE, "praesentation": assistent.SCHRITTE["praesentation"][:1],
-            "artikel": [("pdf", "Schick mir die **Preisliste** oder das **Datenblatt** (PDF, Excel oder CSV).", ["pdf", "xlsx", "xlsm", "csv"])]}
-SEITEN = {"praesentation": "/praesentation", "vergleich": "/vergleich", "preisliste": "/preisliste", "artikel": "/artikel"}
-HILFE = ("Das kannst du mich fragen oder mir auftragen:\n\n"
-         "- **Aufgaben:** «Was ist heute dringend?», «Was ist für Ben offen?»\n"
-         "- **Notieren:** «Notiere: Muster an Meier senden bis Freitag für Ben»\n"
-         "- **Kalender:** «Termine heute», «Meetings diese Woche»\n"
-         "- **Mails:** «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina», danach «Fasse Nr. 2 zusammen» oder "
-         "«Antwort auf Nr. 1 entwerfen»\n"
-         "- **Dokumente:** «Welche Konditionen hat Lumina laut Vertrag?»\n"
-         "- **Gedächtnis:** «Merk dir, Lumina gibt 2 % Skonto», «Was weisst du über Lumina?», «Vergiss das mit Lumina»\n"
-         "- **Werkzeuge:** «Preisliste umwandeln», «Preislisten vergleichen», «Artikel eröffnen», «Erstelle eine PowerPoint»\n"
-         "- **Trends:** «Was gibt es Neues bei den Trends?»")
-
-
-@router.post("/assistent/frage")
-def assistent_frage(d: dict = Body(...)):
-    frage = (d.get("frage") or "").strip()
-    if not frage:
-        fehler("Bitte eine Frage eingeben.")
-    im_chat = d.get("ort") == "chat"             # rechts am Rand: dort werden keine Dateien angenommen
-    if re.match(r"(hilfe|was kannst du|was kann ich|was kann man)\b", frage, re.IGNORECASE):
-        return {"text": HILFE}
-    g = gedaechtnis.gespraech(frage, pendenzen.aufgabe_verstehen)      # «Merk dir …», «Was weisst du über …?», «Vergiss …»
-    if g:
-        return g
-    if re.search(r"\?\s*$|^(was|wer|wie|wann|wo|welche\w*|wieviel)\b", frage, re.IGNORECASE) and not re.search(assistent.MAILFRAGE, frage.lower()):
-        notiz = chat.gemerkt(frage, 0.85)        # fast die ganze Frage steht im Gedächtnis: das ist die Antwort
-        if notiz:
-            return {"text": notiz}
-    key = assistent.erkennen(frage)
-    if key in SCHRITTE:
-        w = assistent.WERKZEUGE[key]
-        if im_chat:
-            return {"text": f"Das geht am besten auf der Seite **{w['name']}**. Dort ziehst du die Dateien einfach auf die Fläche.",
-                    "seite": {"pfad": SEITEN[key], "name": w["name"]}}
-        return {"text": f"Gern, ich helfe dir: **{w['name']}**. " + SCHRITTE[key][0][1],
-                "werkzeug": {"key": key, "name": w["name"],
-                             "schritte": [{"key": k, "frage": f, "typen": t} for k, f, t in SCHRITTE[key]]}}
-    if key == "trends":
-        import trends
-        return {"text": trends.kurzfassung()}
-    if key == "kalender":
-        def termine_holen(von, tage, person):
-            return outlook("termine", von, tage, person)
-        return {"text": assistent.kalender_antwort(frage, termine_holen, pendenzen.pms())}
-    von = re.search(r"\bvon\s+([A-ZÄÖÜ][\wäöü]+)", frage)      # «Aufgaben von Petra»: Auftraggeber, kein PM -> Chat
-    if key == "aufgaben" and not (von and not any(von.group(1).lower() in p["name"].lower() for p in pendenzen.pms())):
-        return {"text": assistent.aufgaben_antwort(frage, pendenzen.offene_aufgaben(), pendenzen.pms())}
-    if key == "aufgabe_neu":
-        a = pendenzen.aufgabe_verstehen(assistent.aufgabe_text(frage))
-        if not a["text"]:
-            return {"text": "Was soll ich notieren? Zum Beispiel: «Notiere: Muster an Meier senden bis Freitag für Ben»."}
-        pendenzen.aufgabe_neu(a["text"], frist=a["frist"], pm=a["pm"], quelle="manuell")
-        frist = f"bis {dt.date.fromisoformat(a['frist']):%d.%m.}" if a["frist"] else "ohne Frist"
-        return {"text": f"Notiert: **{a['text']}** ({frist}, {a['pm'] or 'ohne PM'}). Du findest es unter «Was steht an» "
-                        "– dort kannst du alles ändern.", "geaendert": True}
-    return chat_antwort(frage, CHAT if im_chat else ASSISTENT)
-
-
-@router.post("/assistent/ausfuehren")
-async def assistent_ausfuehren(werkzeug: str = Form(...), dateien: list[UploadFile] = File(default=[]), schluessel: list[str] = Form(default=[])):
-    """Letzter Schritt erledigt: Werkzeug laufen lassen. dateien[i] gehört zu schluessel[i] (z.B. «excel»)."""
-    daten = {}
-    for k, f in zip(schluessel, dateien):
-        daten[k] = (f.filename, await f.read())
-    if werkzeug not in SCHRITTE:
-        fehler("Das Werkzeug kenne ich noch nicht.")
-    if any(k not in daten for k, _, _ in SCHRITTE[werkzeug]):
-        fehler("Es fehlt noch eine Datei.")
-    return sauber(await run_in_threadpool(_werkzeug_ausfuehren, werkzeug, daten))     # lange PDFs blockieren so nicht den Rest
-
-
-def _artikel_im_gespraech(r_werkzeuge, name, inhalt):
-    """«Artikel eröffnen» auf der Startseite: Preisliste oder Datenblatt erkennen und zur Seite weitergeben."""
-    pdf = name.lower().endswith(".pdf")
-    liste = r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(name, inhalt))
-    if liste["mit_preis"] or (liste["anzahl"] and not pdf):
-        return {"text": f"Ich habe **{liste['anzahl']} Artikel** gelesen. Klick auf «Artikel eröffnen»: Dort ergänzt du Vorlage-Artikel "
-                        "und Kreditorennummer, dann ist die Excel für Navision bereit.", "liste": liste["liste"], "nur_artikel": True}
-    if not pdf:
-        return liste
-    blatt = r_werkzeuge.datenblatt_ablegen(name, inhalt)
-    zeilen = assistent.artikel_daten(inhalt)
-    if not zeilen:
-        return {"text": "Im Datenblatt habe ich keine technischen Daten gefunden. Auf der Seite kannst du die Angaben selbst eintragen.",
-                "blaetter": [blatt]}
-    tabelle_md = "\n".join(f"| {f} | {str(v).replace('|', '/')} |" for f, v, _ in zeilen)
-    return {"text": f"Diese Daten habe ich im Datenblatt gefunden:\n\n| Merkmal | Wert |\n|---|---|\n{tabelle_md}"
-                    "\n\nMit «Artikel eröffnen» geht es weiter zur Excel für Navision.", "blaetter": [blatt]}
-
-
-def _werkzeug_ausfuehren(werkzeug, daten):
-    from web import r_werkzeuge          # erst hier: r_werkzeuge braucht seinerseits r_start
-    try:
-        if werkzeug == "praesentation":
-            from web import r_folien
-            vorlage = profil.aktuell()["einstellungen"]["ausgabe"]["vorlage"]
-            vorlage = vorlage if vorlage in r_folien.vorlagen() else ""
-            muster = VORLAGEN / "Jahresgespraech_Muster.pptx"
-            plan = r_folien._plan(*daten["excel"], "", "")
-            if plan["art"] == "jg" and not muster.exists():
-                return {"text": "Das ist die Eingabe-Excel fürs **Jahresgespräch**. Dafür brauche ich einmal eure Muster-Präsentation: "
-                                "Klick auf «Folien ansehen», dort kannst du sie hinterlegen.", "praesentation": plan}
-            pptx, folien, hinweise, art = assistent.praesentation(
-                *daten["excel"], (VORLAGEN / vorlage).read_bytes() if vorlage and plan["art"] != "jg" else None,
-                muster.read_bytes() if muster.exists() else None, profil.stil())
-            text = (f"Fertig: **{folien} Folien** ({'Jahresgespräch im Firmen-Design' if art == 'Jahresgespräch' else 'Diagramme und Tabellen aus deiner Excel'}"
-                    f"{'' if art == 'Jahresgespräch' else ', Vorlage ' + Path(vorlage).stem if vorlage else ', in deinen Farben'}). Mit «Folien ansehen» kannst du sie noch ändern.")
-            if hinweise:
-                text += "\n\nHinweise:\n" + "\n".join(f"- {h}" for h in hinweise[:4])
-            name = Path(daten["excel"][0]).stem + ".pptx"
-            import folien_bild
-            pdf, _ = folien_bild.pdf(pptx, titel=Path(name).stem, autor=profil.name())
-            return {"text": text, "download": {"token": download_merken(pptx, name, PPTX), "name": name}, "praesentation": {**plan, "vorlage": vorlage},
-                    "weitere": [{"token": download_merken(pdf, Path(name).stem + ".pdf", "application/pdf"), "name": Path(name).stem + ".pdf"}]}
-        if werkzeug == "preisliste":
-            return r_werkzeuge.liste_zusammenfassen(r_werkzeuge.liste_ablegen(*daten["pdf"]))
-        if werkzeug == "vergleich":
-            excel, k, erg = assistent.vergleichen(*daten["alt"], *daten["neu"], mit_ergebnis=True)
-            text = (f"Fertig: **{k.get('gefunden', 0)}** Artikel verglichen – **{k.get('erhoehungen', 0)}** teurer, "
-                    f"**{k.get('senkungen', 0)}** günstiger, **{k.get('neu', 0)}** neu, "
-                    f"**{k.get('weggefallen', 0)}** weggefallen.")
-            import berichte
-            pdf = berichte.vergleich(erg, daten["alt"][0], daten["neu"][0], stil=profil.stil())["pdf"]
-            return {"text": text, "download": {"token": download_merken(excel, "Preisvergleich.xlsx", XLSX), "name": "Preisvergleich.xlsx"},
-                    "weitere": [{"token": download_merken(pdf, "Preisvergleich.pdf", "application/pdf"), "name": "Preisvergleich.pdf"}]}
-        return _artikel_im_gespraech(r_werkzeuge, *daten["pdf"])
-    except Exception as f:  # noqa: BLE001 – im Gespräch verständlich melden
-        return {"text": f"Das hat nicht geklappt: {getattr(f, 'detail', None) or f}"}
-
-
-# -----------------------------------------------------------------------------
-#  Chat (schwebendes Fenster und Fragen, die kein Werkzeug sind)
-# -----------------------------------------------------------------------------
-CHAT = {"letzte": None}
-
-
 class OutlookAnbieter:
     """Mail-Quelle für den Chat: Outlook, gewählte Postfächer, 2 Minuten zwischengespeichert."""
     _speicher = {}
@@ -678,61 +602,3 @@ class OutlookAnbieter:
         mails = mail_quelle.outlook().mails_ueberall(tage, self.postfaecher, stichwort)
         self._speicher[schluessel] = (time.time(), mails)
         return mails
-
-
-def chat_antwort(frage, zustand):
-    def lauf():
-        anbieter = OutlookAnbieter(json.loads(lernen.wert("chat_postfaecher") or "[]")) \
-            if mail_quelle.outlook_vorhanden() else None
-        return chat.beantworten(frage, anbieter, zustand.get("letzte"))
-    try:
-        antwort = im_outlook_thread(lauf)      # der Chat liest Mails aus Outlook
-    except Exception as f:  # noqa: BLE001
-        return {"text": f"Das konnte ich gerade nicht beantworten ({f})."}
-    if antwort.get("treffer"):
-        zustand["letzte"] = antwort["treffer"]
-    erg = {"text": antwort.get("text") or "Dazu habe ich nichts gefunden.", "info": ki_info_text(antwort.get("ki"))}
-    if antwort.get("entwurf"):
-        mail, text = antwort["entwurf"]
-        erg["entwurf"] = {"mail_id": mail.id, "store_id": getattr(mail, "store_id", ""), "quelle": mail.quelle,
-                          "text": text}
-    return erg
-
-
-@router.post("/chat")
-def chat_frage(d: dict = Body(...)):
-    frage = (d.get("frage") or "").strip()
-    if not frage:
-        fehler("Bitte eine Frage eingeben.")
-    return chat_antwort(frage, CHAT)
-
-
-@router.post("/chat/leeren")
-def chat_leeren():
-    CHAT["letzte"] = None
-    return {"ok": True}
-
-
-@router.post("/chat/entwurf")
-def chat_entwurf(d: dict = Body(...)):
-    try:
-        outlook("entwurf_anlegen", d["mail_id"], d["text"], d.get("store_id") or "")
-    except Exception as f:  # noqa: BLE001
-        fehler(f"Entwurf konnte nicht gespeichert werden: {f}")
-    return {"ok": True}
-
-
-@router.get("/chat/postfaecher")
-def chat_postfaecher():
-    gewaehlt = json.loads(lernen.wert("chat_postfaecher") or "[]")
-    try:
-        alle = [p["name"] for p in outlook("postfach_info")] if mail_quelle.outlook_vorhanden() else []
-    except Exception:  # noqa: BLE001
-        alle = []
-    return {"alle": alle, "gewaehlt": gewaehlt}
-
-
-@router.post("/chat/postfaecher")
-def chat_postfaecher_setzen(liste: list = Body(...)):
-    lernen.wert_setzen("chat_postfaecher", json.dumps(liste, ensure_ascii=False))
-    return {"ok": True}

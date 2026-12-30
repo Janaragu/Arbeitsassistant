@@ -29,9 +29,10 @@ from starlette.middleware.gzip import GZipMiddleware  # noqa: E402
 
 import faul  # noqa: E402
 import hintergrund  # noqa: E402
+import ki  # noqa: E402
 import profil  # noqa: E402
 import trends  # noqa: E402
-from web import r_folien, r_mail, r_mpt, r_navision, r_pdf, r_profil, r_start, r_tabelle, r_trends, r_werkzeuge, r_wissen  # noqa: E402
+from web import r_chat, r_folien, r_mail, r_mpt, r_navision, r_pdf, r_profil, r_start, r_tabelle, r_trends, r_werkzeuge, r_wissen  # noqa: E402
 
 DIST = Path(__file__).resolve().parent / "dist"
 mimetypes.add_type("text/javascript", ".js")                    # auf manchen Windows-Laptops falsch eingetragen
@@ -62,15 +63,46 @@ def _schriften():
     schrift.verzeichnis()
 
 
+def _dokumente():
+    """Dokumente, die noch mit dem alten Leser eingelesen sind (Tabellen gingen verloren), in Ruhe neu einlesen."""
+    import wissen
+    if wissen.veraltet():
+        r_wissen.einlesen_starten()
+
+
+def _fenster_zu():
+    """Windows: Wer das schwarze Fenster schliesst, beendet das Tool ohne Vorwarnung. Dann bleiben noch wenige Sekunden, um den Speicher der KI freizugeben."""
+    global _BEIM_SCHLIESSEN
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+        def handler(ereignis):
+            if ereignis in (2, 5, 6):                # Fenster zu, Abmelden, Herunterfahren
+                ki.beenden()
+            return 0                                 # danach wie gewohnt weiter
+        if ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, 1):
+            _BEIM_SCHLIESSEN = handler               # merken, sonst räumt Python ihn weg
+    except Exception:  # noqa: BLE001 – nur eine Hilfe, das Tool läuft auch ohne
+        pass
+
+
+_BEIM_SCHLIESSEN = None
+
+
 @asynccontextmanager
 async def lebenszyklus(app):
     _browser_oeffnen()
-    faul.vorwaermen(["numpy", "pandas", "pdfplumber", "pypdfium2", "pptx", "reportlab.pdfgen.canvas", "folien", "dokument", "jahresgespraech_generator"], [_schriften])
+    _fenster_zu()
+    faul.vorwaermen(["numpy", "pandas", "pdfplumber", "pypdfium2", "pptx", "reportlab.pdfgen.canvas", "folien", "dokument", "jahresgespraech_generator"], [_schriften, _dokumente])
     if hintergrund.einstellungen()["an"]:        # Mails automatisch prüfen, falls eingeschaltet
         hintergrund.starten()
     if trends.einstellungen()["an"]:             # Trend-Radar täglich aktualisieren, falls eingeschaltet
         trends.dienst_starten()
     yield
+    ki.beenden()                                 # Arbeitsspeicher freigeben
 
 
 class ProfilMitgeben:
@@ -104,7 +136,7 @@ class Dauerhaft(StaticFiles):
 app = FastAPI(title="Arbeits-Assistent", docs_url=None, redoc_url=None, lifespan=lebenszyklus)
 app.add_middleware(ProfilMitgeben)
 app.add_middleware(GZipMiddleware, minimum_size=1500, compresslevel=5)
-for r in (r_start.router, r_mail.router, r_werkzeuge.router, r_folien.router, r_pdf.router, r_profil.router, r_navision.router, r_wissen.router, r_trends.router, r_mpt.router, r_tabelle.router):
+for r in (r_start.router, r_chat.router, r_mail.router, r_werkzeuge.router, r_folien.router, r_pdf.router, r_profil.router, r_navision.router, r_wissen.router, r_trends.router, r_mpt.router, r_tabelle.router):
     app.include_router(r)
 
 

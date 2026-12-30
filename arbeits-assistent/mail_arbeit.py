@@ -5,12 +5,16 @@ Die Mails werden sofort mit Regeln angezeigt; dieser Auftrag ordnet danach Mail 
 und legt das Ergebnis in `ergebnisse` ab. Die Seite holt die Ergebnisse bei jeder Aktualisierung ab.
 
 Wichtig: Der Hintergrund-Thread spricht NIE mit Outlook (COM-Objekte gehören zum Thread der Seite).
-Mailtext und Zusammenhang werden deshalb vorher auf der Seite gelesen und hier nur übergeben.
+Mailtext und Zusammenhang werden deshalb vorher auf der Seite gelesen und hier nur übergeben. Sind Anhänge dabei, wartet er kurz,
+bis mail_anhaenge.py sie gelesen hat: Mit «Preisliste, 24 Artikel» ordnet die KI besser ein.
 """
 
 import threading
 import time
 
+import anhang
+import ki
+import mail_anhaenge
 import mail_logik
 import pendenzen
 
@@ -36,13 +40,18 @@ class KiAuftrag:
         return self
 
     def _lauf(self):
+        with ki.im_hintergrund():                               # Fragen von dir gehen vor
+            self._alle()
+
+    def _alle(self):
         try:
             for mail, kontext in self.auftraege:
                 if self.abbrechen:
                     break
                 self.aktuell = mail.betreff or "(ohne Betreff)"
                 start = time.time()
-                e = mail_logik.einordnen(mail, kontext)
+                anhaenge = anhang.fuer_ki(mail_anhaenge.warten(mail.id, 20))
+                e = mail_logik.einordnen(mail, kontext + ("\n\n" + anhaenge if anhaenge else ""))
                 pendenzen.mail_speichern(mail, e["kategorie"], e["prio"], e["aufgaben"], e.get("wer"), e.get("stichworte"))
                 e["aufgaben"] = pendenzen.aufgaben_der_mail(mail.id)
                 e["sekunden"] = round(time.time() - start, 1)

@@ -4,6 +4,7 @@ hinzufügen, einlesen (im Hintergrund), Ordner wählen, entfernen.
 """
 
 import os
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, UploadFile
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Body, File, UploadFile
 import ki
 import lernen
 import wissen
-from web.gemeinsam import fehler, sauber
+from web.gemeinsam import auftrag_starten, fehler, sauber
 
 router = APIRouter(prefix="/api/wissen")
 W = {"auftrag": None}
@@ -53,7 +54,27 @@ def zustand():
                    "suche": "Wort + Sinn" if mit_bedeutung and zahlen["mit_vektor"] else "Wortsuche",
                    "ordner": ordner, "eigener_ordner": lernen.wert("wissen_ordner"),
                    "standard_ordner": str(wissen.STANDARD_ORDNER), "endungen": sorted(wissen.ENDUNGEN),
-                   "dokumente": wissen.dokumente(), "auftrag": _auftrag_json()})
+                   "dokumente": wissen.dokumente(), "beispiele": wissen.beispiele(), "auftrag": _auftrag_json()})
+
+
+def antwort_json(frage, erg):
+    """Antwort aus wissen.antworten für die Oberfläche (Seite «Dokumente fragen» und Chat)."""
+    quellen_ids = [q.get("id") for q in erg["quellen"]]
+    antwort = erg["antwort"] if len(erg["quellen"]) > 1 else re.sub(r"\s*\[\d{1,2}\]", "", erg["antwort"])          # nur eine Quelle: Die Nummer sagt nichts
+    return {"frage": frage, "nur_suchen": False, "art": erg["art"], "antwort": antwort, "gefunden": erg["gefunden"], "ki": erg["ki"], "hinweis": erg["hinweis"],
+            "zweifel": erg["zweifel"], "tabelle": erg["tabelle"], "quellen": [_treffer_json(t, frage) for t in erg["quellen"]],
+            "weitere": [_treffer_json(t, frage, 300) for t in erg["treffer"] if t.get("id") not in quellen_ids]}
+
+
+def mitlesen(auftrag, frage):
+    """beim_text für wissen.antworten: Stellen und Text bisher in den Auftrag legen."""
+    stand = {}
+
+    def f(text, treffer):
+        if "stellen" not in stand:
+            stand["stellen"] = [_treffer_json(t, frage) for t in treffer[:3]]
+        auftrag.zwischen = {"text": text.replace("ß", "ss"), "stellen": stand["stellen"]}
+    return f
 
 
 @router.post("/fragen")
@@ -62,14 +83,8 @@ def fragen(d: dict = Body(...)):
     if not frage:
         fehler("Bitte eine Frage eingeben.")
     if d.get("nur_suchen"):
-        return sauber({"frage": frage, "nur_suchen": True,
-                       "treffer": [_treffer_json(t, frage) for t in wissen.suchen(frage, 8)]})
-    erg = wissen.antworten(frage)
-    quellen_ids = [q.get("id") for q in erg["quellen"]]
-    return sauber({"frage": frage, "nur_suchen": False, "antwort": erg["antwort"], "gefunden": erg.get("gefunden"),
-                   "ki": erg.get("ki"), "hinweis": erg.get("hinweis"),
-                   "quellen": [_treffer_json(t, frage) for t in erg["quellen"]],
-                   "weitere": [_treffer_json(t, frage, 300) for t in erg["treffer"] if t.get("id") not in quellen_ids]})
+        return sauber({"laeuft": False, "ergebnis": {"frage": frage, "nur_suchen": True, "treffer": [_treffer_json(t, frage) for t in wissen.suchen(frage, 8)]}})
+    return auftrag_starten(lambda auftrag: antwort_json(frage, wissen.antworten(frage, beim_text=mitlesen(auftrag, frage), griff=auftrag))).json()
 
 
 @router.post("/hochladen")

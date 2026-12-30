@@ -18,17 +18,16 @@ import datetime as dt
 import subprocess
 import sys
 import threading
-from collections import OrderedDict
 
+import ki
 import lernen
+import mail_anhaenge
 
 STANDARD = {"an": False, "minuten": 180, "von": 7, "bis": 17, "meldungen": True, "anhaenge": True}
 MAX_MAILS = 40                 # pro Durchgang höchstens so viele neue Mails
-MAX_CACHE = 60                 # Anhang-Auswertungen im Speicher (älteste fliegen raus)
 
 _lock = threading.Lock()
 _dienst = None
-_anhaenge = OrderedDict()      # mail_id -> [Auswertung] (mit "inhalt" für Excel/Wissen)
 
 
 # -----------------------------------------------------------------------------
@@ -55,34 +54,17 @@ def einstellungen_setzen(**neu):
 
 
 # -----------------------------------------------------------------------------
-#  Anhang-Auswertungen für die Mail-Seite
+#  Anhänge (Ablage: mail_anhaenge.py)
 # -----------------------------------------------------------------------------
 def anhaenge(mail_id):
-    """Im Hintergrund ausgewertete Anhänge dieser Mail, oder None (noch nicht gelesen)."""
-    with _lock:
-        return _anhaenge.get(mail_id)
-
-
-def _anhaenge_merken(mail_id, liste):
-    with _lock:
-        _anhaenge[mail_id] = liste
-        _anhaenge.move_to_end(mail_id)
-        while len(_anhaenge) > MAX_CACHE:
-            _anhaenge.popitem(last=False)
+    """Schon ausgewertete Anhänge dieser Mail oder None."""
+    return mail_anhaenge.da(mail_id)
 
 
 def anhaenge_auswerten(quelle, mail, betreff=None):
-    """Anhänge einer Mail aus Outlook lesen und auswerten. Gibt die Liste zurück (leer = keine Anhänge)."""
-    import anhang
-    erg = []
-    for name, inhalt in quelle.anhaenge(mail.id, getattr(mail, "store_id", ""), mail.betreff, mail.datum):
-        if inhalt is None:
-            erg.append({"name": name, "fehler": "Zu gross – bitte direkt in Outlook öffnen."})
-            continue
-        a = anhang.analysieren(name, inhalt, betreff=betreff or mail.betreff)
-        a["inhalt"] = inhalt
-        erg.append(a)
-    _anhaenge_merken(mail.id, erg)
+    """Anhänge einer Mail aus Outlook lesen, erkennen und wenn möglich zusammenfassen."""
+    erg = mail_anhaenge.lesen(mail, lambda m: quelle.anhaenge(m.id, getattr(m, "store_id", ""), m.betreff, m.datum))
+    mail_anhaenge.zusammenfassen(mail)
     return erg
 
 
@@ -204,7 +186,11 @@ class Dienst:
             self._jetzt.wait(max(30, min(warten, 900)))       # spätestens alle 15 Min. Einstellungen neu lesen
 
     def durchgang(self, e=None):
-        """Ein Durchgang: neue Mails holen, Anhänge auswerten, einordnen, melden."""
+        """Ein Durchgang: neue Mails holen, Anhänge auswerten, einordnen, melden. Fragen von dir gehen vor."""
+        with ki.im_hintergrund():
+            self._durchgang(e)
+
+    def _durchgang(self, e):
         import mail_logik
         import mail_quelle
         import pendenzen
@@ -224,7 +210,7 @@ class Dienst:
                     break
                 self.aktuell = f"Lese «{m.betreff or '(ohne Betreff)'}»"
                 analysen = []
-                if e.get("anhaenge", True):
+                if e.get("anhaenge", True) and getattr(m, "hat_anhang", None) is not False:
                     try:
                         analysen = anhaenge_auswerten(q, m)
                     except Exception:  # noqa: BLE001 – Mail trotzdem einordnen
@@ -244,6 +230,8 @@ class Dienst:
                     einordnung = e_regeln
                 pendenzen.mail_speichern(m, einordnung["kategorie"], einordnung["prio"], einordnung["aufgaben"],
                                          einordnung.get("wer"), einordnung.get("stichworte"))
+                if analysen:
+                    pendenzen.anhaenge_merken(m.id, mail_anhaenge.kurz(analysen))
                 eintrag = {"zeit": dt.datetime.now(), "id": m.id, "betreff": m.betreff, "absender": m.absender,
                            "kategorie": einordnung["kategorie"], "prio": einordnung["prio"],
                            "anhaenge": [a["name"] for a in analysen if not a.get("fehler")]}

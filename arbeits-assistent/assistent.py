@@ -33,7 +33,7 @@ WERKZEUGE = {
     "kalender": {"name": "Kalender", "seite": None,
                  "muster": r"kalender|\btermine?\b|\bmeetings?\b|\bsitzung|\bbesprechung|\bagenda\b"},
     "aufgabe_neu": {"name": "Neue Aufgabe", "seite": "seiten/aufgaben.py",
-                    "muster": r"^(erinnere mich|neue aufgabe|aufgabe:|notier|merk dir)"},
+                    "muster": r"^(bitte\s+)?(erinnere? mich|neue aufgabe|aufgabe:|notier|merk dir)"},
 }
 # Reihenfolge wichtig: «Preislisten vergleichen» vor «Preisliste», «Artikel aus Datenblatt» vor allem anderen
 REIHENFOLGE = ("aufgabe_neu", "kalender", "vergleich", "praesentation", "artikel", "preisliste", "trends", "aufgaben")
@@ -151,7 +151,7 @@ def aufgaben_antwort(frage, offen, pms):
 
 def aufgabe_text(text):
     """«Erinnere mich: Muster an Meier senden» -> «Muster an Meier senden»."""
-    return re.sub(r"^(erinnere mich( daran)?|neue aufgabe|aufgabe|notier(e)?( dir)?|merk dir)\s*[:,-]?\s*", "",
+    return re.sub(r"^(bitte\s+)?(erinnere? mich( daran)?|neue aufgabe|aufgabe|notier(e)?( dir| mir)?|merk dir)\s*[:,-]?\s*", "",
                   text.strip(), flags=re.IGNORECASE).strip() or text.strip()
 
 
@@ -204,10 +204,10 @@ def praesentation(excel_name, excel_inhalt, vorlage_inhalt=None, muster_jahresge
 #  3. Preisliste, Vergleich, Artikel (nutzen die bestehenden Werkzeuge)
 # -----------------------------------------------------------------------------
 
-def preisliste_lesen(name, inhalt):
+def preisliste_lesen(name, inhalt, fortschritt=None):
     """PDF/Excel -> (artikel, ausgelassen, roh, waehrung). Nur Regeln (schnell); die Seite kann mehr."""
     import kern
-    roh, info = kern.datei_lesen(name, inhalt)
+    roh, info = kern.datei_lesen(name, inhalt, fortschritt)
     if roh.empty:
         raise ValueError("In der Datei wurde keine Tabelle erkannt. Öffne sie auf der Seite «Preisliste "
                          "umwandeln» – dort kann die KI den Text lesen.")

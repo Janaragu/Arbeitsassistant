@@ -546,6 +546,18 @@ def aufbereiten(roh, heute=None):
     return zeilen
 
 
+def ist_mpt(text):
+    """Kommt der kopierte Text aus dem MPT? Entscheidend sind Status und Fälligkeit, die es in anderen Tabellen zusammen kaum gibt."""
+    roh, kopf = _zeilen_aus_text(text)
+    if not roh:
+        return False
+    if kopf:
+        passt = [z for z in roh if z.get("status") and (z.get("budget") or z.get("start") or z.get("gefaess"))]
+    else:
+        passt = [z for z in roh if re.fullmatch(r"frei|gebucht|reserviert|(in )?produktion|abgeschlossen", _norm(z.get("status")))]
+    return len(passt) >= max(1, len(roh) / 2)
+
+
 def lesen(bilder=(), text=""):
     """Screenshots (Bytes) und/oder kopierten Text lesen -> {"zeilen", "kopf", "motor", "hinweise"}."""
     hinweise, motor, roh, kopf = [], None, [], False

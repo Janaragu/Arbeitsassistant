@@ -4,7 +4,7 @@ Erstellt aus einer ausgefüllten Jahresgespräch-Eingabevorlage (Excel)
 eine fertige PowerPoint-Präsentation auf Basis der Muster-Präsentation.
 
 Aufruf:
-    python jahresgespraech_generator.py Steffen_Jahresgespraech_2025.xlsx
+    python jahresgespraech_generator.py Lumina_Jahresgespraech_2026.xlsx
     python jahresgespraech_generator.py <Ordner>          (alle Excel im Ordner)
     python jahresgespraech_generator.py datei.xlsx --muster pfad/zur/Muster.pptx
     python jahresgespraech_generator.py datei.xlsx --ohne-bilder
@@ -77,14 +77,14 @@ def vz(x):
 
 
 def pct(x):
-    """0.0866 -> +8.7%, 0.1037 -> +10%"""
+    """0.0456 -> +4.6%, 0.1234 -> +12%"""
     p = abs(x * 100)
     s = f"{round(p):d}" if p >= 9.95 else f"{p:.1f}"
     return f"{vz(x)}{s}%"
 
 
 def delta_kompakt(akt, vj):
-    """«+73’252 CHF | +8.7%»"""
+    """«+12’300 CHF | +4.6%»"""
     t = f"{vz(akt - vj)}{tsd(akt - vj)} CHF"
     if vj:
         t += f" | {pct(akt / vj - 1)}"
@@ -92,7 +92,7 @@ def delta_kompakt(akt, vj):
 
 
 def delta_klammer(akt, vj):
-    """«+138’719 CHF (+8.3%)»"""
+    """«+12’300 CHF (+4.6%)»"""
     t = f"{vz(akt - vj)}{tsd(akt - vj)} CHF"
     if vj:
         t += f" ({pct(akt / vj - 1)})"
@@ -114,7 +114,7 @@ def kurz(x):
 
 
 def prozent(v):
-    """0.0225 -> 2.25%"""
+    """0.0175 -> 1.75%"""
     if not ist_zahl(v):
         return text(v)
     d = float(v)

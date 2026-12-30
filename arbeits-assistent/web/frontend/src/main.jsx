@@ -3,13 +3,16 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import '@fontsource-variable/manrope'
 import './styles.css'
-import { aussehenAnwenden, profilLaden } from './profil'
+import './geruest.css'
+import './stile.css'
+import { aussehenAnwenden, profilJetzt, profilLaden } from './profil'
+import { stilLaden } from './stile'
 import { glanzStarten } from './fluss'
 import Layout from './Layout'
 import Absturz from './Absturz'
 import { Laedt, MeldungAnbieter } from './ui'
 import { ALLE_SEITEN, fertig, holen } from './menue'
-import Start from './seiten/Start'
+import Chat from './seiten/Chat'
 
 aussehenAnwenden()                                    // aus der Kopie im Browser, noch vor dem ersten Zeichnen
 profilLaden().catch(() => {})                         // und dann vom Server
@@ -28,14 +31,14 @@ window.addEventListener('load', () => setTimeout(() => {
   inRuhe(naechste)
 }, 900))
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+const zeichnen = () => ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <Absturz>
       <MeldungAnbieter>
         <BrowserRouter future={{ v7_startTransition: false, v7_relativeSplatPath: true }}>
           <Routes>
             <Route element={<Layout />}>
-              <Route path="/" element={<Start />} />
+              <Route path="/" element={<Chat />} />
               {seiten.map((s) => <Route key={s.pfad} path={s.pfad} element={<Seite key={s.pfad} {...s} />} />)}
               <Route path="/gelerntes" element={<Navigate to="/einstellungen?bereich=gelerntes" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -46,3 +49,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     </Absturz>
   </React.StrictMode>,
 )
+stilLaden(profilJetzt().einstellungen.aussehen.stil).then(zeichnen)          // das Design dieser Person, damit nichts aufblitzt

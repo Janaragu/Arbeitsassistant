@@ -461,14 +461,10 @@ def mail_karte(m, e, auftrag, offen=False):
                                                   placeholder="z.B. Welche Preise haben sich geändert? Bis wann gilt das Angebot?")
                             if frage and st.button("Fragen", icon=":material/auto_awesome:", key=f"anh_q_{k}_{i}"):
                                 with st.spinner("Die KI liest den Anhang …"):
-                                    try:
-                                        antwort, _ = ki.json_anfrage(
-                                            "wissen_antwort", wissen.SYSTEM,
-                                            f"Auszüge:\n\n[1] Quelle: {a['name']}\n{a['text'][:5000]}\n\nFrage: {frage}",
-                                            wissen.SCHEMA_ANTWORT)
-                                        a.setdefault("antworten", []).append((frage, antwort.get("antwort", "")))
-                                    except ki.KiNichtVerfuegbar as f:
-                                        st.error(f"Die KI ist gerade nicht verfügbar: {f}", icon=":material/error:")
+                                    antwort = wissen.antworten(frage, unterlage=wissen.Unterlage(a["name"], a["inhalt"]))
+                                    a.setdefault("antworten", []).append((frage, antwort["antwort"]))
+                                    if antwort["hinweis"]:
+                                        st.warning(antwort["hinweis"], icon=":material/cloud_off:")
                             for fr, an_ in a.get("antworten", [])[-3:]:
                                 st.markdown(f"**{fr}**  \n{an_}")
 

@@ -46,7 +46,7 @@ export function PdfFenster({ r, zu }) {
   return (
     <Fenster titel={r.name} icon={FileText} breit zu={zu} unter={n(r.seiten, 'Seite', 'Seiten')}
       fuss={<><span className="links"><Geprueft zahlen={r.pruefung?.zellen} falsch={r.pruefung?.fehlen?.length} was="Angaben" text="nachgeprüft" /></span><Knopf onClick={zu}>Schliessen</Knopf>
-        <Knopf art="haupt" icon={Download} laeuft={laeuft} data-fokus onClick={async () => { if (await los(() => pdfLaden(r.token, r.name), 'PDF gespeichert – im Ordner «Downloads»')) zu() }}>PDF herunterladen</Knopf></>}>
+        <Knopf art="haupt" icon={Download} laeuft={laeuft} data-fokus onClick={async () => { if (await los(() => pdfLaden(r.token, r.name), 'PDF gespeichert, im Ordner «Downloads»')) zu() }}>PDF herunterladen</Knopf></>}>
       <div className="stapel">
         {(r.hinweise || []).map((h) => <Hinweis key={h} art="info">{h}</Hinweis>)}
         <PdfSeiten token={r.token} seiten={r.seiten} masse={r.masse} />
@@ -56,15 +56,21 @@ export function PdfFenster({ r, zu }) {
 }
 
 // holen(): legt das PDF auf dem Server ab und liefert { token, name, seiten, … }. Je nach Profil gleich speichern oder zuerst zeigen.
-export function PdfKnopf({ holen, children = 'Als PDF', ...rest }) {
+// const [zeigen, fenster, laeuft] = usePdf()
+export function usePdf() {
   const [laeuft, los] = useAktion()
   const [r, setR] = useState(null)
   const melden = useMeldung()
-  const klick = async () => {
+  const zeigen = async (holen) => {
     const x = await los(holen)
     if (!x) return
     if (!profilJetzt().einstellungen.ausgabe.sofort) { setR(x); return }
-    if (await los(() => pdfLaden(x.token, x.name))) melden('PDF gespeichert – im Ordner «Downloads»', 'ok', { text: 'Ansehen', icon: null, los: () => setR(x) })
+    if (await los(() => pdfLaden(x.token, x.name))) melden('PDF gespeichert, im Ordner «Downloads»', 'ok', { text: 'Ansehen', icon: null, los: () => setR(x) })
   }
-  return <><Knopf icon={FileText} laeuft={laeuft} onClick={klick} {...rest}>{children}</Knopf>{r && <PdfFenster r={r} zu={() => setR(null)} />}</>
+  return [zeigen, r && <PdfFenster r={r} zu={() => setR(null)} />, laeuft]
+}
+
+export function PdfKnopf({ holen, children = 'Als PDF', ...rest }) {
+  const [zeigen, fenster, laeuft] = usePdf()
+  return <><Knopf icon={FileText} laeuft={laeuft} onClick={() => zeigen(holen)} {...rest}>{children}</Knopf>{fenster}</>
 }
