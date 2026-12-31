@@ -36,6 +36,32 @@ FASSEN = (r"fass\w*\b.{0,60}\bzusammen|zusammenfass\w*|worum geht|überblick|was
 NICHTS_SAGEND = r"^\W*(hier|da|das|bitte|danke|ok|okay|schau( mal)?|mach( mal| etwas)?( draus| daraus| damit)?|und jetzt|so|bearbeite( das)?|verarbeite( das)?)?\W*$"
 
 
+# Sätze, die nur mit dem Schritt davor einen Sinn haben
+NOCHMAL = (r"^\W*(ok\w*|gut|und|nein|bitte|also|danke|hm+|jetzt|dann)?\W*(kannst du |könntest du |du sollst |du musst )?(das |es |die |bitte )*((mach|machs|versuch|probier|versuche|probiere|lies|erstell|erstelle)\w*\s+)?"
+           r"(das |es |die |mir |bitte |alles |jetzt |doch |ganze )*(noch\s?(ein)?mal\w*|nochmals|erneut|von vorne|neu)(\s+(machen|versuchen|probieren|lesen|erstellen|bitte|jetzt|von vorne|neu))*\W*$")
+UNZUFRIEDEN = (r"\b(stimmt|passt|geht|klappt|funktioniert)\w*\b.{0,20}\b(nicht|nid|kein\w*)\b|\b(falsch|schlecht|unbrauchbar|durcheinander|chaos|fehlerhaft)\w*\b|\bnicht (richtig|gut|korrekt|brauchbar|schön|das|so)\b|"
+               r"^\W*(nein|ne|nö)\b.{0,40}$|\bverstehst (du )?(mich |es |das )?nicht|\bso nicht\b")
+ALLES_EINE = r"\b(nur|bloss|einzige\w*|gemeinsam\w*|zusammen\w*|gleiche\w*|selbe\w*)\b.{0,30}\b(excel\w*|tabelle\w*|blatt|liste|datei)|\b(in|auf)\s+(1|ein|eine|einem|einer)\s+(einzige\w*\s+)?(blatt|tabelle|liste)\b|zusammen(füg|führ|setz|häng)\w*|\balles in (ein|1)"
+ZAHLWORT = {"zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9, "zehn": 10}
+_BEILAEUFIG = set("""jetzt so nun hier sollte sollten müsste müssten dürfte könnte wäre ist sind war es das die der den dem diese dieser dieses diesen besser gut ok okay schön schöner deutlicher schärfer grösser grösserer klarer
+sein gehen klappen funktionieren geht klappt funktioniert mal nochmal nochmals noch einmal neu neue neuen neuer versuch versuche probier probiere mit und auch bitte danke ja ich habe hab hast du sie ihn mir dir dich mich gemacht
+gemeint meine meinte wollte will möchte mach machen mache tu tun einfach nur schau schauen schaue an ab doch halt eben denn dann also aber wieder weiter weitere rest restlichen fehlt fehlte noch teil teile hoffentlich vielleicht
+bild bilder bildern screenshot screenshots foto fotos datei dateien von zu als wie vorhin vorher davor gerade letzte letzten letztes gleiche gleichen gleiches selbe selben was los nein nicht kein keine hm hmm ah aha richtig wirklich
+kannst könntest verstehst verstehen kontext alles alle beide beiden ein eine einen auf aus in im bin für""".split())
+
+
+def beilaeufig(text):
+    """Der Satz nennt keinen Inhalt («jetzt sollte es besser sein»): Er bezieht sich auf das, was gerade gemacht wurde, und ist keine Frage an die Dokumente."""
+    worte = re.findall(r"[\wäöüß]+", (text or "").lower())
+    return 0 < len(worte) <= 14 and all(w in _BEILAEUFIG or w in ZAHLWORT or w.isdigit() for w in worte)
+
+
+def anzahl_bilder(text):
+    """«aus den 3 Bildern», «die zwei Screenshots» -> 3, 2 (sonst None)."""
+    m = re.search(r"\b(\d{1,2}|" + "|".join(ZAHLWORT) + r")\s+(\w+\s+)?(bild\w*|screenshot\w*|foto\w*|datei\w*|ausschnitt\w*)", (text or "").lower())
+    return (int(m.group(1)) if m.group(1).isdigit() else ZAHLWORT[m.group(1)]) or None if m else None
+
+
 def _arten(dateien):
     return [d["art"] for d in dateien]
 

@@ -58,7 +58,7 @@ def _gespraech(gid):
             return GESPRAECHE.get(gid)
         except HTTPException:
             pass
-    g = {"id": uuid.uuid4().hex[:12], "dateien": [], "offen": None, "mails": [], "letztes": None, "verlauf": [], "text": None, "frisch": bool(gid)}
+    g = {"id": uuid.uuid4().hex[:12], "dateien": [], "offen": None, "mails": [], "letztes": None, "verlauf": [], "text": None, "schub": [], "zuletzt": None, "frage": "", "frisch": bool(gid)}
     GESPRAECHE.neu(g, g["id"])
     return g
 
@@ -101,6 +101,12 @@ def _und(teile):
 # -----------------------------------------------------------------------------
 #  Dateien
 # -----------------------------------------------------------------------------
+def _lesbarer_name(name, i=0):
+    """Windows nennt eingefügte Screenshots «{EAF80A10-…}.png»: daraus wird «Screenshot.png»."""
+    m = re.fullmatch(r"\{?[0-9A-Fa-f]{8}(-?[0-9A-Fa-f]{4}){3}-?[0-9A-Fa-f]{12}\}?(\.\w{3,4})", name)
+    return f"Screenshot{f' {i + 1}' if i else ''}{m.group(2).lower()}" if m else name
+
+
 def _aufnehmen(g, name, inhalt, fortschritt=None, analyse=None, herkunft=None):
     """Datei ins Gespräch legen und erkennen. Dieselbe Datei nochmals: die schon gelesene nehmen."""
     md5 = hashlib.md5(inhalt).hexdigest()
@@ -178,7 +184,7 @@ def _endung(d):
 @router.post("/dateien")
 async def dateien_lesen(gespraech: str = Form(""), dateien: list[UploadFile] = File(...)):
     """Hineingezogene Dateien erkennen und sagen, was damit geht."""
-    roh = [(f.filename or "datei", await f.read()) for f in dateien]
+    roh = [(_lesbarer_name(f.filename or "datei", i), await f.read()) for i, f in enumerate(dateien)]
     if sum(len(b) for _, b in roh) > MAX_HOCHLADEN:
         fehler("Das ist zusammen mehr als 200 MB. Bitte weniger Dateien auf einmal.")
     g = _gespraech(gespraech)
@@ -200,6 +206,7 @@ def senden(d: dict = Body(...)):
         fehler("Schreib etwas oder gib mir eine Datei.")
 
     def lauf(auftrag):
+        vorher, vorfrage = g["zuletzt"], g["frage"]
         try:
             n = _antwort(g, auftrag, text, d)
         except ChatFehler as f:
@@ -214,6 +221,12 @@ def senden(d: dict = Body(...)):
             n = nachricht(str(f)[:1].upper() + str(f)[1:], "Das konnte ich nicht lesen.")
         except HTTPException as f:
             n = nachricht(str(f.detail), "Das hat nicht geklappt.")
+        if g["zuletzt"] is not vorher:                                 # eine Datei verarbeitet
+            g["frage"] = ""
+        elif text and not (d.get("dateien") or d.get("aktion") or n.get("rueckfrage")) and not re.search(verstehen.NOCHMAL, text.lower()):
+            g["frage"] = text                                          # normale Frage: «nochmals» meint jetzt sie
+        else:
+            g["frage"] = vorfrage
         g["verlauf"] = (g["verlauf"] + [{"du": text or "(Datei)", "ich": re.sub(r"\s+", " ", f"{n['kopf']} {n['text']}")[:700]}])[-4:]
         return {**n, "gespraech": g["id"]}
     return {**auftrag_starten(lauf).json(), "gespraech": g["id"]}
@@ -286,6 +299,7 @@ def _antwort(g, auftrag, text, d):
     neu = _dateien(g, d.get("dateien") or []) + _verweise(g, auftrag, d.get("verweise"))
     offen = g["offen"]
     if neu:
+        g["schub"] = [x["id"] for x in neu]                            # «diese Bilder», «daraus» meinen die zuletzt gegebenen Dateien
         gut = [x for x in neu if not x.get("fehler")]
         if not gut:
             return nachricht(verstehen.satz(neu), "Das konnte ich nicht lesen.")
@@ -294,6 +308,8 @@ def _antwort(g, auftrag, text, d):
             return WERKZEUGE[offen["werkzeug"]](g, auftrag, _dateien(g, offen.get("dateien") or []) + gut, text, dict(offen.get("werte") or {}))
         g["offen"] = None
         w = verstehen.wunsch(text, gut)
+        if text and (w is None or w == "frage") and (weiter := _wie_vorhin(g, text, gut)):
+            return weiter(auftrag)
         if w is None and re.match(verstehen.NICHTS_SAGEND, text.lower()) and all(d["art"] == "Bild" and d.get("tabelle") and not d.get("mpt") for d in gut):
             w = "tabelle"                                              # Screenshot einer Tabelle: wie eine eingefügte Tabelle gleich als Excel
         if w is None and text and not re.match(verstehen.NICHTS_SAGEND, text.lower()):
@@ -308,6 +324,55 @@ def _antwort(g, auftrag, text, d):
         if (n := _offen_beantworten(g, auftrag, offen, text)) is not None:
             return n
     return _ohne_datei(g, auftrag, text)
+
+
+DATEI_WERKZEUGE = ("preisliste", "vergleich", "artikel", "praesentation", "tabelle", "pdf", "mpt", "zusammenfassen", "bildtext", "zustaendigkeit")
+
+
+def _wie_vorhin(g, text, dateien):
+    """Neue Dateien mit einem Satz wie «jetzt sollte es besser sein»: dasselbe machen wie vorhin. Rückgabe: Funktion oder None."""
+    if not (verstehen.beilaeufig(text) or re.search(verstehen.NOCHMAL, text.lower())):
+        return None
+    z = g["zuletzt"]
+    bilder = all(d["art"] == "Bild" for d in dateien)
+    if z and z["werkzeug"] in DATEI_WERKZEUGE and z["bilder"] == bilder:
+        werte = {k: v for k, v in z["werte"].items() if k in ("csv", "eine", "nummer_art")}
+        return lambda auftrag: WERKZEUGE[z["werkzeug"]](g, auftrag, dateien, z["text"], werte)
+    if bilder and all(d.get("tabelle") and not d.get("mpt") for d in dateien):
+        return lambda auftrag: WERKZEUGE["tabelle"](g, auftrag, dateien, "", {})
+    return lambda auftrag: nachricht(verstehen.satz(dateien) + " Was soll ich damit machen?", knoepfe=_wahl(g, dateien), dateien=[_kurz(x) for x in dateien])
+
+
+def _nochmals(g, auftrag, t):
+    """«mach nochmal», «das stimmt nicht», «jetzt besser?» ohne neue Datei: bezieht sich auf den letzten Schritt. None: etwas anderes ist gemeint."""
+    z, k = g["zuletzt"], t.lower()
+    nochmal, eine = re.search(verstehen.NOCHMAL, k), re.search(verstehen.ALLES_EINE, k)
+    if nochmal and g["frage"]:
+        return _ohne_datei(g, auftrag, g["frage"])
+    if nochmal and z is None:
+        return nachricht("Sag mir, was ich machen soll, oder zieh die Datei hierher.", "Was soll ich nochmals machen?", rueckfrage=True)
+    if z is None or z["werkzeug"] not in (*DATEI_WERKZEUGE, "frage"):
+        return None
+    ids = [d["id"] for d in g["dateien"]]
+    neuer = [i for i in g["schub"] if i in ids and i not in z["dateien"]]                # Dateien, die seit dem letzten Schritt dazukamen
+    dateien = [d for d in g["dateien"] if d["id"] in (neuer or z["dateien"]) and not d.get("fehler")]
+    if not dateien:
+        return None
+    if nochmal or eine and z["werkzeug"] == "tabelle":
+        if neuer and z["werkzeug"] == "frage" and all(d["art"] == "Bild" and d.get("tabelle") for d in dateien):
+            return WERKZEUGE["tabelle"](g, auftrag, dateien, t, {})
+        return WERKZEUGE[z["werkzeug"]](g, auftrag, dateien, z["text"], {**z["werte"], **({"eine": True} if eine else {})})
+    if z["werkzeug"] == "frage" and not g["frage"] and re.match(r"und\b.{2,60}$", k) and verstehen.wunsch(t, dateien) in (None, "frage") and not verstehen.beilaeufig(t):
+        return WERKZEUGE["frage"](g, auftrag, dateien, t, {})          # «und Skonto?» nach einer Frage zur Datei
+    if z["werkzeug"] == "frage" or g["frage"] or not (verstehen.beilaeufig(t) or re.search(verstehen.UNZUFRIEDEN, k) and len(k.split()) <= 12):
+        return None
+    knoepfe = [knopf("Nochmals versuchen", z["werkzeug"], dateien, haupt=True, **{**z["werte"], "text": z["text"]})]
+    if all(d["art"] == "Bild" for d in dateien):
+        if len(dateien) > 1 and not z["werte"].get("eine"):
+            knoepfe.append(knopf("Alles in eine Tabelle", "tabelle", dateien, eine=True))
+        return nachricht("Schreib mir kurz, was falsch ist, zum Beispiel «alles in eine Tabelle» oder «nochmal». Ist die Schrift im Bild klein, vergrössere vorher die Ansicht (Strg und Mausrad) und mach den Screenshot neu. Ich lese ihn dann gleich wie vorhin.",
+                         "Was soll anders sein?", rueckfrage=True, knoepfe=[*knoepfe, knopf("Nur den Text zeigen", "bildtext", dateien)])
+    return nachricht("Schreib mir kurz, was falsch ist oder was fehlt, dann mache ich es neu.", "Was soll anders sein?", rueckfrage=True, knoepfe=knoepfe)
 
 
 def _wahl(g, dateien):
@@ -377,6 +442,8 @@ def _ohne_datei(g, auftrag, text):
             return nachricht("Frag zuerst nach Mails, zum Beispiel «Suche Mails zu Lumina» oder «Welche Mails habe ich übersehen?».", "Welche Mail meinst du?")
     if ANTWORTEN.match(t):
         return _antworten(g, auftrag, t)
+    if n := _nochmals(g, auftrag, t):
+        return n
     # Weiter mit dem letzten Text: «kürzer», «per Du», «auf Französisch»
     if g["text"] and re.match(r"^(bitte\s+)?(noch\s+)?((viel |etwas |ein bisschen )?(kürzer|länger|formeller|lockerer|freundlicher|einfacher|direkter)|nochmals|anders|per (du|sie)|(das )?(auf|ins?) (deutsch|englisch|franz\w+|italien\w+)|mach (es|das|ihn) .{0,40})\W*$", t, re.I):
         return _frei(g, auftrag, [], g["text"], {"auftrag": f"Überarbeite den Text: {t}"})
@@ -422,7 +489,7 @@ def _ohne_datei(g, auftrag, text):
 
 def _werkzeug_im_text(g, t):
     """Werkzeug, das ohne neue Datei gemeint ist, oder None."""
-    letzte = [d for d in g["dateien"] if not d.get("fehler")][-4:]
+    letzte = [d for d in g["dateien"] if not d.get("fehler") and not d.get("aus_bild")][-4:]
     if assistent.erkennen(t) in ("trends", "kalender") or AUFGABEN.search(t) and not re.search(r"eröffn|vergleich|umwandel", t.lower()):
         return None
     w = verstehen.wunsch(t, letzte, frisch=False)
@@ -441,7 +508,7 @@ def _werkzeug_im_text(g, t):
 
 def _gemeinte(g, t, werkzeug=None):
     """Welche Dateien aus dem Gespräch gemeint sind: genannt, sonst die zuletzt verwendeten, die zum Werkzeug passen."""
-    da = [d for d in g["dateien"] if not d.get("fehler")]
+    da = [d for d in g["dateien"] if not d.get("fehler") and not d.get("aus_bild")]
     genannt = [d for d in da if Path(d["name"]).stem.lower() in t.lower() or any(re.search(m, t.lower()) and d["art"] == a for a, m in verstehen.ART_WORT if a not in ("Preisliste",))]
     if not genannt and re.search(r"\b(screenshot|bild|foto)\w*", t.lower()):
         genannt = [d for d in da if d["art"] == "Bild"]
@@ -452,8 +519,13 @@ def _gemeinte(g, t, werkzeug=None):
         return passt[-6:]
     if werkzeug == "pdf" and re.search(r"\balles?\b|zusammen|beide|einzig", t.lower()):
         return passt[-12:]
-    if werkzeug == "tabelle" and passt and passt[-1]["art"] == "Bild" and re.search(r"\balles?\b|zusammen|beide|screenshots|bilder", t.lower()):
-        return [d for d in passt if d["art"] == "Bild"][-12:]
+    bilder = [d for d in passt if d["art"] == "Bild"]
+    if werkzeug != "pdf" and bilder and passt[-1]["art"] == "Bild":      # die zuletzt gegebenen Bilder gehören zusammen
+        if anzahl := verstehen.anzahl_bilder(t):
+            return bilder[-anzahl:]
+        if re.search(r"\balle\w*\s+(\w+\s+)?(bilder|screenshots|fotos)", t.lower()):
+            return bilder[-12:]
+        return [d for d in bilder if d["id"] in g["schub"]] or bilder[-1:]
     return passt[-1:]
 
 
@@ -998,29 +1070,32 @@ def _tabelle_aufnehmen(g, t):
     return d
 
 
-def _bilder_als_excel(g, auftrag, dateien):
-    """Screenshots, in denen eine Tabelle steht, als Excel ins Gespräch legen: Preisliste, Vergleich, Artikel und Folien nehmen sie dann wie jede Excel."""
+def _bilder_als_excel(g, auftrag, dateien, einzeln=False):
+    """Screenshots, in denen eine Tabelle steht, als Excel: Preisliste, Artikel und Folien nehmen sie dann wie jede Excel.
+    Mehrere Ausschnitte werden zusammengesetzt; einzeln=True (Vergleich): jedes Bild ist eine eigene Liste."""
     import tabelle_einfuegen
-    erg = []
-    for d in dateien:
-        if d["art"] == "Bild" and d.get("tabelle"):
-            if d.get("excel_id") not in [x["id"] for x in g["dateien"]]:
-                auftrag.melden(0.1, "Ich lese die Tabelle im Bild")
-                tabellen, _ = _tabellen_im_bild([d])
-                x = _aufnehmen(g, f"{Path(d['name']).stem}.xlsx", tabelle_einfuegen.excel(tabellen))
-                d.update(excel_id=x["id"], unsicher=sum(len(t["gelb"]) for t in tabellen))
-            erg += _dateien(g, [d["excel_id"]])
-        else:
-            erg.append(d)
+    bilder = [d for d in dateien if d["art"] == "Bild" and d.get("tabelle")]
+    if not bilder:
+        return dateien
+    auftrag.melden(0.1, "Ich lese die Tabelle im Bild")
+    erg = [d for d in dateien if d not in bilder]
+    for gruppe in ([[d] for d in bilder] if einzeln else [bilder]):
+        tabellen, _ = _tabellen_im_bild(gruppe)
+        x = _aufnehmen(g, f"{Path(gruppe[0]['name']).stem}.xlsx", tabelle_einfuegen.excel(tabellen))
+        x["aus_bild"] = True                                           # nur Zwischenschritt: «daraus» meint weiterhin die Bilder
+        gruppe[0]["unsicher"] = sum(len(t["gelb"]) for t in tabellen)
+        for d in gruppe[1:]:
+            d["unsicher"] = 0
+        erg.append(x)
     return erg
 
 
-def _tabellen_im_bild(bilder, melden=None):
+def _tabellen_im_bild(bilder, melden=None, eine=False):
     """(Tabellen mit «gelb», Text) aus Screenshots; mehrere Ausschnitte derselben Liste werden eine Tabelle."""
     import bild_tabelle
     import mpt
     try:
-        r = bild_tabelle.lesen([d["inhalt"] for d in bilder], fortschritt=melden)
+        r = bild_tabelle.lesen([d["inhalt"] for d in bilder], fortschritt=melden, eine=eine)
     except bild_tabelle.KeinBild as f:
         raise ChatFehler(str(f)) from f
     except mpt.KeineTexterkennung as f:
@@ -1051,7 +1126,8 @@ def _tabelle(g, auftrag, dateien, text, werte):
     auftrag.zwischen = {"datei": {"name": d["name"], "art": d["art"]}}
     bilder = [x for x in dateien if x["art"] == "Bild"]
     auftrag.melden(0.3, "Ich lese die Tabelle im Bild" if bilder else "Ich suche die Tabellen")
-    im_bild, bildtext = _tabellen_im_bild(bilder, lambda i, n: auftrag.melden(0.2 + 0.6 * i / n, f"Ich lese Bild {i + 1} von {n}" if n > 1 else "Ich lese die Tabelle im Bild")) if bilder else ([], "")
+    im_bild, bildtext = _tabellen_im_bild(bilder, lambda i, n: auftrag.melden(0.2 + 0.6 * i / n, f"Ich lese Bild {i + 1} von {n}" if n > 1 else "Ich lese die Tabelle im Bild"),
+                                           bool(werte.get("eine") or re.search(verstehen.ALLES_EINE, text.lower()))) if bilder else ([], "")
     tabellen = im_bild + [t for x in dateien if x not in bilder for t in _tabellen_von(x)]
     if not tabellen and bilder:
         if bildtext.strip():
@@ -1061,7 +1137,7 @@ def _tabelle(g, auftrag, dateien, text, werte):
         return nachricht("Vergrössere die Ansicht (Strg und Mausrad) und mach den Screenshot nochmals, dann wird die Schrift deutlicher.", "In diesem Bild kann ich keine Schrift lesen.", knoepfe=[knopf("Als PDF", "pdf", bilder)])
     if not tabellen:
         return nachricht("Falls es ein Bild oder ein Scan ist, hilft das Original vom Absender.", f"In «{d['name']}» habe ich keine Tabelle gefunden.", knoepfe=[knopf("Eine Frage dazu stellen", "frage", [d])] + ([] if d["name"].lower().endswith(".pdf") else [knopf("Als PDF", "pdf", [d])]))
-    ausschnitt = d in bilder and re.match(r"(screenshot|zwischenablage|image|bild|unbenannt|bildschirm)", d["name"], re.I)
+    ausschnitt = d in bilder and re.match(r"(\{|screenshot|zwischenablage|image|bild|unbenannt|bildschirm)", d["name"], re.I)
     stamm = "Tabelle aus Mail" if d.get("eingefuegt") else "Tabelle aus Screenshot" if ausschnitt else Path(d["name"]).stem
     name = f"{stamm}.xlsx" if d.get("eingefuegt") or ausschnitt else f"{stamm} Tabelle.xlsx"
     pruefung = [h for t in tabellen[:3] for h in tabelle_einfuegen.pruefen(t["spalten"], t["zeilen"])]
@@ -1074,15 +1150,26 @@ def _tabelle(g, auftrag, dateien, text, werte):
     else:
         e = zeigen(g, "mehrere", name, _mal(len(tabellen), "Tabelle", "Tabellen"), "tabelle", teile=[{**t, "unter": "", "downloads": []} for t in gross], downloads=downloads)
     text = f"{masse}." if len(tabellen) == 1 else f"{_wort(len(tabellen)).capitalize()} Tabellen, jede auf einem eigenen Blatt."
+    knoepfe_eine = []
+    if len(im_bild) > 1 and len(bilder) > 1:
+        text += " Die Spalten der Bilder passen nicht zusammen, darum sind es einzelne Blätter."
+        knoepfe_eine = [knopf("Alles in eine Tabelle", "tabelle", bilder, eine=True)]
     if len(bilder) > 1 and len(im_bild) == 1:
-        text += f" Die {_wort(len(bilder))} Bilder gehören zusammen, doppelte Zeilen am Übergang habe ich weggelassen."
+        k = im_bild[0].get("doppelt") or 0
+        text += f" Die {_wort(len(bilder))} Bilder habe ich zu einer Tabelle zusammengesetzt" + (f" und {_mal(k, 'doppelte Zeile', 'doppelte Zeilen')} am Übergang weggelassen." if k else ".")
     if im_bild:
         gelb = sum(len(t["gelb"]) for t in im_bild)
         pruefung = [h for h in pruefung if "leere Zelle" not in h] if gelb else pruefung
+        zellen = sum(len(t["zeilen"]) * len(t["spalten"]) for t in im_bild)
+        if gelb > 15 and gelb > 0.12 * zellen:                         # ehrlich sagen, dass es so nicht zu brauchen ist
+            text += f" Vieles war schlecht lesbar ({gelb} von {zellen} Zellen sind gelb). Besser wird es, wenn du die Ansicht vorher vergrösserst (Strg und Mausrad) und den Screenshot neu machst. Füg ihn einfach hier ein, ich mache dann dasselbe nochmals."
+            gelb = 0
+            pruefung = []
         text += (f" {'Eine Zelle ist' if gelb == 1 else f'{_wort(gelb).capitalize()} Zellen sind'} gelb, dort war die Schrift nicht sicher lesbar." if gelb else "") + " Vergleich die Zahlen kurz mit dem Bild, bevor du sie weitergibst."
     if pruefung:
         text += f" Bitte prüfen: {_und(pruefung[:3])}."
     knoepfe = [knopf("Folien daraus machen", "praesentation", [d])] if any(s["art"] == "zahl" for s in gross[0]["spalten"]) else []
+    knoepfe = knoepfe_eine + knoepfe
     if d in bilder:
         if any(re.search(r"ean|gtin|art.*(nr|nummer)", s["name"], re.I) for s in gross[0]["spalten"]) and any(s["art"] == "zahl" for s in gross[0]["spalten"]):
             knoepfe.insert(0, knopf("CSV fürs ImportTool", "preisliste", [d], csv=True))
@@ -1177,7 +1264,7 @@ def _stellen_senden(auftrag, frage):
 def _direkt_aus_dateien(g, frage):
     """Steht die Antwort in einer Tabelle der Dateien im Gespräch? (ohne KI)"""
     import nachschlagen
-    for d in reversed([d for d in g["dateien"] if not d.get("fehler") and d["art"] != "Mail" and (d["art"] != "Bild" or d.get("tabelle"))]):
+    for d in reversed([d for d in g["dateien"] if not d.get("fehler") and not d.get("aus_bild") and d["art"] != "Mail" and (d["art"] != "Bild" or d.get("tabelle"))]):
         try:
             u = _unterlage(d)
         except wissen.WissenFehler:
@@ -1549,7 +1636,7 @@ def _nachschlagen(g, auftrag, dateien_oder_frage, text=None, werte=None, sonst_f
         return nachricht(notiz, marke="aus dem Gedächtnis")
     if re.search(r"zuständig|betreut|gehört.{0,40}\bzu\b|\bwelcher pm\b", frage.lower()) and not zustaendigkeit.anzahl():
         return nachricht("Zieh einmal eure Liste «Herstellercode» hierher, als Excel, CSV oder PDF. Danach weiss ich es immer.", "Dafür brauche ich die Zuständigkeitsliste.")
-    im_gespraech = [d for d in g["dateien"] if not d.get("fehler") and d["art"] != "Mail" and (d["art"] != "Bild" or d.get("text"))][-2:]
+    im_gespraech = [d for d in g["dateien"] if not d.get("fehler") and d["art"] not in ("Bild", "Mail") and not d.get("aus_bild")][-2:]
     if im_gespraech and erg["art"] == "nichts" and not isinstance(werte, dict):
         n = _frage(g, auftrag, im_gespraech[-1:], frage, {})
         if n["ergebnis"] and n["ergebnis"].get("gemeint", 1):
@@ -1612,11 +1699,22 @@ def _frei(g, auftrag, dateien, text, werte):
                      ergebnis=e, info=r_start.ki_info_kurz(info))
 
 
-def _auch_aus_bildern(f):
+def _gemerkt(key, f):
+    """Den letzten Schritt merken (Werkzeug, Dateien, Worte), damit «nochmal» und «jetzt besser» wissen, worum es geht."""
+    def werkzeug(g, auftrag, dateien, text, werte):
+        n = f(g, auftrag, dateien, text, werte)
+        if dateien:
+            g["zuletzt"] = {"werkzeug": key, "dateien": [d["id"] for d in dateien], "text": text or "", "werte": {k: v for k, v in (werte or {}).items() if k not in ("text", "ja")},
+                            "bilder": all(d["art"] == "Bild" for d in dateien)}
+        return n
+    return werkzeug
+
+
+def _auch_aus_bildern(f, einzeln=False):
     """Werkzeug, das Excel nimmt, auch mit einem Screenshot starten. In der Antwort steht dann, dass die Zahlen aus einem Bild kommen."""
     def werkzeug(g, auftrag, dateien, text, werte):
         aus_bild = [d for d in dateien if d["art"] == "Bild" and d.get("tabelle")]
-        n = f(g, auftrag, _bilder_als_excel(g, auftrag, dateien), text, werte)
+        n = f(g, auftrag, _bilder_als_excel(g, auftrag, dateien, einzeln), text, werte)
         if aus_bild and n.get("ergebnis"):
             unsicher = sum(d.get("unsicher") or 0 for d in aus_bild)
             n["text"] = f"{n['text']} Gelesen aus einem Bild" + (f", {'eine Zelle war' if unsicher == 1 else f'{_wort(unsicher)} Zellen waren'} nicht sicher lesbar" if unsicher else "") + ": Vergleich Nummern und Zahlen kurz mit dem Original."
@@ -1638,4 +1736,6 @@ WERKZEUGE = {"preisliste": _preisliste, "vergleich": _vergleich, "artikel": _art
              "wissen": _wissen_aufnehmen, "zustaendigkeit": _zustaendigkeiten, "mpt": _mpt, "antwort": _antwort_vorschlagen, "anhaenge": _anhaenge, "mail_zusammenfassen": _mail_zusammenfassen,
              "notiz_weg": _notiz_weg, "nachschlagen": _nachschlagen_knopf, "frei": _frei}
 for _k in ("preisliste", "vergleich", "artikel", "praesentation", "zustaendigkeit"):              # nehmen Screenshots als Excel
-    WERKZEUGE[_k] = _auch_aus_bildern(WERKZEUGE[_k])
+    WERKZEUGE[_k] = _auch_aus_bildern(WERKZEUGE[_k], einzeln=_k == "vergleich")
+for _k in (*DATEI_WERKZEUGE, "frage"):
+    WERKZEUGE[_k] = _gemerkt(_k, WERKZEUGE[_k])

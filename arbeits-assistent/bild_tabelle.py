@@ -189,27 +189,50 @@ def _uebersehenes(g, woerter, ocr):
             streifen = np.abs(g[oben:unten, a:b].astype("int16") - grund[oben:unten, None]) > 70
             hoch = np.nonzero(streifen.any(axis=1))[0]
             if 2 <= b - a <= 30 * hoehe and 0.45 * hoehe <= hoch[-1] - hoch[0] + 1 and hoch[0] > 0 and hoch[-1] < unten - oben - 1 and streifen.mean() < 0.65:
-                anker = min((w for w in z["w"] if len(w[0]) >= 3), key=lambda w: abs(w[3] - w[1] - 5 * hoehe), default=None)
+                anker = min((w for w in z["w"] if len(w[0]) >= 3), key=lambda w: abs(w[3] - w[1] - 5 * hoehe), default=None) or max(z["w"], key=lambda w: w[3] - w[1])
                 if anker:
                     stellen.append((oben, unten, a, b, anker))
-    if not stellen or len(stellen) > 400:
+    if not stellen or len(stellen) > 900:
         return []
-    abstand, rand = int(1.2 * hoehe), int(hoehe)
-    zeilenhoehe = max(u - o for o, u, *_ in stellen) + rand
-    links = max(int(k[3] - k[1]) for *_, k in stellen) + 2 * rand
-    neu = np.full((zeilenhoehe * len(stellen) + rand, links + abstand + max(b - a for _, _, a, b, _ in stellen) + 2 * rand), 255, "uint8")
-    for i, (o, u, a, b, k) in enumerate(stellen):
-        y, a0, a1 = rand + i * zeilenhoehe, max(0, int(k[1]) - 2), min(g.shape[1], int(k[3]) + 3)
-        for x, von, bis in ((links - (a1 - a0), a0, a1), (links + abstand, max(0, a - 2), min(g.shape[1], b + 2))):
-            neu[y:y + u - o, x:x + bis - von] = 255 - np.abs(g[o:u, von:bis].astype("int16") - grund[o:u, None]).clip(0, 255)
-    puffer = io.BytesIO()
-    Image.fromarray(neu).save(puffer, "PNG")
-    gefunden = {}
-    for t, x0, y0, x1, y1 in ocr(puffer.getvalue()):
-        i = int(((y0 + y1) / 2 - rand / 2) // zeilenhoehe)
-        if x0 > links + 0.4 * abstand and 0 <= i < len(stellen) and (t := t.strip("|_[]{}¦")) and any(c.isalnum() for c in t):
-            gefunden.setdefault(i, []).append((x0, t))
-    return [(" ".join(t for _, t in sorted(gefunden[i])) if i in gefunden else UNLESBAR, a, k[2], b, k[4]) for i, (_, _, a, b, k) in enumerate(stellen)]
+    gefunden = _nachlesen(g, grund, stellen, range(len(stellen)), hoehe, ocr)
+    if rest := [i for i in range(len(stellen)) if i not in gefunden]:
+        gefunden.update(_nachlesen(g, grund, stellen, rest, hoehe, ocr, 1.8))
+    return [(gefunden.get(i, UNLESBAR), a, k[2], b, k[4]) for i, (_, _, a, b, k) in enumerate(stellen)]
+
+
+def _nachlesen(g, grund, stellen, welche, hoehe, ocr, gross=1):
+    """Die Stellen untereinander in ein neues Bild setzen, jede neben ein bekanntes Wort (beim zweiten Mal grösser und dazwischen). Rückgabe {Nummer: Text}"""
+    import numpy as np
+    from PIL import Image
+    erg, welche = {}, list(welche)
+    for teil in (welche[i:i + 60] for i in range(0, len(welche), 60)):
+        abstand, rand = int(1.2 * hoehe), int(hoehe)
+        zeilenhoehe = max(stellen[i][1] - stellen[i][0] for i in teil) + rand
+        links = max(int(stellen[i][4][3] - stellen[i][4][1]) for i in teil) + 2 * rand
+        breite = max(stellen[i][3] - stellen[i][2] for i in teil)
+        neu = np.full((zeilenhoehe * len(teil) + rand, 2 * links + 2 * abstand + breite), 255, "uint8")
+        rechts = {}
+        for n, i in enumerate(teil):
+            o, u, a, b, k = stellen[i]
+            y, a0, a1 = rand + n * zeilenhoehe, max(0, int(k[1]) - 2), min(g.shape[1], int(k[3]) + 3)
+            stuecke = [(links - (a1 - a0), a0, a1), (links + abstand, max(0, a - 2), min(g.shape[1], b + 2))]
+            rechts[n] = links + abstand + b - a + 0.6 * abstand
+            if gross > 1:
+                stuecke.append((links + 2 * abstand + b - a, a0, a1))
+            for x, von, bis in stuecke:
+                neu[y:y + u - o, x:x + bis - von] = 255 - np.abs(g[o:u, von:bis].astype("int16") - grund[o:u, None]).clip(0, 255)
+        bild = Image.fromarray(neu)
+        if gross > 1:
+            bild = bild.resize((round(bild.width * gross), round(bild.height * gross)), Image.LANCZOS)
+        puffer = io.BytesIO()
+        bild.save(puffer, "PNG")
+        gefunden = {}
+        for t, x0, y0, x1, y1 in ocr(puffer.getvalue()):
+            n, x0 = int(((y0 + y1) / 2 / gross - rand / 2) // zeilenhoehe), x0 / gross
+            if 0 <= n < len(teil) and links + 0.4 * abstand < x0 < rechts[n] and (t := t.strip("|_[]{}¦")) and any(c.isalnum() for c in t):
+                gefunden.setdefault(n, []).append((x0, t))
+        erg.update({teil[n]: " ".join(t for _, t in sorted(w)) for n, w in gefunden.items()})
+    return erg
 
 
 # -----------------------------------------------------------------------------
@@ -299,7 +322,7 @@ def _gitter(woerter, senkrecht, waagrecht, hoehe_bild):
     zellen = [z for z in zellen if any(z)]
     if len(zellen) < 2 or len(benutzt) < 0.4 * len(woerter):
         return None
-    return (zellen, benutzt) if sum(1 for j in range(len(xs) - 1) if any(z[j] for z in zellen)) >= 2 else None
+    return (zellen, benutzt, list(zip(xs, xs[1:]))) if sum(1 for j in range(len(xs) - 1) if any(z[j] for z in zellen)) >= 2 else None
 
 
 def _luecken(zeilen, hoehe, senkrecht, waagrecht=()):
@@ -359,7 +382,9 @@ def _luecken(zeilen, hoehe, senkrecht, waagrecht=()):
         benutzt += zeilen[i]["w"]
     quer = sorted(q[0] for q in waagrecht if min(q[2], x1) - max(q[1], x0) > 0.7 * (x1 - x0))
     zellen = _umbrueche(reihen, len(grenzen) + 1, hoehe, quer)
-    return zellen, benutzt
+    alle = [(w, spalte((w[1] + w[3]) / 2)) for w in benutzt]
+    lagen = [(min((w[1] for w, k in alle if k == j), default=0), max((w[3] for w, k in alle if k == j), default=0)) for j in range(len(grenzen) + 1)]
+    return zellen, benutzt, lagen
 
 
 def _umbrueche(reihen, n, hoehe, quer=()):
@@ -401,14 +426,20 @@ def _umbrueche(reihen, n, hoehe, quer=()):
 def _ohne_excel_rand(zellen):
     """Screenshot aus Excel: die Buchstaben A, B, C oben und die Zeilennummern links gehören nicht zur Tabelle."""
     if len(zellen) > 2:
-        kopf = [x.strip() for x in zellen[0] if x.strip()]
+        kopf = [x.strip()[:1] if len(x.strip()) == 2 and x.strip()[1].islower() else x.strip() for x in zellen[0] if x.replace(UNLESBAR, "").strip()]      # «Cc» ist C
         if len(kopf) >= 2 and all(re.fullmatch(r"[A-Z]{1,2}", x) for x in kopf) and all((len(a), a) < (len(b), b) for a, b in zip(kopf, kopf[1:])):
+            ecke = zellen[0][0].replace(UNLESBAR, "").strip()      # über den Zeilennummern steht kein Buchstabe
             zellen = zellen[1:]
-            erste = [int(z[0]) if z[0].strip().isdigit() else None for z in zellen]
-            folge = sum(1 for a, b in zip(erste, erste[1:]) if a is not None and b is not None and b - a == 1)
-            if folge >= 0.5 * (len(erste) - 1) or not any(e is not None for e in erste) and len({z[0] for z in zellen}) == 1:
+            erste = [z[0].replace(UNLESBAR, "").strip() for z in zellen]
+            if not ecke and sum(x == "" or len(x) <= 5 and x.translate(ZIFFERNARTIG).isdigit() for x in erste) >= 0.8 * len(erste):      # Zeilennummern, auch wenn einzelne fehlen
                 zellen = [z[1:] for z in zellen]
     return zellen
+
+
+def _nur_kaestchen(werte):
+    """Spalte mit Kästchen zum Ankreuzen: überall dasselbe einzelne Zeichen wie «O», «Ü» oder «D», auch in der Überschrift."""
+    da = [w for w in werte if w and w != UNLESBAR]
+    return len(da) >= 3 and all(len(w) == 1 and w in "OoCDUÜüQ0©®¢" for w in da) and (werte[0] in da or not werte[0] or werte[0] == UNLESBAR)
 
 
 def _zahl_sauber(x):
@@ -427,6 +458,10 @@ def _bereinigen(spalten, zeilen):
     import kern
     zeilen = [[re.sub(r"(?<=\d )Im\b", "lm", x) for x in z] for z in zeilen]              # Lumen, nicht «Im»
     gelb = {(i, j) for i, z in enumerate(zeilen) for j, x in enumerate(z) if x == UNLESBAR}
+    for j in range(len(spalten)):                                  # fast nur Unlesbares ohne Überschrift: Symbole (Ampel, Haken, Pfeil), kein Text
+        marken, voll = sum(1 for z in zeilen if z[j] == UNLESBAR), sum(1 for z in zeilen if z[j])
+        if marken > 3 and marken >= 0.9 * voll and re.fullmatch(r"Spalte \d+", spalten[j]):      # mit Überschrift sind es Werte, die fehlen: gelb lassen
+            gelb -= {(i, j) for i in range(len(zeilen))}
     zeilen = [["" if x == UNLESBAR else x for x in z] for z in zeilen]
     for j, name in enumerate(spalten):
         werte = [(i, z[j]) for i, z in enumerate(zeilen) if z[j].strip()]
@@ -455,10 +490,25 @@ def _bereinigen(spalten, zeilen):
             zeilen[i][j] = n
             if re.search(r"[OolI|]", re.sub(r"CHF|EUR|USD|Fr\.?", "", x)) or mit_komma and s != 2:              # Buchstabe statt Ziffer, Komma verloren
                 gelb.add((i, j))
-        for i, z in enumerate(zeilen):                             # fast überall ein Wert, hier nicht: vielleicht nicht erkannt
-            if not z[j].strip() and len(werte) >= 0.8 * len(zeilen) and len(zeilen) > 4:
-                gelb.add((i, j))
     return zeilen, gelb
+
+
+VERWECHSELT = str.maketrans({"1": "I", "L": "I", "!": "I", "|": "I", "0": "O", "5": "S", "$": "S", "8": "B"})
+
+
+def _codes_angleichen(spalten, zeilen):
+    """Kurze Codes, die sich in einer Spalte wiederholen: «os», «1E+OS» heissen wie die häufigste gleich aussehende Schreibweise («OS», «IE+OS»)."""
+    from collections import Counter
+    for j in range(len(spalten)):
+        werte = Counter(z[j] for z in zeilen if z[j])
+        if sum(werte.values()) < 6 or len(werte) > 0.6 * sum(werte.values()) or sum(n for w, n in werte.items() if tabelle_einfuegen.zahl(w) is not None) > 0.5 * sum(werte.values()):
+            continue
+        gruppen = {}
+        for w, n in werte.items():
+            gruppen.setdefault(re.sub(r"\s", "", w).upper().translate(VERWECHSELT), []).append((n if re.search(r"\d", w) else 2 * n, w))
+        ersatz = {w: max(g)[1] for g in gruppen.values() if len(g) > 1 and max(g)[0] >= 2 and re.search(r"[A-Za-z]", max(g)[1]) for n, w in g if n < max(g)[0]}
+        for z in zeilen:
+            z[j] = ersatz.get(z[j], z[j])
 
 
 def _kopf_da(zellen):
@@ -503,19 +553,26 @@ def _ein_bild(inhalt, ocr=None):
     """-> {"zellen": [[…]] oder None, "text": alles Gelesene, "daneben": Text ausserhalb der Tabelle}. Wirft KeinBild, mpt.KeineTexterkennung."""
     woerter, senkrecht, waagrecht, masse = _woerter(inhalt, ocr)
     zeilen, hoehe = _textzeilen(woerter)
+    ab = [z for z in zeilen if z["m"] < 0.5 * hoehe or z["m"] > masse[1] - 0.5 * hoehe]      # am Bildrand durchgeschnittene Schrift ist nur Buchstabensalat
+    if ab and len(zeilen) > 4:
+        weg = {id(w) for z in ab for w in z["w"]}
+        zeilen, woerter = [z for z in zeilen if z not in ab], [w for w in woerter if id(w) not in weg]
     text = "\n".join("   ".join(" ".join(w[0] for w in t[2]) for t in _stuecke(z, 1.5 * hoehe)) for z in zeilen).replace(UNLESBAR, "")
     fund = _gitter(woerter, senkrecht, waagrecht, masse[1]) or _luecken(zeilen, hoehe, senkrecht, waagrecht)
     if not fund:
-        return {"zellen": None, "text": text, "daneben": text}
-    zellen, benutzt = fund
+        return {"zellen": None, "text": text, "daneben": text, "lagen": []}
+    zellen, benutzt, lagen = fund
     drin = {id(w) for w in benutzt}
     daneben = "\n".join(t for z in zeilen if (t := " ".join(w[0] for w in z["w"] if id(w) not in drin).replace(UNLESBAR, "").strip()))
+    vorher = len(zellen[0])
     zellen = _ohne_excel_rand(zellen)
+    lagen = lagen[vorher - len(zellen[0]):] if zellen else []
     voll = [j for j in range(len(zellen[0])) if any(z[j].replace(UNLESBAR, "").strip() for z in zellen)] if zellen else []
+    voll = [j for j in voll if not _nur_kaestchen([z[j].strip() for z in zellen])]
     zellen = [[_ohne_marke(z[j]) for j in voll] for z in zellen]
     zellen = [z for z in zellen if any(x and x != UNLESBAR for x in z)]
     zellen = [z for z in zellen if any(z)]
-    return {"zellen": zellen if len(zellen) >= 2 and len(voll) >= 2 else None, "text": text, "daneben": daneben}
+    return {"zellen": zellen if len(zellen) >= 2 and len(voll) >= 2 else None, "text": text, "daneben": daneben, "lagen": [lagen[j] for j in voll]}
 
 
 def _gleich(a, b):
@@ -523,8 +580,92 @@ def _gleich(a, b):
     return a == b and a != ""
 
 
-def lesen(bilder, ocr=None, fortschritt=None):
-    """Ein oder mehrere Bilder -> {"tabellen": [{titel, spalten, zeilen, gelb}], "text", "daneben", "ohne": Bilder ohne Tabelle}"""
+def _ueberschneidung(alt, neu):
+    """Wie viele der ersten neuen Zeilen schon unten in der Tabelle stehen. Einzelne Lesefehler stören nicht, die erste Spalte muss aber stimmen."""
+    for k in range(min(len(alt), len(neu)), 0, -1):
+        paare = list(zip(alt[-k:], neu[:k]))
+        spalte = next((j for j in range(len(neu[0])) if sum(1 for a, _ in paare if a[j]) >= 0.8 * k and (k < 3 or len({a[j] for a, _ in paare}) > 0.6 * k)), None)
+        if spalte is None or sum(_gleich([a[spalte]], [b[spalte]]) for a, b in paare) < (0.6 * k if k > 1 else 1):
+            continue
+        zellen = [(x, y) for a, b in paare for x, y in zip(a, b) if x or y]
+        if sum(_gleich([x], [y]) for x, y in zellen) >= 0.7 * len(zellen):
+            return k
+    return 0
+
+
+def _zuordnen(alt, neu):
+    """Welche Spalte des zweiten Ausschnitts gehört zu welcher des ersten? Nach der Lage im Bild, auch wenn von Hand etwas versetzt ausgeschnitten wurde.
+    -> [Nummer der alten Spalte oder None] oder None, wenn die Tabellen nicht zusammenpassen."""
+    mitte = lambda s: [(a + b) / 2 for a, b in s]                  # noqa: E731
+    versatz = {0.0} | {x - y for x in mitte(alt) for y in mitte(neu)} | {a[0] - b[0] for a in alt for b in neu} | {a[1] - b[1] for a in alt for b in neu}
+    beste, wahl = 0, None
+    for v in versatz:
+        ziel, punkte, letzte = [], 0.0, -1
+        for a, b in neu:
+            a, b = a + v, b + v
+            deckung = [(min(b, d) - max(a, c)) / max(1, min(b - a, d - c)) for c, d in alt]
+            j = max(range(len(alt)), key=lambda j: deckung[j])
+            if deckung[j] > 0.5 and j > letzte:
+                ziel.append(j)
+                letzte, punkte = j, punkte + min(1, deckung[j])
+            else:
+                ziel.append(None)
+        punkte -= abs(v) / 5000
+        if punkte > beste:
+            beste, wahl = punkte, ziel
+    treffer = sum(j is not None for j in wahl or [])
+    return wahl if treffer >= 2 and treffer >= 0.7 * max(len(alt), len(neu)) else None
+
+
+def _anfuegen(t, zellen, ziel, lagen):
+    """Zeilen unten anfügen; Spalten, die es bisher nicht gab, kommen an ihrer Stelle dazu."""
+    letzte = -1
+    for k in range(len(ziel)):
+        if ziel[k] is None:
+            letzte += 1
+            for z in [t["kopfzeile"] or [], *t["zeilen"]]:
+                if z:
+                    z.insert(letzte, "")
+            t["breite"] += 1
+            t["lagen"].insert(letzte, lagen[k])
+            ziel = [letzte if n == k else x + 1 if x is not None and x >= letzte else x for n, x in enumerate(ziel)]
+        else:
+            letzte = ziel[k]
+    neu = []
+    for z in zellen:
+        reihe = [""] * t["breite"]
+        for x, j in zip(z, ziel):
+            reihe[j] = x
+        neu.append(reihe)
+    k = _ueberschneidung(t["zeilen"], neu)
+    t["doppelt"] = t.get("doppelt", 0) + k
+    t["zeilen"] += neu[k:]
+
+
+def _daneben(t, kopf, zeilen):
+    """Nach rechts gescrollt: gleiche Zeilen, andere Spalten, eine Spalte (z.B. die Artikelnummer) steht in beiden Bildern. True = angefügt."""
+    n = len(t["zeilen"])
+    if n < 3 or n != len(zeilen) or not t["kopfzeile"] or not kopf:
+        return False
+    for i in range(t["breite"]):
+        for j in range(len(kopf)):
+            werte = [_gleich([a[i]], [b[j]]) for a, b in zip(t["zeilen"], zeilen)]
+            if sum(werte) >= 0.8 * n and len({z[i] for z in t["zeilen"]}) > 0.6 * n:
+                frisch = [k for k in range(len(kopf)) if kopf[k] not in t["kopfzeile"]]
+                t["kopfzeile"] += [kopf[k] for k in frisch]
+                for a, b in zip(t["zeilen"], zeilen):
+                    a += [b[k] for k in frisch]
+                t["breite"] += len(frisch)
+                t["lagen"] = []
+                return True
+    return False
+
+
+def lesen(bilder, ocr=None, fortschritt=None, eine=False):
+    """Ein oder mehrere Bilder -> {"tabellen": [{titel, spalten, zeilen, gelb, kopf, doppelt}], "text", "daneben", "ohne": Bilder ohne Tabelle}
+
+    Ausschnitte derselben Liste werden eine Tabelle: untereinander nach der Lage der Spalten, nebeneinander über eine gemeinsame Spalte.
+    eine=True: auf jeden Fall alles in eine Tabelle («nur eine Excel»)."""
     fertig, texte, daneben, ohne = [], [], [], 0
     for nr, inhalt in enumerate(bilder):
         if fortschritt:
@@ -535,15 +676,49 @@ def lesen(bilder, ocr=None, fortschritt=None):
         if not r["zellen"]:
             ohne += 1
             continue
-        zellen, kopf = r["zellen"], _kopf_da(r["zellen"])
-        vorher = fertig[-1] if fertig else None
-        if vorher and len(vorher["spalten"]) == len(zellen[0]) and (not kopf or _gleich(vorher["spalten"], zellen[0])):
-            neu = zellen[1:] if kopf else zellen                   # weitergescrollt: gleiche Spalten, Überschneidung weglassen
-            doppelt = next((k for k in range(min(len(neu), len(vorher["zeilen"])), 0, -1) if all(_gleich(a, b) for a, b in zip(vorher["zeilen"][-k:], neu[:k]))), 0)
-            vorher["zeilen"] += neu[doppelt:]
-        else:
-            fertig.append({"spalten": _eindeutig(zellen[0]) if kopf else [f"Spalte {i + 1}" for i in range(len(zellen[0]))], "zeilen": zellen[1:] if kopf else zellen, "kopf": kopf})
+        zellen, lagen = [list(z) for z in r["zellen"]], list(r["lagen"])
+        kopf = zellen[0] if _kopf_da(zellen) else None
+        sicher = kopf and sum(1 for x in kopf if KOPF_WORT.search(x)) >= 0.4 * len(kopf)
+        passt = False
+        for t in reversed(fertig):
+            ziel = _zuordnen(t["lagen"], lagen) if t["lagen"] else None
+            gleich = kopf and t["kopfzeile"] and _gleich(t["kopfzeile"], kopf)
+            if gleich or not kopf and not t["lagen"] and t["breite"] == len(zellen[0]):
+                ziel = list(range(len(zellen[0])))
+            elif sicher and t["kopfzeile"] and _daneben(t, kopf, zellen[1:]):
+                passt = True
+                break
+            elif sicher and t["kopfzeile"] and ziel:                # zwei verschiedene Überschriften: nur dieselbe Liste, wenn die Namen meistens stimmen
+                stimmt = sum(1 for x, j in zip(kopf, ziel) if j is not None and _gleich([x], [t["kopfzeile"][j]]))
+                ziel = ziel if stimmt >= 0.5 * len(kopf) else None
+                gleich = bool(ziel)
+            if ziel is None and eine:
+                namen = [next((j for j, y in enumerate(t["kopfzeile"] or []) if _gleich([x], [y])), None) for x in kopf or []]
+                da = [j for j in namen if j is not None]
+                ziel = namen if len(da) >= 2 and da == sorted(set(da)) else [j if j < t["breite"] else None for j in range(len(zellen[0]))]
+                gleich = gleich or ziel is namen
+            if ziel is None:
+                continue
+            if sicher and not t["kopfzeile"]:                       # der Ausschnitt mit der Überschrift kam erst später: er gehört nach oben
+                oben = {"kopfzeile": kopf, "zeilen": zellen[1:], "lagen": lagen, "breite": len(kopf)}
+                zurueck = _zuordnen(lagen, t["lagen"]) if t["lagen"] else None
+                _anfuegen(oben, t["zeilen"], zurueck or [j if j < len(kopf) else None for j in range(t["breite"])], t["lagen"] or [(0, 0)] * t["breite"])
+                t.clear()
+                t.update(oben)
+            else:
+                _anfuegen(t, zellen[1:] if gleich else zellen, ziel, lagen)
+            passt = True
+            break
+        if not passt:
+            fertig.append({"kopfzeile": kopf, "zeilen": zellen[1:] if kopf else zellen, "lagen": lagen, "breite": len(zellen[0])})
+    erg = []
     for i, t in enumerate(fertig):
-        t["zeilen"], gelb = _bereinigen(t["spalten"], t["zeilen"])
-        t.update(titel=f"Tabelle {i + 1}" if len(fertig) > 1 else "Tabelle", gelb=sorted([a, b] for a, b in gelb))
-    return {"tabellen": fertig, "text": "\n\n".join(t for t in texte if t.strip()), "daneben": "\n".join(t for t in daneben if t.strip()), "ohne": ohne}
+        spalten = _eindeutig(t["kopfzeile"] or [""] * t["breite"])
+        zeilen, gelb = _bereinigen(spalten, t["zeilen"])
+        _codes_angleichen(spalten, zeilen)
+        voll = [j for j in range(len(spalten)) if any(z[j] for z in zeilen) or t["kopfzeile"] and t["kopfzeile"][j].replace(UNLESBAR, "") or any(k == j for _, k in gelb)]
+        if len(voll) < len(spalten):                               # angeschnittene Spalte ohne Inhalt
+            spalten, zeilen, gelb = [spalten[j] for j in voll], [[z[j] for j in voll] for z in zeilen], {(i, voll.index(j)) for i, j in gelb if j in voll}
+        erg.append({"titel": f"Tabelle {i + 1}" if len(fertig) > 1 else "Tabelle", "spalten": spalten, "zeilen": zeilen, "kopf": bool(t["kopfzeile"]), "doppelt": t.get("doppelt", 0),
+                    "gelb": sorted([a, b] for a, b in gelb)})
+    return {"tabellen": erg, "text": "\n\n".join(t for t in texte if t.strip()), "daneben": "\n".join(t for t in daneben if t.strip()), "ohne": ohne}

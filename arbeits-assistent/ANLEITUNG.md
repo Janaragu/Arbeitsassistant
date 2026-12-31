@@ -74,6 +74,8 @@ schreibst einfach:
   neuen Artikel», «Mach Folien daraus», «Füg alles zu einem PDF zusammen», «Fass das zusammen», «Welche Zahlungsfrist steht
   darin?»
 - **Mit einem Screenshot:** Ist eine Tabelle darauf, bekommst du gleich die Excel. Aus einer MPT-Liste werden auf Wunsch Aufgaben.
+- **Weiter mit dem letzten Schritt:** «Nochmal», «Alles in eine Tabelle» und «Das stimmt nicht» beziehen sich auf das, was der Chat
+  gerade gemacht hat. Gibst du neue Bilder mit «Jetzt sollte es besser sein», macht er damit dasselbe wie vorhin.
 - **Aus Mails:** «Mach aus der Preisliste von Anna ein Excel», «Antworte Lumina, dass die Teillieferung passt», «Welche Mails
   warten auf mich?», «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina».
 - **Aufgaben und Termine:** «Was ist heute dringend?», «Notiere: Muster an Meier senden bis Freitag für Ben», «Erinnere mich am
