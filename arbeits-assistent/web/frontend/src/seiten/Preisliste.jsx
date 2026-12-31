@@ -13,7 +13,7 @@ import { useThema } from '../anzeige'
 import { PdfKnopf } from '../pdf'
 import { useEinstellung } from '../profil'
 
-export const LISTEN_TYPEN = ['pdf', 'xlsx', 'xlsm', 'csv']
+export const LISTEN_TYPEN = ['pdf', 'xlsx', 'xlsm', 'csv', 'png', 'jpg', 'jpeg']
 
 function useErgebnis(dateiId, auswahl) {
   const [erg, setErg] = useBleibt('preisliste-erg', null)
@@ -135,7 +135,7 @@ export default function Preisliste() {
       <Kopf titel="Preisliste umwandeln" icon={Table2} farbe={farbe('preisliste')} hilfe="preisliste" text="Aus der Preisliste oder dem Angebot eines Lieferanten wird genau die Datei, die du brauchst." />
       <Schritte aktiv={schritt} erledigt={geladen ? 3 : schritt} />
       <div className="stapel">
-        {!datei ? <Ablage typen={LISTEN_TYPEN} gross onDateien={([f]) => lesen(f)} text="Preisliste oder Angebot hierher ziehen" beispiel={beispiel} laeuft={laeuft} />
+        {!datei ? <Ablage typen={LISTEN_TYPEN} einfuegbar gross onDateien={([f]) => lesen(f)} text="Preisliste oder Angebot hierher ziehen" beispiel={beispiel} laeuft={laeuft} />
           : <DateiZeile name={datei.name} laeuft={!info} icon={FileText} info={info ? `${n(info.artikel ?? info.zeilen, 'Artikel', 'Artikel')} auf ${n(info.seiten, 'Seite', 'Seiten')}` : ''} entfernen={leeren} entfernenText="Andere Datei" />}
         {datei && !info && <Fortschritt stand={stand} text="Die Liste wird gelesen" />}
 

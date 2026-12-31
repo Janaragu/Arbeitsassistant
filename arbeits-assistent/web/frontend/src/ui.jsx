@@ -581,7 +581,7 @@ export function DateiZeile({ name, info, icon: Icon = FileText, entfernen, entfe
   )
 }
 
-export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gross, kompakt, dateien = [], entfernen, beispiel, laeuft }) {
+export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gross, kompakt, dateien = [], entfernen, beispiel, laeuft, einfuegbar }) {
   const [drueber, setDrueber] = useState(false)
   const [schwebt, setSchwebt] = useState(false)          // eine Datei wird irgendwo über die Seite gezogen
   const [dran, setDran] = useState(false)                // der Zeiger ist über der Fläche
@@ -604,6 +604,18 @@ export function Ablage({ typen = [], mehrere = false, onDateien, text, unter, gr
     if (ok.length) { if (!falsch.length) window.dispatchEvent(new Event('fehler-weg')); onDateien(mehrere ? ok : [ok[0]]) }
   }
   useAblage(nehmen)
+  // Screenshot mit Strg + V (nur wo Bilder gelesen werden). Stehen zwei Flächen auf der Seite, nimmt ihn die erste.
+  const nehmenRef = useRef(nehmen); nehmenRef.current = nehmen
+  useEffect(() => {
+    if (!einfuegbar) return undefined
+    const f = (e) => {
+      if (e.defaultPrevented || ['INPUT', 'TEXTAREA'].includes(e.target?.tagName) || e.clipboardData?.getData('text/plain')) return
+      const bild = [...(e.clipboardData?.items || [])].find((x) => x.kind === 'file' && x.type.startsWith('image/'))?.getAsFile()
+      if (bild) { e.preventDefault(); nehmenRef.current([new File([bild], `Screenshot.${bild.type === 'image/jpeg' ? 'jpg' : 'png'}`, { type: bild.type })]) }
+    }
+    window.addEventListener('paste', f)
+    return () => window.removeEventListener('paste', f)
+  }, [einfuegbar])
   return (
     <div>
       <div className={klassen('ablage', gross && 'gross', kompakt && 'kompakt', drueber && 'drueber')} ref={flaeche} onPointerEnter={() => setDran(true)} onPointerLeave={() => setDran(false)}

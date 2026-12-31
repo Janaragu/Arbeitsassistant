@@ -349,6 +349,7 @@ table.tabelle { width: 100%; border-collapse: separate; border-spacing: 0; font-
 .tabelle tr:last-child td { border-bottom: 0; }
 .tabelle tbody tr:hover td { background: color-mix(in srgb, var(--akzent) 7%, var(--tabelle-fest)); }
 .tabelle .zahl { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tabelle td.gelb { font-weight: 700; color: var(--auf-gelb); background: var(--gelb-flaeche); }
 .tabelle tr.gelb td { background: color-mix(in srgb, #F59E0B 15%, var(--tabelle-fest)); }
 .tabelle tr.gewaehlt td { background: color-mix(in srgb, var(--akzent) 14%, var(--tabelle-fest)); }
 .tabelle.breit th:first-child, .tabelle.breit td:first-child { position: sticky; left: 0; box-shadow: 1px 0 0 var(--linie); }

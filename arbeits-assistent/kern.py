@@ -435,6 +435,23 @@ def _tabelle_aus_zeilen(beste, methode):
     return df, info
 
 
+def tabelle_aus_bild(inhalt):
+    """Screenshot einer Preisliste wie eine Excel-Liste lesen (bild_tabelle.py)."""
+    import bild_tabelle
+    import mpt
+    try:
+        r = bild_tabelle.lesen([inhalt])
+    except bild_tabelle.KeinBild as f:
+        raise LeseFehler(str(f)) from f
+    except mpt.KeineTexterkennung as f:
+        raise LeseFehler(f"Die Texterkennung geht auf diesem Laptop nicht ({f}).") from f
+    t = max(r["tabellen"], key=lambda t: len(t["zeilen"]), default=None)
+    kopf = [] if t is None or not t["kopf"] else [t["spalten"]]
+    df, info = _tabelle_aus_zeilen([*kopf, *t["zeilen"]] if t else [], "Texterkennung")
+    info.update(text=[r["text"]], hinweis="Aus einem Bild gelesen, bitte Nummern und Preise kurz prüfen." if t else None)
+    return df, info
+
+
 def tabelle_aus_csv(roh):
     """CSV-Preisliste (Trennzeichen und Zeichensatz werden erkannt) wie eine Excel-Liste lesen."""
     import csv
@@ -495,6 +512,8 @@ def datei_lesen(name, inhalt, fortschritt=None):
             roh, info = tabelle_aus_excel(inhalt)
         elif endung == "csv":
             roh, info = tabelle_aus_csv(inhalt)
+        elif endung in ("png", "jpg", "jpeg", "webp", "gif", "bmp"):
+            roh, info = tabelle_aus_bild(inhalt)
         else:
             roh, info = tabellen_lesen(inhalt, fortschritt)
     except Exception as f:  # noqa: BLE001

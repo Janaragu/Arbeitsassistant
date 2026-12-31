@@ -1,8 +1,9 @@
 """
-web/r_tabelle.py – Tabelle aus einer Mail einfügen (Strg+V) und als Excel herunterladen.
+web/r_tabelle.py – Tabelle aus einer Mail oder einem Screenshot einfügen (Strg+V) und als Excel herunterladen.
 """
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, File, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 import profil
 import tabelle_einfuegen
@@ -21,6 +22,27 @@ def lesen(d: dict = Body(...)):
         fehler("Keine Tabelle erkannt. Tipp: In der Mail die ganze Tabelle markieren (inkl. Überschriften), "
                "Strg + C und hier Strg + V.")
     return ergebnis
+
+
+@router.post("/bild")
+async def bild(dateien: list[UploadFile] = File(...)):
+    """Screenshots einer Tabelle lesen. Gleiche Form wie /lesen, dazu «gelb»: [Zeile, Spalte] unsicher gelesener Zellen (Zeile 0 = erste Zeile im Bild)."""
+    import bild_tabelle
+    import mpt
+    inhalte = [x for f in dateien[:12] if (x := await f.read())]
+    if sum(map(len, inhalte)) > 60_000_000:
+        fehler("Die Bilder sind zusammen zu gross.")
+    try:
+        r = await run_in_threadpool(bild_tabelle.lesen, inhalte)
+    except bild_tabelle.KeinBild as f:
+        fehler(str(f))
+    except mpt.KeineTexterkennung as f:
+        fehler(f"Die Texterkennung geht auf diesem Laptop nicht ({f}). Kopier stattdessen die Tabelle selbst und füge sie hier ein.")
+    if not r["tabellen"]:
+        fehler("In diesem Bild erkenne ich keine Tabelle. Nimm einen Ausschnitt, auf dem nur die Tabelle zu sehen ist, am besten mit den Überschriften." if r["text"].strip()
+               else "In diesem Bild kann ich keine Schrift lesen. Vergrössere die Ansicht und mach den Screenshot nochmals.")
+    return {"quelle": "Screenshot", "bild": True, "tabellen": [{"titel": t["titel"], "zeilen": [t["spalten"], *t["zeilen"]] if t["kopf"] else t["zeilen"], "kopf": t["kopf"],
+                                                               "gelb": [[i + t["kopf"], j] for i, j in t["gelb"]]} for t in r["tabellen"]]}
 
 
 @router.post("/pruefen")

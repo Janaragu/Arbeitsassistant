@@ -37,6 +37,7 @@ import profil
 DATEN = lernen.DATEN
 DB = DATEN / "wissen.sqlite"
 STANDARD_ORDNER = DATEN / "wissen"
+BILDER = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 ENDUNGEN = {".pdf", ".docx", ".xlsx", ".xlsm", ".xls", ".csv", ".pptx", ".txt", ".md", ".html", ".htm"}
 MAX_DATEI_MB = 60
 
@@ -261,10 +262,27 @@ def datei_lesen(pfad):
     return seiten
 
 
+def _bild(pfad):
+    """Screenshot oder Foto: Text und Tabellen aus der Texterkennung (nur für einzelne Dateien im Chat, nicht für den Wissensordner)."""
+    import bild_tabelle
+    import mpt
+    try:
+        r = bild_tabelle.lesen([Path(pfad).read_bytes()])
+    except bild_tabelle.KeinBild as f:
+        raise WissenFehler(str(f)) from f
+    except mpt.KeineTexterkennung as f:
+        raise WissenFehler(f"Die Texterkennung geht auf diesem Laptop nicht ({f})") from f
+    if not r["text"].strip():
+        raise WissenFehler("In diesem Bild habe ich keinen Text gefunden")
+    return [(1, _sauber(r["text"]))], [t for x in r["tabellen"] if (t := nachschlagen._tabelle("", x["spalten"], x["zeilen"], None))]
+
+
 def datei_inhalt(pfad, fortschritt=None):
     """([(seite, text)], [Tabellen aus nachschlagen.py])"""
     pfad = Path(pfad)
     endung = pfad.suffix.lower()
+    if endung in BILDER:
+        return _bild(pfad)
     if endung not in ENDUNGEN:
         raise WissenFehler(f"Dateityp {endung} wird nicht unterstützt")
     if pfad.stat().st_size > MAX_DATEI_MB * 1e6:

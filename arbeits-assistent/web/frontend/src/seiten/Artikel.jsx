@@ -63,7 +63,7 @@ export default function Artikel() {
         <div className="raster raster-2">
           <section aria-label="Preisliste">
             <h2 className="unter-titel">Preisliste <span className="sehr-leise">(Nummern, EAN, Bezeichnung und Preis)</span></h2>
-            {!preisDatei ? <Ablage typen={LISTEN_TYPEN} kompakt={blaetter.length > 0} text="Preisliste hierher ziehen" onDateien={([f]) => preisLesen(f)} beispiel={!blaetter.length ? beispiel : undefined} />
+            {!preisDatei ? <Ablage typen={LISTEN_TYPEN} einfuegbar kompakt={blaetter.length > 0} text="Preisliste hierher ziehen" onDateien={([f]) => preisLesen(f)} beispiel={!blaetter.length ? beispiel : undefined} />
               : <DateiZeile name={preisDatei.name} laeuft={!preisInfo} info={preisInfo ? `${n(preisInfo.artikel ?? preisInfo.zeilen, 'Artikel', 'Artikel')} auf ${n(preisInfo.seiten, 'Seite', 'Seiten')}` : ''} entfernen={preisWeg} />}
             {preisDatei && !preisInfo && <div style={{ marginTop: '.75rem' }}><Fortschritt stand={stand} text="Die Preisliste wird gelesen" /></div>}
           </section>

@@ -73,6 +73,7 @@ schreibst einfach:
 - **Mit Dateien:** «Mach daraus ein Excel», «CSV fürs ImportTool», «Was ist teurer geworden?» (mit zwei Listen), «Eröffne die
   neuen Artikel», «Mach Folien daraus», «Füg alles zu einem PDF zusammen», «Fass das zusammen», «Welche Zahlungsfrist steht
   darin?»
+- **Mit einem Screenshot:** Ist eine Tabelle darauf, bekommst du gleich die Excel. Aus einer MPT-Liste werden auf Wunsch Aufgaben.
 - **Aus Mails:** «Mach aus der Preisliste von Anna ein Excel», «Antworte Lumina, dass die Teillieferung passt», «Welche Mails
   warten auf mich?», «Welche Mails habe ich übersehen?», «Suche Mails zu Lumina».
 - **Aufgaben und Termine:** «Was ist heute dringend?», «Notiere: Muster an Meier senden bis Freitag für Ben», «Erinnere mich am
@@ -243,6 +244,14 @@ Steht in einer Mail eine Tabelle: ganze Tabelle mit Überschriften markieren, St
 geht auch im Chat, und genauso mit Zellen aus Excel oder einer Webseite. Das Tool weist auf leere Zellen, doppelte Zeilen und
 Ausreisser hin. Preise und Mengen werden zu Zahlen, Artikelnummern und EAN bleiben genau so stehen. Herunterladen kannst du die
 Tabelle als Excel oder als PDF.
+
+**Screenshot einer Tabelle:** Lässt sich eine Tabelle nicht markieren (Bild in der Mail, Teams, ein Programm ohne Export), mach mit
+Win + Shift + S einen Ausschnitt und füge ihn im Chat oder auf dieser Seite mit Strg + V ein. Daraus wird dieselbe Excel. Lange
+Listen fotografierst du in mehreren Ausschnitten und gibst alle zusammen: Gleiche Spalten werden eine Tabelle, doppelte Zeilen am
+Übergang fallen weg. Am besten klappt es mit den Überschriften im Bild und nicht zu kleiner Schrift. Die Texterkennung kann sich
+verlesen, darum die Zahlen kurz mit dem Bild vergleichen. Zellen, die nicht sicher lesbar waren, sind gelb, auch in der Excel, ebenso
+EAN mit falscher Prüfziffer. Screenshots gehen auch bei «Preisliste», «Vergleichen» und «Artikel eröffnen». Gelesen wird mit der in
+Windows eingebauten Texterkennung, das Bild wird nicht gespeichert.
 
 ## Artikel eröffnen
 
@@ -445,7 +454,7 @@ Speicher aus und sagt, warum etwas nicht geht.
 `helden.jsx` zeichnen das Bild des Tages. Die Farben rechnet `farben.js` aus der gewählten Farbe so aus, dass Text immer lesbar bleibt.
 Geladen wird nur das Design, das jemand benutzt. Profile stehen in `profil.py`.
 
-Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`. Die Zielspalten der
+Alle Excel-Dateien bekommen ihr Aussehen aus `excel_stil.py`. Tabellen aus PDFs liest `pdf_tabelle.py`, Tabellen aus Screenshots `bild_tabelle.py`. Die Zielspalten der
 Preislisten stehen in `kern.py` bei `ZIELSPALTEN`, die Spalten für das ImportTool in `importtool.py`, die für Navision in
 `navision.py` bei `FELDER`. Themen und Suchwörter der Trends stehen in `trend_regeln.py`, die Artikelbilder holt
 `trend_bilder.py`. Das Gedächtnis ist in `gedaechtnis.py`. `jahresgespraech_generator.py` läuft auch allein im Terminal.

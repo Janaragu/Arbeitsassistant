@@ -192,7 +192,7 @@ def _zahlenformat(werte):
 
 
 def excel(tabellen):
-    """tabellen: [{"titel", "spalten", "zeilen"}] -> Bytes einer .xlsx (ein Blatt pro Tabelle)."""
+    """tabellen: [{"titel", "spalten", "zeilen", evtl. "gelb": [[Zeile, Spalte]]}] -> Bytes einer .xlsx (ein Blatt pro Tabelle)."""
     from openpyxl import Workbook
     from openpyxl.utils import get_column_letter
 
@@ -228,6 +228,9 @@ def excel(tabellen):
             if zahlformat:
                 excel_stil.zahlenspalte(ws, get_column_letter(i))
         excel_stil.zellen(ws)
+        for i, j in t.get("gelb") or []:                       # unsicher gelesen (Screenshot): auch in der Excel gelb
+            if i < len(zeilen) and j < len(spalten):
+                ws.cell(row=i + 2, column=j + 1).fill = excel_stil.HINWEIS_FUELLUNG
         excel_stil.abschliessen(ws)
     puffer = io.BytesIO()
     wb.save(puffer)

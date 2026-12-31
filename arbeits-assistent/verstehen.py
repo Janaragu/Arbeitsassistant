@@ -43,14 +43,15 @@ def _arten(dateien):
 def wunsch(text, dateien, frisch=True):
     """Schlüssel des Werkzeugs oder None (dann fragen, was gemeint ist). frisch=False: Die Dateien liegen schon länger im Gespräch."""
     t, arten = " ".join((text or "").lower().split()), _arten(dateien)
+    bild = "Bild" in arten
     listen = [a for a in arten if a in LISTEN]
     if re.match(NICHTS_SAGEND, t):
         return None
     for key, muster in MUSTER:
         if re.search(muster, t):
-            if key == "mpt" and "Bild" not in arten:
+            if key == "mpt" and not bild:
                 continue
-            if key == "vergleich" and dateien and not listen and "Tabelle" not in arten:
+            if key == "vergleich" and dateien and not listen and "Tabelle" not in arten and not bild:
                 continue
             return key
     if len(listen) >= 2 and re.search(r"\bneu\w*\b|\bgeändert\w*|änder\w*", t) and (frisch or re.search(r"artikel|preis|liste", t)):
@@ -58,15 +59,18 @@ def wunsch(text, dateien, frisch=True):
     if "Herstellerliste" in arten and re.search(r"zuständigkeit\w*|übernehm\w*|einles\w*|aktualisier\w*", t):
         return "zustaendigkeit"
     pdf, excel = re.search(PDF_ZIEL, t), re.search(EXCEL_ZIEL, t)
+    if bild and not listen and not pdf and re.search(r"importtool|import-tool|\bcsv\b", t):
+        return "preisliste"
     if excel and not (pdf and pdf.start() > excel.start() and "aus" in t):
-        return "preisliste" if listen or not arten and re.search(r"preisliste|preise\b", t) else "tabelle"
+        return "preisliste" if listen and not (bild and re.search(r"screenshot|\b(bild|foto)\b", t)) or not arten and re.search(r"preisliste|preise\b", t) else "tabelle"
     if pdf:
         return "pdf"
     if re.search(FASSEN, t):
         return "zusammenfassen"
     if listen and re.search(r"umwandel\w*|wandle?\b|konvertier\w*|einles\w*|einzulesen|lies\b|bereinig\w*|aufbereit\w*|einspiel\w*", t):
         return "preisliste"
-    if re.search(r"umwandel\w*|wandle?\b|konvertier\w*", t) and "Tabelle" in arten:
+    if re.search(r"umwandel\w*|wandle?\b|konvertier\w*", t) and ("Tabelle" in arten or bild) or \
+            bild and re.search(r"(aus|ab|ein)(zu)?les\w*|\blies\b|abtipp\w*|abschreib\w*|erfass\w*|übertrag\w*", t) and not re.search(FRAGE, t):
         return "tabelle"
     if re.search(FRAGE, t):
         return "frage"
@@ -89,6 +93,8 @@ def satz(dateien):
         d = dateien[0]
         if d.get("fehler"):
             return f"«{d['name']}» kann ich nicht lesen: {d['fehler']}"
+        if d["art"] == "Bild" and d.get("tabelle"):
+            return f"Im Bild ist {'eine MPT-Liste' if d.get('mpt') else 'eine Tabelle'} mit {_zahl(d['tabelle'][0], 'Zeile', 'Zeilen')}."
         p = d.get("preisliste")
         rest = f" mit {_zahl(p['artikel'], 'Artikel', 'Artikeln')}" + (f", Preise in {p['waehrung']}" if p.get("waehrung") else "") if p else \
             f" mit {d['umfang']}" if d.get("umfang") and d["art"] in ("Tabelle", "Herstellerliste", "Präsentation") else ""
@@ -107,6 +113,7 @@ def satz(dateien):
 # Welche Arten von Dateien ein Tool nimmt (ohne Eintrag: alle)
 PASST_ZU = {"preisliste": LISTEN, "vergleich": LISTEN, "artikel": (*LISTEN, "Datenblatt"), "praesentation": ("Tabelle", "Jahresgespräch", *LISTEN),
             "tabelle": ("Tabelle", "Rechnung", "Auftragsbestätigung", "Lieferschein", "Angebot", "Preisliste", "Dokument", "Protokoll", "Vertrag", "Herstellerliste")}
+TABELLE_AUS_BILD = ("tabelle", "preisliste", "vergleich", "artikel", "praesentation", "zustaendigkeit")          # nehmen auch einen Screenshot, wenn eine Tabelle drin ist
 
 
 def wahl(dateien, frueher=()):
@@ -133,8 +140,10 @@ def wahl(dateien, frueher=()):
         erg += [("antwort", "Antwort vorschlagen"), ("anhaenge", "Anhänge lesen")]
     if n("Tabelle"):
         erg += [("praesentation", "Folien daraus machen"), ("tabelle", "Als saubere Excel")]
-    if bilder == len(gut) == 1:
-        erg += [("mpt", "MPT-Einträge übernehmen")]
+    if bilder == len(gut):                                       # Screenshots: zuerst, was darin steht
+        mpt = any(d.get("mpt") for d in gut)
+        tabelle = [("tabelle", "In Excel umwandeln")] if any(d.get("tabelle") or d.get("lesefehler") for d in gut) or not any(d.get("text") for d in gut) else []
+        erg += [("mpt", "MPT-Einträge übernehmen"), *tabelle] if mpt else [*tabelle, *([("bildtext", "Text herauslesen")] if len(gut) == 1 and gut[0].get("text") and not tabelle else []), ("mpt", "MPT-Einträge übernehmen")]
     if n(*BELEGE, "Vertrag", "Protokoll", "Dokument", "Präsentation") and len(gut) == 1:
         erg.append(("zusammenfassen", "Zusammenfassen"))
         if n(*BELEGE):

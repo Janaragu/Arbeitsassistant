@@ -60,7 +60,7 @@ WEITER = {
     "Tabelle": (("tabelle", "Als saubere Excel"), ("praesentation", "Folien daraus machen"), ("pdf", "Als PDF")),
     "Jahresgespräch": (("praesentation", "Jahresgespräch erstellen"),),
     "Herstellerliste": (("zustaendigkeit", "Zuständigkeiten übernehmen"),),
-    "Bild": (("pdf", "Als PDF"),),
+    "Bild": (("tabelle", "In Excel umwandeln"), ("pdf", "Als PDF")),
 }
 
 
@@ -119,6 +119,28 @@ def _herstellerliste(tabellen):
     return 0
 
 
+def _bild_lesen(erg, inhalt):
+    """Screenshot: Text und Tabelle dazu. Geht die Texterkennung nicht, bleibt es ein Bild, der Grund steht in «lesefehler»."""
+    import bild_tabelle
+    import mpt
+    try:
+        r = bild_tabelle.lesen([inhalt])
+    except mpt.KeineTexterkennung as f:
+        erg["lesefehler"] = str(f)
+        return
+    except Exception as f:  # noqa: BLE001 – ein Bild darf das Lesen der anderen Dateien nicht aufhalten
+        erg["lesefehler"] = f"{type(f).__name__}: {f}"
+        return
+    if len(re.findall(r"\w{2,}", r["text"])) >= 3:
+        erg["text"] = r["text"][:30000]
+    if r["tabellen"]:
+        t = max(r["tabellen"], key=lambda t: len(t["zeilen"]))
+        erg["tabelle"] = [len(t["zeilen"]), len(t["spalten"])]
+        erg["mpt"] = mpt.ist_mpt("\n".join("\t".join(z) for z in [t["spalten"], *t["zeilen"]]))
+        erg["umfang"] = _mal(len(t["zeilen"]), "Zeile", "Zeilen")
+        erg["zusammenfassung"] = f"Bild mit einer Tabelle: {erg['umfang']}, {_mal(len(t['spalten']), 'Spalte', 'Spalten')}."
+
+
 def _wichtig(text):
     """Die Sätze, die man in einem Anhang zuerst sucht: gültig ab, Skonto, Mindestbestellung, Betrag, Liefertermin, Frist."""
     erg, stellen = [], []
@@ -161,15 +183,19 @@ def erkennen(name, inhalt, fortschritt=None, behalten=False):
            "preisliste": None, "seiten": 0, "werkzeuge": [], "ki": False, "fehler": None, "text": ""}
 
     def fertig():
-        erg["werkzeuge"] = [{"key": k, "name": n} for k, n in WEITER.get(erg["art"], ())]
+        erg["werkzeuge"] = [{"key": k, "name": n} for k, n in WEITER.get(erg["art"], ()) if not (erg["art"] == "Bild" and k == "tabelle" and not erg.get("tabelle"))]
         return erg
     if endung in BILDER:
         try:
             from PIL import Image
             with Image.open(io.BytesIO(inhalt)) as b:
                 erg.update(art="Bild", umfang=f"{b.width} × {b.height}")
+                lohnt = b.width >= 180 and b.height >= 50 and b.width * b.height < 45e6        # sonst ist es ein Logo oder ein riesiges Foto
         except Exception:  # noqa: BLE001
             erg["fehler"] = "Das Bild ist beschädigt."
+            return fertig()
+        if lohnt:
+            _bild_lesen(erg, inhalt)
         return fertig()
     if endung not in LESBAR:
         erg["fehler"] = "Diesen Dateityp kann ich nicht lesen."

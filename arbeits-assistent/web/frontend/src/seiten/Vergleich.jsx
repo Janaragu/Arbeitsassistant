@@ -20,7 +20,7 @@ function Liste({ titel, datei, info, stand, lesen, weg, beispiel }) {
   return (
     <section className="stapel" style={{ gap: '.6rem', alignContent: 'start' }} aria-label={titel}>
       <h2 className="unter-titel" style={{ margin: 0 }}>{titel}</h2>
-      {!datei ? <Ablage typen={LISTEN_TYPEN} onDateien={([f]) => lesen(f)} text={`${titel} hierher ziehen`} beispiel={beispiel} />
+      {!datei ? <Ablage typen={LISTEN_TYPEN} einfuegbar onDateien={([f]) => lesen(f)} text={`${titel} hierher ziehen`} beispiel={beispiel} />
         : <DateiZeile name={datei.name} laeuft={!info} info={info ? `${n(info.artikel ?? info.zeilen, 'Artikel', 'Artikel')} auf ${n(info.seiten, 'Seite', 'Seiten')}` : ''} entfernen={weg} entfernenText="Andere Datei" />}
       {datei && !info && <Fortschritt stand={stand} text="Wird gelesen" />}
       {info?.leer && <LeereListe info={{ ...info, ki_bereit: false }} />}

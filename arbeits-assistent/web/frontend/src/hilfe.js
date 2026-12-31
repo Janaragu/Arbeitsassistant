@@ -18,7 +18,7 @@ export default {
   },
   preisliste: {
     schritte: [
-      ['Preisliste wählen', 'Zieh das PDF oder die Excel vom Lieferanten auf die Fläche. Auch lange PDFs mit vielen Seiten gehen.'],
+      ['Preisliste wählen', 'Zieh das PDF oder die Excel vom Lieferanten auf die Fläche. Auch lange PDFs und Screenshots gehen.'],
       ['Kurz prüfen', 'Schau die Zeilen im Reiter «Zu prüfen» an – dort fehlt etwas oder eine Nummer stimmt nicht.'],
       ['Datei wählen', 'CSV für das ImportTool, Excel für neue Artikel in Navision oder eine saubere Liste.'],
     ],
@@ -33,7 +33,7 @@ export default {
   },
   tabelle: {
     schritte: [
-      ['Tabelle kopieren', 'In der Mail die ganze Tabelle markieren und Strg + C drücken.'],
+      ['Tabelle kopieren', 'In der Mail die ganze Tabelle markieren und Strg + C drücken. Geht das nicht, mach mit Win + Shift + S einen Screenshot.'],
       ['Hier einfügen', 'Auf dieser Seite Strg + V drücken. Die Tabelle erscheint sofort.'],
       ['Excel herunterladen', 'Preise werden zu Zahlen, Artikelnummern und EAN bleiben, wie sie sind.'],
     ],
